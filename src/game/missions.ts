@@ -1,4 +1,14 @@
-import { MissionDef } from './types';
+/**
+ * Real-world Karachi missions aligned to actual OpenStreetMap intersections & roads.
+ */
+
+import { WORLD_GEO_SCALE, wgs84ToLocal } from './geoCoords';
+import { MissionCheckpoint, MissionDef } from './types';
+
+function cp(lat: number, lng: number, label: string, radius = 10): MissionCheckpoint {
+  const p = wgs84ToLocal(lat, lng, WORLD_GEO_SCALE);
+  return { x: p.x, z: p.z, label, radius };
+}
 
 export const MISSIONS: MissionDef[] = [
   {
@@ -7,30 +17,30 @@ export const MISSIONS: MissionDef[] = [
     category: 'story',
     district: 'saddar',
     reward: 3500,
-    timeLimit: 75,
+    timeLimit: 90,
     recommendedVehicle: 'mehran',
-    description: 'Pick up fresh chai supplies near Empress Market and deliver them across Saddar to Burns Road before they cool down.',
+    description: 'Pick up fresh chai near Empress Market and weave across Zaibunnisa Street to Burns Road.',
     checkpoints: [
-      { x: 0, z: 0, label: 'Saddar Chowk', radius: 7 },
-      { x: 0, z: -56, label: 'Empress Market Gate', radius: 7 },
-      { x: -56, z: -56, label: 'Zaibunnisa Corner', radius: 7 },
-      { x: -56, z: 0, label: 'Burns Road Entry', radius: 7 },
+      cp(24.8615, 67.0289, 'Empress Market'),
+      cp(24.8632, 67.0294, 'M.A. Jinnah North'),
+      cp(24.8599, 67.0165, 'Urdu Bazaar Turn'),
+      cp(24.8578, 67.0185, 'Burns Road Fresco'),
     ],
   },
   {
     id: 'story_mazar_dusk',
-    title: 'Mazar-e-Quaid Escort',
+    title: 'Mazar-e-Quaid Procession',
     category: 'story',
     district: 'mazar',
     reward: 5000,
-    timeLimit: 90,
+    timeLimit: 110,
     recommendedVehicle: 'corolla',
-    description: 'Cruise from Saddar through Shahrah-e-Faisal and reach the ceremonial boulevard facing Mazar-e-Quaid.',
+    description: 'Cruise from Metropole down Shahrah-e-Faisal and Shahrah-e-Qaideen to Mazar-e-Quaid.',
     checkpoints: [
-      { x: 64, z: 0, label: 'Shahrah Junction', radius: 8 },
-      { x: 128, z: 0, label: 'Faisal Flyover', radius: 8 },
-      { x: 128, z: -56, label: 'Mazar Approach', radius: 8 },
-      { x: 64, z: -56, label: 'Mazar South Gate', radius: 8 },
+      cp(24.8512, 67.0316, 'Metropole Hotel'),
+      cp(24.8568, 67.0518, 'FTC Flyover'),
+      cp(24.8614, 67.0630, 'Nursery Turn'),
+      cp(24.8754, 67.0409, 'Mazar-e-Quaid Plaza', 14),
     ],
   },
   {
@@ -39,14 +49,14 @@ export const MISSIONS: MissionDef[] = [
     category: 'delivery',
     district: 'burns_road',
     reward: 4200,
-    timeLimit: 70,
+    timeLimit: 115,
     recommendedVehicle: 'qingqi',
-    description: 'Rush piping-hot biryani & seekh kebabs from Burns Road straight down to Clifton Sea View.',
+    description: 'Rush piping-hot biryani from Burns Road past Metropole & Teen Talwar straight to Sea View.',
     checkpoints: [
-      { x: -56, z: 56, label: 'Food Order Pickup', radius: 7 },
-      { x: 0, z: 56, label: 'Artillery Crossing', radius: 7 },
-      { x: 0, z: 112, label: 'Clifton Promenade', radius: 8 },
-      { x: 64, z: 112, label: 'Sea View Drop-off', radius: 8 },
+      cp(24.8554, 67.0196, 'Food Order Pickup'),
+      cp(24.8505, 67.0270, 'Metropole Junction'),
+      cp(24.8286, 67.0328, 'Teen Talwar'),
+      cp(24.7942, 67.0372, 'Sea View Drop-off', 14),
     ],
   },
   {
@@ -55,15 +65,15 @@ export const MISSIONS: MissionDef[] = [
     category: 'delivery',
     district: 'port',
     reward: 6500,
-    timeLimit: 95,
+    timeLimit: 140,
     recommendedVehicle: 'bus',
-    description: 'Transport urgent dockyard manifests from Karachi Port across the city to Shahrah-e-Faisal offices.',
+    description: 'Transport urgent dockyard manifests from Native Jetty across Mai Kolachi to Clifton and FTC.',
     checkpoints: [
-      { x: -120, z: 56, label: 'Dock Gate 3', radius: 8 },
-      { x: -120, z: 0, label: 'West Wharf Link', radius: 8 },
-      { x: -56, z: -56, label: 'Lyari Bypass', radius: 8 },
-      { x: 64, z: -56, label: 'Shahrah North', radius: 8 },
-      { x: 64, z: 56, label: 'Tower Plaza', radius: 8 },
+      cp(24.8390, 66.9945, 'Native Jetty Gate', 12),
+      cp(24.8330, 67.0225, 'Mai Kolachi Bridge', 12),
+      cp(24.8286, 67.0328, 'Teen Talwar'),
+      cp(24.8322, 67.0558, 'Submarine Chowk'),
+      cp(24.8568, 67.0518, 'FTC Expressway'),
     ],
   },
   {
@@ -72,34 +82,32 @@ export const MISSIONS: MissionDef[] = [
     category: 'challenge',
     district: 'shahrah',
     reward: 5500,
-    timeLimit: 55,
+    timeLimit: 110,
     recommendedVehicle: 'civic',
-    description: 'High-speed checkpoint sprint linking Shahrah-e-Faisal, Clifton Sea View, and Saddar.',
+    description: 'High-speed highway sprint from Nursery past Karsaz and Stadium Road to Hassan Square.',
     checkpoints: [
-      { x: 64, z: -56, label: 'Start Gate', radius: 8 },
-      { x: 64, z: 56, label: 'Midtown Gate', radius: 8 },
-      { x: 64, z: 112, label: 'Coast Turn', radius: 8 },
-      { x: 128, z: 112, label: 'Sea View Finish', radius: 8 },
-      { x: 128, z: 0, label: 'Return Sprint', radius: 8 },
-      { x: 0, z: 0, label: 'Saddar Finish', radius: 8 },
+      cp(24.8614, 67.0630, 'Nursery Start', 12),
+      cp(24.8712, 67.0908, 'Karsaz Junction', 12),
+      cp(24.8902, 67.0752, 'National Stadium', 12),
+      cp(24.8962, 67.0715, 'Hassan Square', 12),
+      cp(24.8794, 67.0432, 'Guru Mandir Finish', 12),
     ],
   },
   {
     id: 'challenge_seaview_drift',
-    title: 'Sea View Sunset Circuit',
+    title: 'Sea View Coastal Circuit',
     category: 'challenge',
     district: 'clifton',
     reward: 6000,
-    timeLimit: 65,
+    timeLimit: 130,
     recommendedVehicle: 'yamaha',
-    description: 'Complete a full coastal lap around Clifton promenade, Karachi Port edge, and Saddar.',
+    description: 'Blast along the curved Arabian Sea Marine Drive from Boat Basin past Sea View into DHA.',
     checkpoints: [
-      { x: 64, z: 112, label: 'Beach Gate 1', radius: 8 },
-      { x: 0, z: 112, label: 'Beach Gate 2', radius: 8 },
-      { x: -56, z: 112, label: 'Port Turn', radius: 8 },
-      { x: -56, z: 56, label: 'Old Town Return', radius: 8 },
-      { x: 0, z: 56, label: 'Saddar Strip', radius: 8 },
-      { x: 64, z: 56, label: 'Final Corner', radius: 8 },
+      cp(24.8148, 66.9990, 'Boat Basin West', 12),
+      cp(24.8086, 67.0165, 'Clifton Block 2'),
+      cp(24.7942, 67.0372, 'Sea View Main', 12),
+      cp(24.7832, 67.0545, 'DHA Phase 6 Coast', 12),
+      cp(24.8058, 67.0612, 'DHA Sunset Blvd', 12),
     ],
   },
 ];

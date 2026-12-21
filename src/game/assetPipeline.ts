@@ -256,6 +256,7 @@ export class AssetPipeline {
       group,
       bodyTilt,
       wheels,
+      wheelBaseYs: wheels.map((w) => w.position.y),
       frontWheelPivots,
       paintMaterial,
       headlightMaterial,
@@ -331,6 +332,9 @@ export class AssetPipeline {
       rightArm: dummy,
       leftLeg: dummy,
       rightLeg: dummy,
+      setWeaponVisible: () => {},
+      setPose: () => {},
+      getMuzzleWorldPos: (out: THREE.Vector3) => out.set(group.position.x, group.position.y + 1.35, group.position.z),
       updateAnimation: (speed: number, dt: number, isGrounded: boolean) => {
         const nextAct = !isGrounded ? jumpAct : speed > 6.5 ? runAct : speed > 0.35 ? walkAct : idleAct;
         if (nextAct && nextAct !== activeAct) {

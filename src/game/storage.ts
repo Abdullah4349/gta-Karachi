@@ -18,12 +18,17 @@ export const DEFAULT_SAVE: SaveData = {
   mobileSteerMode: 'buttons',
   mouseSensitivity: 1.0,
   invertMouseY: false,
+  stuntJumpsDone: [],
+  speedTrapRecords: {},
+  highestWantedSurvived: 0,
+  faresCompleted: 0,
+  radioStation: 'synthwave',
 };
 
 export function loadSave(): SaveData {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SAVE, unlockedVehicles: [...DEFAULT_SAVE.unlockedVehicles], completedMissions: [], bestTimes: {}, pickupsCollected: [], vehicleColors: {} };
+    if (!raw) return { ...DEFAULT_SAVE, unlockedVehicles: [...DEFAULT_SAVE.unlockedVehicles], completedMissions: [], bestTimes: {}, pickupsCollected: [], vehicleColors: {}, stuntJumpsDone: [], speedTrapRecords: {} };
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     return {
       money: typeof parsed.money === 'number' && Number.isFinite(parsed.money) ? parsed.money : DEFAULT_SAVE.money,
@@ -49,9 +54,21 @@ export function loadSave(): SaveData {
           ? Math.max(0.4, Math.min(2.2, parsed.mouseSensitivity))
           : DEFAULT_SAVE.mouseSensitivity,
       invertMouseY: Boolean(parsed.invertMouseY),
+      stuntJumpsDone: Array.isArray(parsed.stuntJumpsDone) ? parsed.stuntJumpsDone : [],
+      speedTrapRecords: parsed.speedTrapRecords && typeof parsed.speedTrapRecords === 'object' ? parsed.speedTrapRecords : {},
+      highestWantedSurvived: typeof parsed.highestWantedSurvived === 'number' ? parsed.highestWantedSurvived : 0,
+      faresCompleted: typeof parsed.faresCompleted === 'number' ? parsed.faresCompleted : 0,
+      radioStation:
+        parsed.radioStation === 'off' ||
+        parsed.radioStation === 'synthwave' ||
+        parsed.radioStation === 'qawwali' ||
+        parsed.radioStation === 'retro_fm' ||
+        parsed.radioStation === 'lofi'
+          ? parsed.radioStation
+          : 'synthwave',
     };
   } catch {
-    return { ...DEFAULT_SAVE, unlockedVehicles: [...DEFAULT_SAVE.unlockedVehicles], completedMissions: [], bestTimes: {}, pickupsCollected: [], vehicleColors: {} };
+    return { ...DEFAULT_SAVE, unlockedVehicles: [...DEFAULT_SAVE.unlockedVehicles], completedMissions: [], bestTimes: {}, pickupsCollected: [], vehicleColors: {}, stuntJumpsDone: [], speedTrapRecords: {} };
   }
 }
 
@@ -69,5 +86,5 @@ export function clearSave(): SaveData {
   } catch {
     // ignore
   }
-  return { ...DEFAULT_SAVE, unlockedVehicles: [...DEFAULT_SAVE.unlockedVehicles], completedMissions: [], bestTimes: {}, pickupsCollected: [], vehicleColors: {} };
+  return { ...DEFAULT_SAVE, unlockedVehicles: [...DEFAULT_SAVE.unlockedVehicles], completedMissions: [], bestTimes: {}, pickupsCollected: [], vehicleColors: {}, stuntJumpsDone: [], speedTrapRecords: {} };
 }

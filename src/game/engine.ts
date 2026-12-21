@@ -4,43 +4,68 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { AssetPipeline } from './assetPipeline';
-import { KarachiAudio } from './audio';
-import { buildKarachiCity, BuiltCity } from './cityBuilder';
+import { KarachiAudio, RADIO_STATION_LABELS, RADIO_STATION_ORDER } from './audio';
 import {
   CASH_PICKUPS,
   DISTRICTS,
   getDistrictAt,
-  getTrafficLoopWaypoints,
+  HOSPITAL_RESPAWNS,
   MAP_LANDMARKS,
   NPC_CONTACTS,
-  OCEAN_START_Z,
+  SPEED_TRAPS,
+  STUNT_JUMPS,
+  THANA_RESPAWNS,
   WORLD_LIMIT,
 } from './cityConfig';
+import { OsmKarachiStore, OsmRoadEdge } from './osmRoadData';
+import { buildOsmKarachiEnvironment, BuiltCity } from './osmWorldEnv';
 import { CharacterHandle, createCharacter } from './characterFactory';
+import { evaluateCityLife, DriverPersonality, getDriverSpeedMult } from './cityLife';
+import {
+  findNearestNeighborhood,
+  getCoastlineZ,
+  importKarachiGeoJson,
+  localToWgs84,
+  WORLD_GEO_SCALE,
+} from './geoCoords';
 import { MISSIONS } from './missions';
+import { KarachiPhysicsWorld, VehicleTelemetry } from './physicsWorld';
 import { createKarachiSky, SkySystem } from './skySystem';
 import { clearSave, loadSave, persistSave } from './storage';
 import { buildProceduralTextures, ProceduralTexturePack } from './textures';
 import {
   AssetStatusSnapshot,
   CameraPreset,
+  CityCollider,
   DistrictId,
   GameMode,
   GraphicsQuality,
+  HeadlightMode,
   HudSnapshot,
+  LifeState,
   MinimapEntity,
+  MinimapRoad,
   MissionDef,
   MobileSteerMode,
+  NpcAiState,
   NpcContactDef,
+  NpcPersonality,
+  RadioStationId,
   SaveData,
+  SurfaceType,
   TimePreset,
   Vec2,
   VehicleId,
   VirtualInputState,
+  WeaponId,
   WeatherMode,
 } from './types';
+import { pickPedestrianLine } from './npcDialogue';
+import { computeAvoidanceTurn, resolveCapsuleSeparation, resolvePointAgainstVehicleOBB } from './sandboxCollision';
 import { VEHICLE_SPECS } from './vehicleData';
-import { createVehicleModel, VehicleModelHandle } from './vehicleFactory';
+import { attachPoliceLightbar, createVehicleModel, PoliceLightbarHandle, VehicleModelHandle } from './vehicleFactory';
+import { WeaponSystem } from './weaponSystem';
+import { WorldStreamer } from './worldStreamer';
 
 interface ParkedVehicle {
   id: string;
@@ -54,13 +79,16 @@ interface ParkedVehicle {
   color: string;
   handle: VehicleModelHandle;
   isPlayerOwned?: boolean;
+  isCurbSpawn?: boolean;
 }
 
 interface TrafficCar {
+  id: string;
   type: VehicleId;
   handle: VehicleModelHandle;
-  waypoints: Vec2[];
-  wpIndex: number;
+  road: OsmRoadEdge;
+  ptIndex: number;
+  dir: 1 | -1;
   x: number;
   z: number;
   heading: number;
@@ -68,12 +96,22 @@ interface TrafficCar {
   targetSpeed: number;
   wheelSpin: number;
   laneOffset: number;
+  personality: DriverPersonality;
+  stunTimer: number;
+  color: string;
 }
 
+type PedState = NpcAiState;
+
 interface Pedestrian {
+  id: string;
+  name: string;
+  role: string;
   handle: CharacterHandle;
   x: number;
   z: number;
+  homeX: number;
+  homeZ: number;
   heading: number;
   speed: number;
   minX: number;
@@ -82,12 +120,90 @@ interface Pedestrian {
   maxZ: number;
   targetX: number;
   targetZ: number;
+  state: PedState;
+  personality: NpcPersonality;
+  mood: 'normal' | 'scared' | 'angry';
+  hp: number;
+  maxHp: number;
+  stateTimer: number;
+  hitTimer: number;
+  attackCooldown: number;
+  reportedCrime: boolean;
+  fleeDirX: number;
+  fleeDirZ: number;
+  knockVx: number;
+  knockVz: number;
+  droppedCash: boolean;
+}
+
+interface PoliceUnit {
+  id: string;
+  handle: VehicleModelHandle;
+  lightbar: PoliceLightbarHandle;
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  wheelSpin: number;
+  active: boolean;
+  ramCooldown: number;
+  hp: number;
+  maxHp: number;
+  disabledTimer: number;
+  stuckTimer: number;
+  lastX: number;
+  lastZ: number;
+  reverseTimer: number;
+}
+
+interface StuntRampEntity {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  heading: number;
+  reward: number;
+  mesh: THREE.Group;
+}
+
+interface SpeedTrapEntity {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  targetKmh: number;
+  reward: number;
+  cooldown: number;
+  flashMat: THREE.MeshBasicMaterial;
+  mesh: THREE.Group;
+}
+
+interface ActiveFare {
+  stage: 'pickup' | 'dropoff';
+  x: number;
+  z: number;
+  label: string;
+  reward: number;
+  marker: THREE.Group;
 }
 
 interface NpcEntity {
+  id: string;
   def: NpcContactDef;
   handle: CharacterHandle;
   marker: THREE.Mesh;
+  x: number;
+  z: number;
+  heading: number;
+  hp: number;
+  maxHp: number;
+  state: NpcAiState;
+  mood: 'normal' | 'scared' | 'angry';
+  stateTimer: number;
+  hitTimer: number;
+  attackCooldown: number;
+  knockVx: number;
+  knockVz: number;
 }
 
 interface PickupEntity {
@@ -110,6 +226,7 @@ interface Particle {
 
 const _vec3A = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
+const _quatA = new THREE.Quaternion();
 const _skyColor = new THREE.Color();
 const _horizonColor = new THREE.Color();
 const _sunColor = new THREE.Color();
@@ -155,6 +272,25 @@ export class GtaKarachiEngine {
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private audio = new KarachiAudio();
+  private physics = new KarachiPhysicsWorld();
+  private osmStore = new OsmKarachiStore();
+  private streamer: WorldStreamer;
+  private lastVehicleTelemetry: VehicleTelemetry | null = null;
+  private fpsSamples = 0;
+  private fpsAccum = 0;
+  private measuredFps = 60;
+  private measuredFrameMs = 16.6;
+  private dynamicPropMeshes: THREE.Mesh[] = [];
+  private skidMarks: THREE.Mesh[] = [];
+  private skidAsphaltMat: THREE.MeshBasicMaterial | null = null;
+  private skidSandMat: THREE.MeshBasicMaterial | null = null;
+  private skidIndex = 0;
+  private skidTimer = 0;
+  private smokeTimer = 0;
+  private propRecycleTimer = 0;
+  private lastGear = 1;
+  private repairBays: Array<{ name: string; x: number; z: number; group: THREE.Group }> = [];
+  private repairCooldown = 0;
 
   private save: SaveData;
   private mode: GameMode = 'title';
@@ -163,6 +299,9 @@ export class GtaKarachiEngine {
   private weather: WeatherMode = 'clear';
   private graphicsQuality: GraphicsQuality = 'medium';
   private cameraPreset: CameraPreset = 'chase';
+  private headlightMode: HeadlightMode = 'auto';
+  private surfaceType: SurfaceType = 'asphalt';
+  private boosting = false;
   private mobileSteerMode: MobileSteerMode = 'buttons';
   private mouseSensitivity = 1.0;
   private invertMouseY = false;
@@ -173,11 +312,11 @@ export class GtaKarachiEngine {
   private player: CharacterHandle;
   private px = 0;
   private py = 0;
-  private pz = 22;
+  private pz = 10;
   private pvx = 0;
   private pvy = 0;
   private pvz = 0;
-  private pHeading = Math.PI; // Facing Empress Market along Saddar road
+  private pHeading = Math.PI; // Facing Empress Market along Preedy St / Saddar
   private grounded = true;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
@@ -186,8 +325,35 @@ export class GtaKarachiEngine {
   private traffic: TrafficCar[] = [];
   private peds: Pedestrian[] = [];
   private npcs: NpcEntity[] = [];
+  private police: PoliceUnit[] = [];
+  private stuntRamps: StuntRampEntity[] = [];
+  private speedTraps: SpeedTrapEntity[] = [];
+  private activeFare: ActiveFare | null = null;
   private pickups: PickupEntity[] = [];
   private particles: Particle[] = [];
+
+  // GTA Vitals, Wanted Heat & Radio state
+  private health = 100;
+  private armor = 50;
+  private stamina = 100;
+  private lifeState: LifeState = 'alive';
+  private lifeTimer = 0;
+  private lifeHospitalName = '';
+  private wantedStars = 0;
+  private wantedHeat = 0;
+  private wantedEvadeTimer = 0;
+  private wantedEvading = false;
+  private bustAccum = 0;
+  private maxPoliceAtStar = 4;
+  private radioStation: RadioStationId = 'synthwave';
+  private actionBanner: HudSnapshot['actionBanner'] = null;
+  private actionBannerTimer = 0;
+  private airTimer = 0;
+  private airStartX = 0;
+  private airStartZ = 0;
+  private activeStuntId: string | null = null;
+  private hijackCounter = 0;
+  private curbRecycleTimer = 0;
 
   // Rain system
   private rainLines: THREE.LineSegments | null = null;
@@ -223,6 +389,15 @@ export class GtaKarachiEngine {
   private lastPointerX = 0;
   private lastPointerY = 0;
 
+  // Combat & Weapon system
+  private weapons = new WeaponSystem();
+  private mouseLeftDown = false;
+  private mouseRightDown = false;
+  private lastVirtualAttack = false;
+  private pointerJustLocked = false;
+  private pointerLockFailed = false;
+  private proxySyncTimer = 0;
+
   // Input state
   private keys = new Set<string>();
   private virtualInput: VirtualInputState = {
@@ -236,6 +411,8 @@ export class GtaKarachiEngine {
     sprint: false,
     jump: false,
     horn: false,
+    attack: false,
+    aim: false,
   };
 
   // Loop & timing
@@ -337,10 +514,20 @@ export class GtaKarachiEngine {
     this.sky = createKarachiSky();
     this.scene.add(this.sky.mesh);
 
-    // Build textures & Karachi world
+    // Build textures & real OpenStreetMap Karachi environment
     this.textures = buildProceduralTextures(this.renderer);
-    this.city = buildKarachiCity(this.textures);
+    this.city = buildOsmKarachiEnvironment(this.textures);
     this.scene.add(this.city.root);
+
+    // Initialize World Partition 500x500m OSM sector streamer across Greater Karachi
+    this.streamer = new WorldStreamer(
+      this.textures,
+      this.osmStore,
+      (bucketKey, colliders) => this.physics.syncStaticColliders(bucketKey, colliders),
+      (bucketKey) => this.physics.removeStaticColliders(bucketKey)
+    );
+    this.scene.add(this.streamer.root);
+    this.streamer.update(this.px, this.pz);
 
     // Player character
     this.player = createCharacter({
@@ -353,15 +540,28 @@ export class GtaKarachiEngine {
     this.player.group.position.set(this.px, this.py, this.pz);
     this.player.group.rotation.y = this.pHeading;
     this.scene.add(this.player.group);
+    this.weapons.initVfx(this.scene);
 
-    // Spawn iconic Karachi vehicles across Saddar & districts
+    // Spawn iconic Karachi vehicles, dense traffic, curb-parked stealable pool, police, stunt ramps & speed traps
+    this.radioStation = this.save.radioStation;
+    this.audio.setRadioStation(this.radioStation);
     this.spawnInitialVehicles();
+    this.spawnCurbParkedPool();
     this.spawnTraffic();
     this.spawnPedestrians();
+    this.spawnPolicePool();
     this.spawnNpcs();
     this.spawnPickups();
+    this.spawnStuntRamps();
+    this.spawnSpeedTraps();
+    this.spawnKnockableProps();
     this.initParticlePool();
+    this.initSkidMarkPool();
+    this.initRepairBays();
     this.initRainSystem();
+
+    // Initialize Rapier 3D fixed-timestep physics asynchronously (non-blocking)
+    void this.initPhysicsWorld();
 
     // Glowing Mission Checkpoint Beacon
     this.beaconGroup = new THREE.Group();
@@ -403,18 +603,30 @@ export class GtaKarachiEngine {
   }
 
   private spawnInitialVehicles(): void {
-    const spots: Array<{ id: VehicleId; x: number; z: number; heading: number; color?: string; owned?: boolean }> = [
-      // Right beside player at Saddar starting plaza!
-      { id: 'mehran', x: -3.2, z: 14, heading: Math.PI, color: this.save.vehicleColors.mehran, owned: true },
-      { id: 'qingqi', x: 4.0, z: 11, heading: Math.PI },
-      // Empress Market & Saddar variety
-      { id: 'cd70', x: -9.5, z: 22, heading: Math.PI * 0.5 },
-      { id: 'bus', x: 3.8, z: -26, heading: Math.PI },
-      { id: 'corolla', x: 59, z: 10, heading: 0 },
-      { id: 'civic', x: 68, z: -20, heading: Math.PI },
-      { id: 'alto', x: -60, z: -12, heading: 0 },
-      { id: 'yamaha', x: 18, z: 116, heading: Math.PI / 2 },
+    // Snap iconic vehicles right beside real OpenStreetMap Karachi streets near spawn
+    const rawSpots: Array<{ id: VehicleId; dx: number; dz: number; color?: string; owned?: boolean }> = [
+      { id: 'mehran', dx: -4, dz: 2, color: this.save.vehicleColors.mehran, owned: true },
+      { id: 'qingqi', dx: 6, dz: -2 },
+      { id: 'cd70', dx: -14, dz: 10 },
+      { id: 'bus', dx: 26, dz: -18 },
+      { id: 'corolla', dx: -68, dz: 48 },
+      { id: 'civic', dx: 110, dz: 85 },
+      { id: 'alto', dx: -120, dz: -22 },
+      { id: 'yamaha', dx: 40, dz: -90 },
     ];
+    const spots = rawSpots.map((s) => {
+      const snap = this.osmStore.findNearestRoadPoint(this.px + s.dx, this.pz + s.dz);
+      // Park neatly on the left shoulder of the real road edge
+      const side = 3.2;
+      return {
+        id: s.id,
+        x: snap.x - Math.cos(snap.heading) * side,
+        z: snap.z + Math.sin(snap.heading) * side,
+        heading: snap.heading,
+        color: s.color,
+        owned: s.owned,
+      };
+    });
 
     spots.forEach((s, i) => {
       const spec = VEHICLE_SPECS[s.id];
@@ -439,82 +651,384 @@ export class GtaKarachiEngine {
     });
   }
 
-  private spawnTraffic(): void {
-    const loops = getTrafficLoopWaypoints();
-    const types: VehicleId[] = ['mehran', 'qingqi', 'corolla', 'alto', 'cd70', 'bus', 'civic', 'yamaha'];
-    const trafficColors = ['#f4f2ec', '#cfd4da', '#224c8a', '#9e2a2b', '#1b6b52', '#e8a81c', '#2b3038'];
+  private getDensityBudgets(q: GraphicsQuality) {
+    if (q === 'low') return { traffic: 20, parked: 12, peds: 28, police: 2, worldScale: 0.55 };
+    if (q === 'ultra') return { traffic: 50, parked: 34, peds: 86, police: 6, worldScale: 1.4 };
+    return { traffic: 34, parked: 22, peds: 56, police: 4, worldScale: 1.0 };
+  }
 
-    for (let i = 0; i < 12; i++) {
-      const loop = loops[i % loops.length];
-      const wpIndex = i % loop.length;
-      const next = loop[(wpIndex + 1) % loop.length];
-      const cur = loop[wpIndex];
-      const t = (i * 0.29) % 0.85;
-      const x = THREE.MathUtils.lerp(cur.x, next.x, t);
-      const z = THREE.MathUtils.lerp(cur.z, next.z, t);
-      const heading = Math.atan2(next.x - cur.x, next.z - cur.z);
-      const type = types[i % types.length];
-      const laneOffset = 3.8;
-      const nx = Math.cos(heading) * laneOffset;
-      const nz = -Math.sin(heading) * laneOffset;
-      const color = type === 'bus' ? '#e9eef2' : type === 'qingqi' ? '#f5b31a' : trafficColors[i % trafficColors.length];
+  private spawnCurbParkedPool(): void {
+    const budget = this.getDensityBudgets(this.graphicsQuality).parked;
+    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 440);
+    if (edges.length === 0) return;
+    const poolTypes: VehicleId[] = ['mehran', 'alto', 'corolla', 'civic', 'cd70', 'qingqi', 'yamaha'];
+    const palette = ['#f3f1ea', '#c7ccd1', '#2c5b8c', '#9e2a2b', '#1b5e4b', '#e8a81c', '#2b3038', '#d97706'];
+    for (let i = 0; i < budget; i++) {
+      const road = edges[(i * 3) % edges.length];
+      const seg = Math.floor(Math.random() * Math.max(1, road.points.length - 1));
+      const a = road.points[seg];
+      const b = road.points[Math.min(road.points.length - 1, seg + 1)];
+      const h = Math.atan2(b.x - a.x, b.z - a.z);
+      const frac = 0.2 + Math.random() * 0.6;
+      const side = (road.width * 0.5 - 1.35) * (i % 2 === 0 ? 1 : -1);
+      const px = THREE.MathUtils.lerp(a.x, b.x, frac) + Math.cos(h) * side;
+      const pz = THREE.MathUtils.lerp(a.z, b.z, frac) - Math.sin(h) * side;
+      if (Math.hypot(px - this.px, pz - this.pz) < 18) continue;
+      if (pz > getCoastlineZ(px) - 8) continue;
+      const type = poolTypes[i % poolTypes.length];
+      const color = type === 'qingqi' ? '#f5b31a' : palette[i % palette.length];
       const handle = createVehicleModel(type, this.textures, color);
-      handle.group.position.set(x + nx, 0, z + nz);
-      handle.group.rotation.y = heading;
+      handle.setDriverVisible?.(false);
+      handle.group.position.set(px, 0, pz);
+      handle.group.rotation.y = h + (i % 2 === 0 ? 0 : Math.PI);
       this.scene.add(handle.group);
-      this.traffic.push({
+      this.vehicles.push({
+        id: `curb_${i}`,
         type,
-        handle,
-        waypoints: loop,
-        wpIndex: (wpIndex + 1) % loop.length,
-        x: x + nx,
-        z: z + nz,
-        heading,
-        speed: 7 + (i % 4) * 1.8,
-        targetSpeed: type === 'bus' ? 9 : type === 'qingqi' ? 8 : 11 + (i % 3) * 2.5,
+        x: px,
+        z: pz,
+        heading: h + (i % 2 === 0 ? 0 : Math.PI),
+        speed: 0,
+        steerAngle: 0,
         wheelSpin: 0,
-        laneOffset,
+        color,
+        handle,
+        isCurbSpawn: true,
       });
     }
   }
 
-  private spawnPedestrians(): void {
-    const zones = [
-      { minX: -14, maxX: -10, minZ: -44, maxZ: 44 },
-      { minX: 10, maxX: 14, minZ: -12, maxZ: 46 },
-      { minX: -98, maxX: -66, minZ: -12, maxZ: -9 },
-      { minX: -98, maxX: -66, minZ: 9, maxZ: 12 },
-      { minX: 0, maxX: 90, minZ: 121, maxZ: 125 },
-      { minX: 74, maxX: 78, minZ: -38, maxZ: 42 },
-    ];
-    const shirts = ['#d9c7a7', '#2b5f8c', '#c24d3b', '#1b6b52', '#e8dfd1', '#7d4c68', '#c9932b'];
-    const pants = ['#2b313a', '#4a4339', '#e6dfd2', '#1d3247'];
+  private spawnPolicePool(): void {
+    const budget = this.getDensityBudgets(this.graphicsQuality).police;
+    this.maxPoliceAtStar = budget;
+    for (let i = 0; i < 6; i++) {
+      const handle = createVehicleModel('corolla', this.textures, '#f4f5f7');
+      handle.setDriverVisible?.(true);
+      const lightbar = attachPoliceLightbar(handle, 1.52);
+      handle.group.visible = false;
+      this.scene.add(handle.group);
+      this.police.push({
+        id: `cop_${i}`,
+        handle,
+        lightbar,
+        x: 0,
+        z: 0,
+        heading: 0,
+        speed: 0,
+        wheelSpin: 0,
+        active: false,
+        ramCooldown: 0,
+        hp: 120,
+        maxHp: 120,
+        disabledTimer: 0,
+        stuckTimer: 0,
+        lastX: 0,
+        lastZ: 0,
+        reverseTimer: 0,
+      });
+    }
+  }
 
-    for (let i = 0; i < 18; i++) {
+  private spawnStuntRamps(): void {
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0xe5a514, roughness: 0.62, metalness: 0.25 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 });
+    const rampLen = 9.0;
+    const rampW = 4.6;
+    const pitchRad = 0.29; // ~16.6 deg smooth GTA jump launch
+
+    for (const def of STUNT_JUMPS) {
+      const g = new THREE.Group();
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(rampW, 0.45, rampLen), rampMat);
+      deck.position.set(0, 1.15, 0);
+      deck.rotation.x = -pitchRad;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.5, rampLen * 0.72), stripeMat);
+      sideL.position.set(-rampW * 0.5 + 0.14, 0.75, 1.0);
+      const sideR = sideL.clone();
+      sideR.position.x = rampW * 0.5 - 0.14;
+      g.add(deck, sideL, sideR);
+      g.position.set(def.x, 0, def.z);
+      g.rotation.y = def.heading;
+      this.scene.add(g);
+      this.stuntRamps.push({ ...def, mesh: g });
+    }
+  }
+
+  private spawnSpeedTraps(): void {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 });
+    for (const def of SPEED_TRAPS) {
+      const g = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 5.2, 6), poleMat);
+      pole.position.y = 2.6;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.16), poleMat);
+      arm.position.set(-1.1, 4.9, 0);
+      const cam = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.44, 0.55), boxMat);
+      cam.position.set(-2.2, 4.85, 0);
+      const flashMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.16, 10), flashMat);
+      lens.position.set(-2.2, 4.85, 0.29);
+      g.add(pole, arm, cam, lens);
+      const nearest = this.osmStore.findNearestRoadPoint(def.x, def.z);
+      const rx = nearest.x + Math.cos(nearest.heading) * (nearest.width * 0.5 + 1.8);
+      const rz = nearest.z - Math.sin(nearest.heading) * (nearest.width * 0.5 + 1.8);
+      g.position.set(rx, 0, rz);
+      g.rotation.y = nearest.heading;
+      this.scene.add(g);
+      this.speedTraps.push({ ...def, x: nearest.x, z: nearest.z, cooldown: 0, flashMat, mesh: g });
+    }
+  }
+
+  private spawnTraffic(): void {
+    const budget = this.getDensityBudgets(this.graphicsQuality).traffic;
+    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 520);
+    if (edges.length === 0) return;
+    const types: VehicleId[] = ['mehran', 'qingqi', 'corolla', 'alto', 'cd70', 'bus', 'civic', 'yamaha'];
+    const trafficColors = ['#f4f2ec', '#cfd4da', '#224c8a', '#9e2a2b', '#1b6b52', '#e8a81c', '#2b3038'];
+    const personalities: DriverPersonality[] = ['cautious', 'normal', 'karachi_fast'];
+
+    for (let i = 0; i < budget; i++) {
+      const road = edges[i % edges.length];
+      const segIdx = Math.min(road.points.length - 2, i % Math.max(1, road.points.length - 1));
+      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const a = road.points[segIdx];
+      const b = road.points[segIdx + 1];
+      const t = (i * 0.27) % 0.85;
+      const cx = THREE.MathUtils.lerp(a.x, b.x, t);
+      const cz = THREE.MathUtils.lerp(a.z, b.z, t);
+      const baseHeading = dir === 1 ? Math.atan2(b.x - a.x, b.z - a.z) : Math.atan2(a.x - b.x, a.z - b.z);
+      const type = types[i % types.length];
+      const laneOffset = Math.min(road.width * 0.28, 3.2);
+      const lx = cx - Math.cos(baseHeading) * laneOffset;
+      const lz = cz + Math.sin(baseHeading) * laneOffset;
+      const color = type === 'bus' ? '#e9eef2' : type === 'qingqi' ? '#f5b31a' : trafficColors[i % trafficColors.length];
+      const handle = createVehicleModel(type, this.textures, color);
+      handle.setDriverVisible?.(true);
+      handle.group.position.set(lx, 0, lz);
+      handle.group.rotation.y = baseHeading;
+      this.scene.add(handle.group);
+      const personality = personalities[i % personalities.length];
+      const baseTarget = type === 'bus' ? 9.5 : type === 'qingqi' ? 8.5 : 12 + (i % 3) * 2.5;
+      this.traffic.push({
+        id: `ai_${i}`,
+        type,
+        handle,
+        road,
+        ptIndex: dir === 1 ? segIdx + 1 : segIdx,
+        dir,
+        x: lx,
+        z: lz,
+        heading: baseHeading,
+        speed: 7 + (i % 4) * 1.6,
+        targetSpeed: baseTarget * getDriverSpeedMult(personality),
+        wheelSpin: 0,
+        laneOffset,
+        personality,
+        stunTimer: 0,
+        color,
+      });
+    }
+  }
+
+  private spawnKnockableProps(): void {
+    const coneGeo = new THREE.ConeGeometry(0.28, 0.72, 8);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.6 });
+    const crateGeo = new THREE.BoxGeometry(0.68, 0.56, 0.68);
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.88 });
+    const drumGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.88, 10);
+    const drumMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.48, metalness: 0.45 });
+
+    const spots: Array<{ kind: 'cone' | 'crate' | 'drum'; x: number; z: number }> = [
+      { kind: 'cone', x: -7.8, z: 10 },
+      { kind: 'cone', x: -7.8, z: 12 },
+      { kind: 'cone', x: 7.8, z: 6 },
+      { kind: 'crate', x: 9.2, z: 18 },
+      { kind: 'crate', x: 9.2, z: 19.2 },
+      { kind: 'drum', x: -8.6, z: -8 },
+      { kind: 'drum', x: -8.6, z: -6.8 },
+      { kind: 'cone', x: 7.5, z: -18 },
+    ];
+    spots.forEach((s) => {
+      const geo = s.kind === 'cone' ? coneGeo : s.kind === 'crate' ? crateGeo : drumGeo;
+      const mat = s.kind === 'cone' ? coneMat : s.kind === 'crate' ? crateMat : drumMat;
+      const mesh = new THREE.Mesh(geo, mat);
+      const y = s.kind === 'cone' ? 0.36 : s.kind === 'crate' ? 0.28 : 0.44;
+      mesh.position.set(s.x, y, s.z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.dynamicPropMeshes.push(mesh);
+    });
+  }
+
+  private async initPhysicsWorld(): Promise<void> {
+    const ok = await this.physics.init(this.city.colliders);
+    if (!ok || this.disposed) return;
+
+    // Register all parked/player vehicles with real Rapier rigid bodies + raycast wheels
+    for (const v of this.vehicles) {
+      this.physics.ensureVehicle(v.id, v.type, v.x, v.z, v.heading);
+    }
+    if (this.activeVehicle) {
+      this.physics.setActiveVehicle(this.activeVehicle.id);
+    }
+
+    // Register knockable physical Saddar street props
+    this.dynamicPropMeshes.forEach((m, idx) => {
+      const g = m.geometry;
+      g.computeBoundingBox();
+      const sz = new THREE.Vector3();
+      g.boundingBox?.getSize(sz);
+      const mass = idx % 3 === 0 ? 6 : 14;
+      this.physics.registerDynamicProp(`prop_${idx}`, m, [sz.x * 0.5, sz.y * 0.5, sz.z * 0.5], mass);
+    });
+
+    // Register physical angled Stunt Jump Ramps
+    this.stuntRamps.forEach((r) => {
+      this.physics.addStaticRamp(r.id, r.x, 1.15, r.z, r.heading, 0.29, 4.6, 9.0, 0.45);
+    });
+
+    // Re-sync currently streamed near sectors into Rapier
+    this.streamer.setDensityScale(this.getDensityBudgets(this.graphicsQuality).worldScale);
+    this.streamer.update(this.px, this.pz);
+    this.emitHud();
+  }
+
+  public async importGeoJsonFile(file: File): Promise<void> {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const ds = importKarachiGeoJson(parsed, file.name);
+      if (ds.buildings.length === 0 && ds.roads.length === 0) {
+        this.showToast('GeoJSON Empty', 'No LineString roads or Polygon buildings found', 'warn', 3.2);
+        return;
+      }
+      this.streamer.addImportedDataset(ds);
+      this.streamer.update(this.px, this.pz);
+      this.showToast(
+        'Karachi GeoJSON Loaded',
+        `${ds.buildings.length} footprints · ${ds.roads.length} road segments`,
+        'green',
+        3.5
+      );
+      this.emitHud();
+    } catch {
+      this.showToast('GeoJSON Error', 'Could not parse file as valid GeoJSON', 'warn', 3.2);
+    }
+  }
+
+  public recoverCurrentVehicle(): void {
+    if (!this.activeVehicle || !this.physics.ready) return;
+    this.physics.recoverVehicle(this.activeVehicle.id);
+    this.showToast('Vehicle Recovered', 'Back on all wheels', 'info', 1.8);
+  }
+
+  public async refreshLiveOsmHere(): Promise<void> {
+    const csx = Math.round(this.px / 500);
+    const csz = Math.round(this.pz / 500);
+    this.showToast('Fetching OpenStreetMap', `Querying live Karachi tile [${csx},${csz}]`, 'info', 2.4);
+    this.emitHud();
+    const updated = await this.osmStore.ensureTileLoaded(csx, csz, 500, true);
+    if (updated) {
+      this.streamer.update(this.px, this.pz);
+      this.showToast('Live OSM Loaded', `Real streets & buildings hydrated for [${csx},${csz}]`, 'green', 2.8);
+    } else {
+      const st = this.osmStore.getStatus();
+      this.showToast('Using Arterial Baseline', st.lastError ?? 'No new features returned', 'info', 2.8);
+    }
+    this.emitHud();
+  }
+
+  public async clearOsmCache(): Promise<void> {
+    await this.osmStore.clearCache();
+    this.streamer.rebuildAllLoaded();
+    this.streamer.update(this.px, this.pz);
+    this.showToast('OSM Cache Cleared', 'Reverted to built-in Karachi arterial baseline', 'info', 2.4);
+    this.emitHud();
+  }
+
+  private spawnPedestrians(): void {
+    const budget = this.getDensityBudgets(this.graphicsQuality).peds;
+    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 260);
+    const zones: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+    for (let i = 0; i < Math.min(12, edges.length); i++) {
+      const e = edges[i];
+      const a = e.points[0];
+      const side = e.width * 0.5 + 1.5;
+      const h = Math.atan2(e.points[1].x - a.x, e.points[1].z - a.z);
+      const sx = a.x + Math.cos(h) * side * (i % 2 === 0 ? 1 : -1);
+      const sz = a.z - Math.sin(h) * side * (i % 2 === 0 ? 1 : -1);
+      zones.push({ minX: sx - 15, maxX: sx + 15, minZ: sz - 15, maxZ: sz + 15 });
+    }
+    if (zones.length === 0) {
+      zones.push({ minX: -24, maxX: 24, minZ: -24, maxZ: 24 });
+    }
+    const shirts = ['#d9c7a7', '#2b5f8c', '#c24d3b', '#1b6b52', '#e8dfd1', '#7d4c68', '#c9932b', '#475569'];
+    const pants = ['#2b313a', '#4a4339', '#e6dfd2', '#1d3247'];
+    const shawls = ['#b91c1c', '#0f766e', '#a16207', '#7e22ce'];
+    const names = ['Salman', 'Ayesha', 'Bilal', 'Nadia', 'Hamza', 'Sana', 'Kamran', 'Zoya', 'Tariq', 'Farah', 'Usman', 'Hina'];
+
+    for (let i = 0; i < budget; i++) {
       const zone = zones[i % zones.length];
-      const x = THREE.MathUtils.lerp(zone.minX, zone.maxX, Math.random());
-      const z = THREE.MathUtils.lerp(zone.minZ, zone.maxZ, Math.random());
+      let x = THREE.MathUtils.lerp(zone.minX, zone.maxX, Math.random());
+      let z = THREE.MathUtils.lerp(zone.minZ, zone.maxZ, Math.random());
+      const clear = this.resolveCircleColliders(x, z, 0.55);
+      x = clear.x;
+      z = clear.z;
+      const isPolice = i % 16 === 15;
+      const isVendor = !isPolice && i % 9 === 0;
+      const isTough = !isPolice && !isVendor && i % 5 === 3;
+      const isTimid = !isPolice && !isVendor && !isTough && i % 3 === 1;
+      const personality: NpcPersonality = isPolice ? 'police' : isVendor ? 'vendor' : isTough ? 'tough' : isTimid ? 'timid' : 'calm';
+      const isChat = !isPolice && !isVendor && i % 6 === 1;
+      const isObserve = !isPolice && !isVendor && !isChat && i % 8 === 2;
       const handle = createCharacter({
-        shirtColor: shirts[i % shirts.length],
-        pantsColor: pants[i % pants.length],
+        shirtColor: isPolice ? '#1e293b' : shirts[i % shirts.length],
+        pantsColor: isPolice ? '#0f172a' : pants[i % pants.length],
         skinIndex: i,
-        hasCap: i % 4 === 0,
-        hasWaistcoat: i % 3 === 1,
+        hasCap: isPolice || i % 4 === 0,
+        hasWaistcoat: !isPolice && i % 5 === 1,
+        hasDupatta: !isPolice && !isVendor && i % 5 === 2,
+        hasBackpack: !isPolice && !isVendor && i % 7 === 3,
+        hasApron: isVendor,
+        isPolice,
         scale: 0.93 + Math.random() * 0.14,
-        capColor: i % 2 === 0 ? '#1e4635' : '#2f2924',
+        capColor: isPolice ? '#0f172a' : i % 5 === 2 ? shawls[i % shawls.length] : '#1e4635',
         shadowTex: this.textures.contactShadow,
       });
       handle.group.position.set(x, 0.18, z);
       this.scene.add(handle.group);
+      const initState: PedState = isVendor ? 'waiting' : isChat ? 'talking' : isObserve ? 'observing' : 'walking';
+      const maxHp = isPolice ? 120 : isTough ? 105 : 75;
       this.peds.push({
+        id: `ped_${i}`,
+        name: isPolice ? 'Karachi Police' : isVendor ? 'Street Vendor' : names[i % names.length],
+        role: isPolice ? 'Constable' : isVendor ? 'Vendor' : isTough ? 'Local' : 'Citizen',
         handle,
         x,
         z,
+        homeX: x,
+        homeZ: z,
         heading: Math.random() * Math.PI * 2,
         speed: 1.5 + Math.random() * 1.1,
         ...zone,
         targetX: THREE.MathUtils.lerp(zone.minX, zone.maxX, Math.random()),
         targetZ: THREE.MathUtils.lerp(zone.minZ, zone.maxZ, Math.random()),
+        state: initState,
+        personality,
+        mood: 'normal',
+        hp: maxHp,
+        maxHp,
+        stateTimer: isChat || isObserve ? 3.5 + Math.random() * 5 : 0,
+        hitTimer: 0,
+        attackCooldown: 0,
+        reportedCrime: false,
+        fleeDirX: 0,
+        fleeDirZ: 1,
+        knockVx: 0,
+        knockVz: 0,
+        droppedCash: false,
       });
     }
   }
@@ -539,7 +1053,24 @@ export class GtaKarachiEngine {
       );
       marker.position.set(def.x, 2.55, def.z);
       this.scene.add(marker);
-      this.npcs.push({ def, handle, marker });
+      this.npcs.push({
+        id: `npc_${def.id}`,
+        def,
+        handle,
+        marker,
+        x: def.x,
+        z: def.z,
+        heading: def.heading,
+        hp: 110,
+        maxHp: 110,
+        state: 'idle',
+        mood: 'normal',
+        stateTimer: 0,
+        hitTimer: 0,
+        attackCooldown: 0,
+        knockVx: 0,
+        knockVz: 0,
+      });
     });
   }
 
@@ -567,14 +1098,92 @@ export class GtaKarachiEngine {
 
   private initParticlePool(): void {
     const geo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 64; i++) {
       const mesh = new THREE.Mesh(
         geo,
-        new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9 })
+        new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.85 })
       );
       mesh.visible = false;
       this.scene.add(mesh);
       this.particles.push({ mesh, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.45 });
+    }
+  }
+
+  private initSkidMarkPool(): void {
+    const geo = new THREE.PlaneGeometry(0.34, 1.05);
+    geo.rotateX(-Math.PI / 2);
+    this.skidAsphaltMat = new THREE.MeshBasicMaterial({
+      color: 0x16181c,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    this.skidSandMat = new THREE.MeshBasicMaterial({
+      color: 0x9c7f52,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    for (let i = 0; i < 120; i++) {
+      const m = new THREE.Mesh(geo, this.skidAsphaltMat);
+      m.visible = false;
+      this.scene.add(m);
+      this.skidMarks.push(m);
+    }
+  }
+
+  private laySkidMark(x: number, z: number, heading: number, colorHex = 0x16181c): void {
+    if (this.skidMarks.length === 0) return;
+    const m = this.skidMarks[this.skidIndex];
+    this.skidIndex = (this.skidIndex + 1) % this.skidMarks.length;
+    m.visible = true;
+    m.position.set(x, 0.065, z);
+    m.rotation.set(0, heading, 0);
+    const mat = colorHex !== 0x16181c ? this.skidSandMat : this.skidAsphaltMat;
+    if (mat && m.material !== mat) {
+      m.material = mat;
+    }
+  }
+
+  private initRepairBays(): void {
+    const baySpecs: Array<{ name: string; district: DistrictId; dx: number; dz: number }> = [
+      { name: 'Saddar Service Bay', district: 'saddar', dx: -26, dz: 14 },
+      { name: 'Shahrah Auto Care', district: 'shahrah', dx: 18, dz: 0 },
+      { name: 'Sea View Pit Stop', district: 'clifton', dx: 12, dz: -10 },
+    ];
+    const padGeo = new THREE.RingGeometry(2.6, 3.6, 24);
+    padGeo.rotateX(-Math.PI / 2);
+    const padMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const innerGeo = new THREE.CircleGeometry(2.55, 24);
+    innerGeo.rotateX(-Math.PI / 2);
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+    });
+    for (const bs of baySpecs) {
+      const sp = DISTRICTS[bs.district].spawn;
+      const snapped = this.osmStore.findNearestRoadPoint(sp.x + bs.dx, sp.z + bs.dz);
+      const bx = snapped.x - Math.cos(snapped.heading) * 6.0;
+      const bz = snapped.z + Math.sin(snapped.heading) * 6.0;
+      const g = new THREE.Group();
+      g.position.set(bx, 0.09, bz);
+      g.add(new THREE.Mesh(padGeo, padMat), new THREE.Mesh(innerGeo, innerMat));
+      this.scene.add(g);
+      this.repairBays.push({ name: bs.name, x: bx, z: bz, group: g });
     }
   }
 
@@ -636,10 +1245,12 @@ export class GtaKarachiEngine {
     this.mode = paused ? 'paused' : 'playing';
     if (paused) {
       this.keys.clear();
+      this.boosting = false;
       this.isDraggingCam = false;
       this.activeCamPointerId = null;
       this.exitPointerLock();
       this.audio.updateEngine(false, 0, false);
+      this.audio.updateWindAndSurface(0, false);
       this.audio.setHorn(false);
     }
     this.emitHud();
@@ -649,8 +1260,10 @@ export class GtaKarachiEngine {
     this.mode = 'title';
     this.activeDialogue = null;
     this.keys.clear();
+    this.boosting = false;
     this.exitPointerLock();
     this.audio.updateEngine(false, 0, false);
+    this.audio.updateWindAndSurface(0, false);
     this.audio.setHorn(false);
     this.emitHud();
   }
@@ -710,12 +1323,29 @@ export class GtaKarachiEngine {
   public togglePointerLock(): void {
     if (this.pointerLocked) {
       this.exitPointerLock();
+      this.showToast('Mouse Unlocked', 'Click canvas or press L to lock again', 'info', 2.0);
+      this.emitHud();
     } else if (this.mode === 'playing') {
-      try {
-        this.renderer.domElement.requestPointerLock?.();
-      } catch {
-        // Ignore sandboxed iframe pointer-lock blocks gracefully
+      this.requestPointerLockSafe(true);
+    }
+  }
+
+  private requestPointerLockSafe(notifyOnError = false): void {
+    if (this.pointerLocked || this.mode !== 'playing') return;
+    try {
+      const fn = this.renderer.domElement.requestPointerLock;
+      if (!fn) {
+        if (notifyOnError) this.showToast('Drag to Look', 'Pointer lock unavailable in this browser', 'info', 2.4);
+        return;
       }
+      const res = fn.call(this.renderer.domElement) as unknown as Promise<void> | undefined;
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {
+          if (notifyOnError) this.showToast('Drag to Look', 'Browser blocked mouse lock — drag mouse to orbit', 'info', 2.6);
+        });
+      }
+    } catch {
+      if (notifyOnError) this.showToast('Drag to Look', 'Browser blocked mouse lock — drag mouse to orbit', 'info', 2.6);
     }
   }
 
@@ -783,6 +1413,8 @@ export class GtaKarachiEngine {
       this.assets.loadTextureById('tex_concrete_weathered'),
     ]);
     if (!this.disposed) {
+      this.streamer.applyAsphaltTexture(asphalt);
+      this.streamer.applySidewalkTexture(sidewalk);
       this.city.applyPhotographicTextures({
         asphalt,
         empressStone,
@@ -870,6 +1502,9 @@ export class GtaKarachiEngine {
     this.graphicsQuality = quality;
     this.save.graphicsQuality = quality;
     persistSave(this.save);
+    const budgets = this.getDensityBudgets(quality);
+    this.maxPoliceAtStar = budgets.police;
+    this.streamer.setDensityScale(budgets.worldScale);
     this.applyGraphicsQuality(quality, true);
     this.applyEnvironment();
     this.emitHud();
@@ -939,11 +1574,27 @@ export class GtaKarachiEngine {
   }
 
   public cycleCameraPreset(): void {
-    const order: CameraPreset[] = ['chase', 'wide', 'close'];
+    const order: CameraPreset[] = ['chase', 'wide', 'close', 'hood'];
     const next = order[(order.indexOf(this.cameraPreset) + 1) % order.length];
     this.cameraPreset = next;
     this.zoomOffset = 0;
-    this.showToast(`Camera: ${next === 'chase' ? 'Standard Chase' : next === 'wide' ? 'Wide Cinematic' : 'Close Action'}`, undefined, 'info', 1.8);
+    const label =
+      next === 'chase'
+        ? 'Standard Chase'
+        : next === 'wide'
+          ? 'Wide Cinematic'
+          : next === 'close'
+            ? 'Close Action'
+            : 'Hood / Bonnet View';
+    this.showToast(`Camera: ${label}`, undefined, 'info', 1.8);
+    this.emitHud();
+  }
+
+  public cycleHeadlightMode(): void {
+    const order: HeadlightMode[] = ['auto', 'on', 'off'];
+    this.headlightMode = order[(order.indexOf(this.headlightMode) + 1) % order.length];
+    this.applyEnvironment();
+    this.showToast(`Headlights: ${this.headlightMode.toUpperCase()}`, 'Press G to toggle', 'info', 1.8);
     this.emitHud();
   }
 
@@ -963,7 +1614,10 @@ export class GtaKarachiEngine {
       this.activeVehicle.heading = def.spawn.heading;
       this.activeVehicle.speed = 0;
       this.activeVehicle.handle.group.position.set(def.spawn.x, 0, def.spawn.z);
-      this.activeVehicle.handle.group.rotation.y = def.spawn.heading;
+      this.activeVehicle.handle.group.rotation.set(0, def.spawn.heading, 0);
+      if (this.physics.ready) {
+        this.physics.teleportVehicle(this.activeVehicle.id, def.spawn.x, def.spawn.z, def.spawn.heading);
+      }
       this.px = def.spawn.x;
       this.pz = def.spawn.z;
       this.pHeading = def.spawn.heading;
@@ -975,7 +1629,48 @@ export class GtaKarachiEngine {
       this.player.group.position.set(this.px, 0, this.pz);
       this.player.group.rotation.y = this.pHeading;
     }
+    this.streamer.update(this.px, this.pz);
     this.showToast(def.name, def.urdu, 'gold', 2.8);
+    this.emitHud();
+  }
+
+  public getFullMapRoads(): MinimapRoad[] {
+    return this.osmStore.getRoadsInBounds(-6000, 6000, -6000, 6000).map((r) => ({
+      highway: r.highway,
+      width: r.width,
+      points: r.points,
+    }));
+  }
+
+  public teleportToCoords(worldX: number, worldZ: number, label?: string): void {
+    const snapped = this.osmStore.findNearestRoadPoint(worldX, worldZ);
+    const sx = snapped.x;
+    const sz = snapped.z;
+    const sh = snapped.heading;
+    if (this.activeVehicle) {
+      this.activeVehicle.x = sx;
+      this.activeVehicle.z = sz;
+      this.activeVehicle.heading = sh;
+      this.activeVehicle.speed = 0;
+      this.activeVehicle.handle.group.position.set(sx, 0, sz);
+      this.activeVehicle.handle.group.rotation.set(0, sh, 0);
+      if (this.physics.ready) {
+        this.physics.teleportVehicle(this.activeVehicle.id, sx, sz, sh);
+      }
+      this.px = sx;
+      this.pz = sz;
+      this.pHeading = sh;
+    } else {
+      this.px = sx;
+      this.py = 0;
+      this.pz = sz;
+      this.pHeading = sh;
+      this.player.group.position.set(sx, 0, sz);
+      this.player.group.rotation.y = sh;
+    }
+    this.streamer.update(this.px, this.pz);
+    const nearest = findNearestNeighborhood(sx, sz).neighborhood;
+    this.showToast(label ?? nearest.name, `Snapped to ${snapped.name}`, 'gold', 2.6);
     this.emitHud();
   }
 
@@ -1023,23 +1718,26 @@ export class GtaKarachiEngine {
     const targetX = this.px + Math.sin(this.pHeading + 0.9) * 4.5;
     const targetZ = this.pz + Math.cos(this.pHeading + 0.9) * 4.5;
     const safeX = THREE.MathUtils.clamp(targetX, -WORLD_LIMIT + 10, WORLD_LIMIT - 10);
-    const safeZ = THREE.MathUtils.clamp(targetZ, -WORLD_LIMIT + 10, OCEAN_START_Z - 8);
+    const safeZ = THREE.MathUtils.clamp(targetZ, -WORLD_LIMIT + 10, getCoastlineZ(targetX) - 8);
 
     const existingOwned = this.vehicles.find((v) => v.isPlayerOwned);
     if (existingOwned) {
       if (this.activeVehicle === existingOwned) {
         this.activeVehicle = null;
+        this.physics.setActiveVehicle(null);
         this.player.group.visible = true;
       }
+      this.physics.removeVehicle(existingOwned.id);
       this.scene.remove(existingOwned.handle.group);
       this.vehicles = this.vehicles.filter((v) => v !== existingOwned);
     }
+    const vid = `owned_${id}`;
     const handle = createVehicleModel(id, this.textures, color);
     handle.group.position.set(safeX, 0, safeZ);
     handle.group.rotation.y = this.pHeading;
     this.scene.add(handle.group);
     this.vehicles.push({
-      id: `owned_${id}`,
+      id: vid,
       type: id,
       x: safeX,
       z: safeZ,
@@ -1051,6 +1749,9 @@ export class GtaKarachiEngine {
       handle,
       isPlayerOwned: true,
     });
+    if (this.physics.ready) {
+      this.physics.ensureVehicle(vid, id, safeX, safeZ, this.pHeading);
+    }
   }
 
   public startMission(missionId: string): void {
@@ -1079,9 +1780,323 @@ export class GtaKarachiEngine {
     this.emitHud();
   }
 
+  private findNearestTraffic(maxDist: number): TrafficCar | null {
+    let best: TrafficCar | null = null;
+    let bestD = maxDist;
+    for (const t of this.traffic) {
+      const d = Math.hypot(t.x - this.px, t.z - this.pz);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private hijackTrafficCar(t: TrafficCar): void {
+    const idx = this.traffic.indexOf(t);
+    if (idx !== -1) this.traffic.splice(idx, 1);
+
+    const newId = `hijack_${++this.hijackCounter}_${t.type}`;
+    const pv: ParkedVehicle = {
+      id: newId,
+      type: t.type,
+      x: t.x,
+      z: t.z,
+      heading: t.heading,
+      speed: 0,
+      steerAngle: 0,
+      wheelSpin: t.wheelSpin,
+      color: t.color,
+      handle: t.handle,
+    };
+    this.vehicles.push(pv);
+    if (this.physics.ready) {
+      this.physics.ensureVehicle(pv.id, pv.type, pv.x, pv.z, pv.heading);
+    }
+
+    // Eject panicked driver nearby
+    if (this.peds.length > 0) {
+      const p = this.peds[0];
+      p.x = t.x + Math.cos(t.heading) * 2.1;
+      p.z = t.z - Math.sin(t.heading) * 2.1;
+      p.state = 'fleeing';
+      p.mood = 'scared';
+      p.stateTimer = 8.0;
+      p.fleeDirX = Math.cos(t.heading);
+      p.fleeDirZ = -Math.sin(t.heading);
+      p.handle.group.visible = true;
+    }
+
+    this.addWantedHeat(32);
+    this.showActionBanner('Vehicle Hijacked', `${VEHICLE_SPECS[t.type].name} · Police alerted`, 'cyan', 2.4);
+    this.enterVehicle(pv);
+  }
+
+  public cycleRadioStation(): void {
+    const idx = RADIO_STATION_ORDER.indexOf(this.radioStation);
+    this.radioStation = RADIO_STATION_ORDER[(idx + 1) % RADIO_STATION_ORDER.length];
+    this.save.radioStation = this.radioStation;
+    persistSave(this.save);
+    this.audio.setRadioStation(this.radioStation);
+    this.showActionBanner(
+      RADIO_STATION_LABELS[this.radioStation],
+      this.radioStation === 'off' ? 'Press R to tune Karachi FM' : 'Now Playing · Press R to switch',
+      'gold',
+      2.0
+    );
+    this.emitHud();
+  }
+
+  public toggleFareMode(): void {
+    if (!this.activeVehicle) return;
+    const eligible = ['qingqi', 'mehran', 'alto', 'corolla'].includes(this.activeVehicle.type);
+    if (!eligible) {
+      this.showToast('Fare Mode Unavailable', 'Switch to a Qingqi, Mehran, Alto, or Corolla', 'warn', 2.4);
+      return;
+    }
+    if (this.activeFare) {
+      this.scene.remove(this.activeFare.marker);
+      this.activeFare = null;
+      this.showToast('Fare Cancelled', 'Ready for next passenger anytime', 'info', 2.0);
+      this.emitHud();
+      return;
+    }
+    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 220);
+    if (edges.length === 0) return;
+    const r = edges[Math.floor(Math.random() * edges.length)];
+    const a = r.points[0];
+    const marker = this.createFareMarker(0x38bdf8);
+    marker.position.set(a.x, 0, a.z);
+    this.scene.add(marker);
+    this.activeFare = {
+      stage: 'pickup',
+      x: a.x,
+      z: a.z,
+      label: r.name || 'Waiting Passenger',
+      reward: 450 + Math.floor(Math.random() * 650),
+      marker,
+    };
+    this.audio.playFareChime();
+    this.showActionBanner('Fare Accepted', `Pick up passenger near ${this.activeFare.label}`, 'cyan', 2.8);
+    this.emitHud();
+  }
+
+  private createFareMarker(colorHex: number): THREE.Group {
+    const g = new THREE.Group();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.8, 1.8, 16, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+    );
+    beam.position.y = 8;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(2.1, 2.8, 24),
+      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.14;
+    g.add(beam, ring);
+    return g;
+  }
+
+  private showActionBanner(title: string, subtitle: string, tone: 'gold' | 'green' | 'red' | 'cyan', duration = 2.6): void {
+    this.actionBanner = { title, subtitle, tone };
+    this.actionBannerTimer = duration;
+  }
+
+  private addWantedHeat(amount: number): void {
+    if (this.lifeState !== 'alive') return;
+    this.wantedHeat = Math.min(100, this.wantedHeat + amount);
+    const nextStars = Math.min(5, Math.floor(this.wantedHeat / 20));
+    if (nextStars > this.wantedStars) {
+      this.wantedStars = nextStars;
+      this.wantedEvading = false;
+      this.wantedEvadeTimer = 14 + nextStars * 4;
+      this.showActionBanner(
+        `${nextStars}★ Wanted`,
+        nextStars >= 3 ? 'Police chase escalating · Find Pay n Spray' : 'Evade patrol cruisers or repaint vehicle',
+        'red',
+        2.5
+      );
+      this.activatePoliceUnits();
+    } else if (this.wantedStars > 0) {
+      this.wantedEvading = false;
+      this.wantedEvadeTimer = Math.max(this.wantedEvadeTimer, 12);
+    }
+  }
+
+  private clearWantedStars(survived = false): void {
+    if (survived && this.wantedStars > this.save.highestWantedSurvived) {
+      this.save.highestWantedSurvived = this.wantedStars;
+      persistSave(this.save);
+    }
+    this.wantedStars = 0;
+    this.wantedHeat = 0;
+    this.wantedEvading = false;
+    this.wantedEvadeTimer = 0;
+    this.bustAccum = 0;
+    this.police.forEach((c) => {
+      c.active = false;
+      c.speed = 0;
+      c.hp = c.maxHp;
+      c.disabledTimer = 0;
+      c.stuckTimer = 0;
+      c.reverseTimer = 0;
+      c.handle.group.visible = false;
+      c.lightbar.update(false, 0);
+    });
+    if (this.physics.ready) {
+      this.physics.syncPoliceProxies([]);
+    }
+    this.audio.updateSiren(false, 0, 0.016);
+  }
+
+  private findSafePoliceSpawn(minDist: number, maxDist: number, ignoreId?: string): { x: number; z: number } | null {
+    const isClear = (sx: number, sz: number): boolean => {
+      if (sz >= getCoastlineZ(sx) - 10) return false;
+      const dPlayer = Math.hypot(sx - this.px, sz - this.pz);
+      if (dPlayer < minDist || dPlayer > maxDist) return false;
+      if (this.resolveCircleColliders(sx, sz, 2.0).hit) return false;
+      for (const other of this.police) {
+        if (!other.active || other.id === ignoreId) continue;
+        if (Math.hypot(sx - other.x, sz - other.z) < 16) return false;
+      }
+      return true;
+    };
+
+    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, maxDist + 65);
+    const candidates: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < edges.length; i++) {
+      const pts = edges[i].points;
+      if (pts.length === 0) continue;
+      const step = Math.max(1, Math.floor(pts.length / 3));
+      for (let j = 0; j < pts.length; j += step) {
+        const pt = pts[j];
+        if (isClear(pt.x, pt.z)) candidates.push({ x: pt.x, z: pt.z });
+      }
+    }
+    if (candidates.length > 0) {
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    // Ring fallback: inland + building-free + spaced
+    const baseAngle = Math.random() * Math.PI * 2;
+    const dists = [
+      THREE.MathUtils.clamp((minDist + maxDist) * 0.5, 48, 115),
+      minDist + 10,
+      maxDist - 10,
+    ];
+    for (const r of dists) {
+      for (let k = 0; k < 16; k++) {
+        const a = baseAngle + (k / 16) * Math.PI * 2;
+        const sx = this.px + Math.cos(a) * r;
+        const sz = this.pz + Math.sin(a) * r;
+        if (isClear(sx, sz)) return { x: sx, z: sz };
+      }
+    }
+    return null;
+  }
+
+  private activatePoliceUnits(): void {
+    const needed = Math.min(this.maxPoliceAtStar, Math.max(1, this.wantedStars + 1));
+    let activeCount = this.police.filter((c) => c.active && c.disabledTimer <= 0).length;
+    if (activeCount >= needed) return;
+    for (const cop of this.police) {
+      if (cop.active) continue;
+      if (activeCount >= needed) break;
+      const spawn = this.findSafePoliceSpawn(45, 135, cop.id);
+      if (!spawn) continue;
+      cop.x = spawn.x;
+      cop.z = spawn.z;
+      cop.lastX = spawn.x;
+      cop.lastZ = spawn.z;
+      cop.heading = Math.atan2(this.px - spawn.x, this.pz - spawn.z);
+      cop.speed = 11;
+      cop.hp = cop.maxHp;
+      cop.disabledTimer = 0;
+      cop.stuckTimer = 0;
+      cop.reverseTimer = 0;
+      cop.ramCooldown = 0.6;
+      cop.active = true;
+      cop.handle.group.visible = true;
+      cop.handle.group.position.set(spawn.x, 0, spawn.z);
+      cop.handle.group.rotation.y = cop.heading;
+      activeCount++;
+    }
+  }
+
+  private applyPlayerDamage(amount: number): void {
+    if (this.lifeState !== 'alive' || amount <= 0) return;
+    let rem = amount;
+    if (this.armor > 0) {
+      const absorb = Math.min(this.armor, rem * 0.7);
+      this.armor -= absorb;
+      rem -= absorb;
+    }
+    this.health = Math.max(0, this.health - rem);
+    if (this.health <= 0) {
+      this.triggerWastedOrBusted('wasted');
+    }
+  }
+
+  private triggerWastedOrBusted(kind: 'wasted' | 'busted'): void {
+    if (this.lifeState !== 'alive') return;
+    this.lifeState = kind;
+    this.lifeTimer = 3.0;
+    const pool = kind === 'wasted' ? HOSPITAL_RESPAWNS : THANA_RESPAWNS;
+    let best = pool[0];
+    let bestD = Infinity;
+    for (const p of pool) {
+      const d = Math.hypot(p.x - this.px, p.z - this.pz);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    this.lifeHospitalName = best.name;
+    this.audio.playWastedOrBusted();
+    this.audio.updateEngine(false, 0, false);
+    this.audio.setHorn(false);
+    this.audio.updateSiren(false, 0, 0.016);
+    this.boosting = false;
+    this.emitHud();
+  }
+
+  private finishRespawn(): void {
+    const isWasted = this.lifeState === 'wasted';
+    const pool = isWasted ? HOSPITAL_RESPAWNS : THANA_RESPAWNS;
+    const target = pool.find((p) => p.name === this.lifeHospitalName) ?? pool[0];
+    const fee = Math.min(500, Math.round(this.save.money * 0.1));
+    this.save.money = Math.max(0, this.save.money - fee);
+    persistSave(this.save);
+    if (this.activeVehicle) this.exitVehicle();
+    this.px = target.x;
+    this.pz = target.z;
+    this.py = 0;
+    this.pvx = 0;
+    this.pvy = 0;
+    this.pvz = 0;
+    this.pHeading = target.heading;
+    this.player.group.position.set(this.px, 0, this.pz);
+    this.health = 100;
+    this.armor = isWasted ? 25 : 40;
+    this.stamina = 100;
+    this.lifeState = 'alive';
+    this.weapons.resetForVehicle();
+    this.player.setWeaponVisible(this.weapons.weaponId === 'pistol');
+    this.clearWantedStars(false);
+    this.showActionBanner(
+      isWasted ? 'Discharged' : 'Released',
+      `${target.name}${fee > 0 ? ` · -Rs. ${fee}` : ''}`,
+      'cyan',
+      3.0
+    );
+    this.emitHud();
+  }
+
   public triggerInteract(): void {
     this.audio.unlock();
-    if (this.mode !== 'playing') return;
+    if (this.mode !== 'playing' || this.lifeState !== 'alive') return;
     if (this.activeDialogue) {
       this.activeDialogue = null;
       this.emitHud();
@@ -1091,21 +2106,746 @@ export class GtaKarachiEngine {
       this.exitVehicle();
       return;
     }
-    const nearVeh = this.findNearestVehicle(4.4);
-    if (nearVeh) {
+    const nearVeh = this.findNearestVehicle(4.6);
+    const nearTraffic = this.findNearestTraffic(5.2);
+    const nearNpc = this.findNearestNpc(4.6);
+    const nearPed = this.findNearestPedestrianInteract(4.2);
+
+    type Candidate = { dist: number; kind: 'veh' | 'traffic' | 'npc' | 'ped' };
+    const candidates: Candidate[] = [];
+    if (nearVeh) candidates.push({ dist: Math.hypot(nearVeh.x - this.px, nearVeh.z - this.pz), kind: 'veh' });
+    if (nearTraffic) candidates.push({ dist: Math.hypot(nearTraffic.x - this.px, nearTraffic.z - this.pz), kind: 'traffic' });
+    if (nearNpc) candidates.push({ dist: Math.hypot(nearNpc.x - this.px, nearNpc.z - this.pz), kind: 'npc' });
+    if (nearPed) candidates.push({ dist: Math.hypot(nearPed.x - this.px, nearPed.z - this.pz), kind: 'ped' });
+    if (candidates.length === 0) return;
+
+    candidates.sort((a, b) => a.dist - b.dist);
+    const winner = candidates[0].kind;
+
+    if (winner === 'veh' && nearVeh) {
+      if (this.physics.ready && nearVeh.isCurbSpawn) {
+        this.physics.ensureVehicle(nearVeh.id, nearVeh.type, nearVeh.x, nearVeh.z, nearVeh.heading);
+      }
       this.enterVehicle(nearVeh);
       return;
     }
-    const nearNpc = this.findNearestNpc(4.6);
-    if (nearNpc) {
+    if (winner === 'traffic' && nearTraffic) {
+      this.hijackTrafficCar(nearTraffic);
+      return;
+    }
+    if (winner === 'npc' && nearNpc) {
+      nearNpc.heading = Math.atan2(this.px - nearNpc.x, this.pz - nearNpc.z);
+      nearNpc.handle.group.rotation.y = nearNpc.heading;
+      if (nearNpc.state !== 'knockdown' && nearNpc.state !== 'fighting') {
+        nearNpc.state = 'talking';
+        nearNpc.stateTimer = 4.5;
+      }
+      const line =
+        nearNpc.mood === 'normal'
+          ? nearNpc.def.lines[Math.floor(Math.random() * nearNpc.def.lines.length)]
+          : pickPedestrianLine('calm', nearNpc.mood);
       this.activeDialogue = {
         name: nearNpc.def.name,
         role: nearNpc.def.role,
-        text: nearNpc.def.lines[Math.floor(Math.random() * nearNpc.def.lines.length)],
-        missionId: nearNpc.def.missionId,
+        text: line,
+        missionId: nearNpc.mood === 'normal' ? nearNpc.def.missionId : undefined,
+      };
+      this.emitHud();
+      return;
+    }
+    if (winner === 'ped' && nearPed) {
+      nearPed.heading = Math.atan2(this.px - nearPed.x, this.pz - nearPed.z);
+      nearPed.handle.group.rotation.y = nearPed.heading;
+      if (nearPed.state !== 'fleeing' && nearPed.state !== 'fighting') {
+        nearPed.state = 'talking';
+        nearPed.stateTimer = 4.2;
+      }
+      this.activeDialogue = {
+        name: nearPed.name,
+        role: nearPed.role,
+        text: pickPedestrianLine(nearPed.personality, nearPed.mood),
       };
       this.emitHud();
     }
+  }
+
+  public selectWeapon(weaponId: WeaponId): void {
+    if (this.weapons.weaponId === weaponId) return;
+    this.weapons.weaponId = weaponId;
+    this.weapons.isReloading = false;
+    this.weapons.reloadTimer = 0;
+    this.weapons.attackTimer = 0;
+    this.weapons.isBlocking = false;
+    this.weapons.isAiming = false;
+    this.player.setWeaponVisible(weaponId === 'pistol' && !this.activeVehicle);
+    this.audio.unlock();
+    this.showToast(
+      weaponId === 'pistol' ? 'Pistol Equipped' : 'Unarmed',
+      weaponId === 'pistol' ? `${this.weapons.ammoInMag}/${this.weapons.reserveAmmo} · RMB Aim · R Reload` : 'LMB Combo · RMB Block · X Dodge',
+      'info',
+      1.8
+    );
+    this.emitHud();
+  }
+
+  public toggleWeapon(): void {
+    this.selectWeapon(this.weapons.weaponId === 'pistol' ? 'unarmed' : 'pistol');
+  }
+
+  public startReload(): void {
+    if (this.activeVehicle) return;
+    if (this.weapons.startReload()) {
+      this.audio.playReload();
+      this.emitHud();
+    }
+  }
+
+  public triggerPrimaryAttack(): void {
+    if (this.mode !== 'playing' || this.lifeState !== 'alive' || this.activeVehicle || this.activeDialogue) return;
+    this.audio.unlock();
+    if (this.weapons.weaponId === 'pistol') {
+      this.performShoot();
+    } else {
+      this.performMeleeAttack();
+    }
+  }
+
+  public triggerDodge(): void {
+    if (this.mode !== 'playing' || this.lifeState !== 'alive' || this.activeVehicle) return;
+    if (this.weapons.dodgeTimer > 0 || this.stamina < 16) return;
+    this.stamina = Math.max(0, this.stamina - 16);
+    this.weapons.dodgeTimer = 0.28;
+    const speed = 11.5;
+    let dx = 0;
+    let dz = 0;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dz += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dz -= 1;
+    if (dx === 0 && dz === 0) {
+      this.weapons.dodgeVx = -Math.sin(this.pHeading) * speed;
+      this.weapons.dodgeVz = -Math.cos(this.pHeading) * speed;
+    } else {
+      const fwdX = -Math.sin(this.camYaw);
+      const fwdZ = -Math.cos(this.camYaw);
+      const rightX = Math.cos(this.camYaw);
+      const rightZ = -Math.sin(this.camYaw);
+      const wx = fwdX * dz + rightX * dx;
+      const wz = fwdZ * dz + rightZ * dx;
+      const len = Math.max(0.01, Math.hypot(wx, wz));
+      this.weapons.dodgeVx = (wx / len) * speed;
+      this.weapons.dodgeVz = (wz / len) * speed;
+    }
+    this.audio.playWhoosh();
+  }
+
+  private performMeleeAttack(): void {
+    if (this.weapons.attackTimer > 0 || this.weapons.dodgeTimer > 0) return;
+    this.weapons.comboStep = this.weapons.comboResetTimer > 0 ? (this.weapons.comboStep % 3) + 1 : 1;
+    this.weapons.attackDuration = this.weapons.comboStep === 3 ? 0.42 : 0.3;
+    this.weapons.attackTimer = this.weapons.attackDuration;
+    this.weapons.comboResetTimer = 0.75;
+    this.weapons.hitApplied = false;
+    this.audio.playWhoosh();
+
+    // Directional snap toward nearest nearby target within short melee arc
+    const snap = this.findNearestCombatTarget(3.1);
+    if (snap) {
+      this.pHeading = Math.atan2(snap.x - this.px, snap.z - this.pz);
+    } else {
+      this.pHeading = this.camYaw + Math.PI;
+    }
+  }
+
+  private resolveMeleeHit(): void {
+    const isKick = this.weapons.comboStep === 3;
+    const damage = isKick ? 34 : this.weapons.comboStep === 2 ? 22 : 18;
+    const reach = isKick ? 2.85 : 2.35;
+    const fwdX = Math.sin(this.pHeading);
+    const fwdZ = Math.cos(this.pHeading);
+
+    // Check buildings blocking swing
+    const origin = _vec3A.set(this.px, this.py + 1.15, this.pz);
+    const dir = _vec3B.set(fwdX, 0, fwdZ);
+    const wallHit = this.physics.ready ? this.physics.castWorldRay(origin, dir, reach, true, false) : null;
+    const maxReach = wallHit ? Math.min(reach, wallHit.distance + 0.1) : reach;
+
+    let hitAny = false;
+    for (const p of this.peds) {
+      if (p.state === 'knockdown' || p.hp <= 0) continue;
+      const dx = p.x - this.px;
+      const dz = p.z - this.pz;
+      const d = Math.hypot(dx, dz);
+      if (d > maxReach || d < 0.05) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / d;
+      if (dot < 0.3) continue;
+      this.damagePedestrian(p, damage, fwdX, fwdZ, isKick ? 8.5 : 4.2, isKick);
+      hitAny = true;
+      break;
+    }
+    if (!hitAny) {
+      for (const n of this.npcs) {
+        if (n.state === 'knockdown' || n.hp <= 0) continue;
+        const dx = n.x - this.px;
+        const dz = n.z - this.pz;
+        const d = Math.hypot(dx, dz);
+        if (d > maxReach || d < 0.05) continue;
+        const dot = (dx * fwdX + dz * fwdZ) / d;
+        if (dot < 0.3) continue;
+        this.damageNpc(n, damage, fwdX, fwdZ, isKick ? 7.5 : 3.8, isKick);
+        hitAny = true;
+        break;
+      }
+    }
+    if (hitAny) {
+      this.audio.playPunch(isKick);
+      this.audio.playHitConfirm();
+      this.cameraShake = Math.max(this.cameraShake, isKick ? 0.24 : 0.12);
+      this.alertWitnesses(this.px, this.pz, 28, false);
+    }
+  }
+
+  private intersectRayCylinder(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    cx: number,
+    cz: number,
+    baseY: number,
+    topY: number,
+    radius: number,
+    maxDist: number
+  ): number | null {
+    const a = dx * dx + dz * dz;
+    if (a < 1e-6) return null;
+    const fx = ox - cx;
+    const fz = oz - cz;
+    const b = 2 * (fx * dx + fz * dz);
+    const c = fx * fx + fz * fz - radius * radius;
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return null;
+    const sqrtD = Math.sqrt(disc);
+    const t0 = (-b - sqrtD) / (2 * a);
+    const t1 = (-b + sqrtD) / (2 * a);
+    const t = t0 >= 0 ? t0 : t1 >= 0 ? t1 : -1;
+    if (t < 0 || t > maxDist) return null;
+    const hy = oy + dy * t;
+    if (hy < baseY || hy > topY) return null;
+    return t;
+  }
+
+  private performShoot(): void {
+    if (this.weapons.fireCooldown > 0 || this.weapons.isReloading) return;
+    if (this.weapons.ammoInMag <= 0) {
+      this.audio.playDryFire();
+      this.startReload();
+      return;
+    }
+    this.weapons.ammoInMag--;
+    this.weapons.fireCooldown = 0.22;
+    this.weapons.shootPoseTimer = 0.24;
+    this.audio.playGunshot();
+    this.cameraShake = Math.max(this.cameraShake, 0.14);
+
+    // Build crosshair ray straight through screen center, starting PAST the player's plane
+    // so bullets can never hit objects behind the player's back or the player's own head.
+    const aimDir = new THREE.Vector3();
+    this.camera.getWorldDirection(aimDir);
+    aimDir.normalize();
+    const camPos = this.camera.position.clone();
+    const toPlayerX = this.px - camPos.x;
+    const toPlayerY = this.py + 1.35 - camPos.y;
+    const toPlayerZ = this.pz - camPos.z;
+    const pastPlayer = Math.max(0, toPlayerX * aimDir.x + toPlayerY * aimDir.y + toPlayerZ * aimDir.z + 0.35);
+    const rayOrigin = camPos.clone().addScaledVector(aimDir, pastPlayer);
+    const maxRange = 95;
+
+    // 1. Authoritative Rapier world hit (buildings, ground, parked cars, traffic, police, props)
+    const worldHit = this.physics.ready ? this.physics.castWorldRay(rayOrigin, aimDir, maxRange, true, false) : null;
+    let bestDist = worldHit ? worldHit.distance : maxRange;
+    let endPoint = worldHit ? worldHit.point.clone() : rayOrigin.clone().addScaledVector(aimDir, maxRange);
+
+    // 2. Analytic ray-vs-cylinder against all live pedestrians & named NPCs closer than worldHit
+    let hitPed: Pedestrian | null = null;
+    let hitNpc: NpcEntity | null = null;
+    for (const p of this.peds) {
+      if (!p.handle.group.visible || p.state === 'knockdown' || p.hp <= 0) continue;
+      const t = this.intersectRayCylinder(
+        rayOrigin.x,
+        rayOrigin.y,
+        rayOrigin.z,
+        aimDir.x,
+        aimDir.y,
+        aimDir.z,
+        p.x,
+        p.z,
+        0.1,
+        2.05,
+        0.48,
+        bestDist
+      );
+      if (t !== null) {
+        bestDist = t;
+        hitPed = p;
+        hitNpc = null;
+        endPoint.copy(rayOrigin).addScaledVector(aimDir, t);
+      }
+    }
+    for (const n of this.npcs) {
+      if (n.state === 'knockdown' || n.hp <= 0) continue;
+      const t = this.intersectRayCylinder(
+        rayOrigin.x,
+        rayOrigin.y,
+        rayOrigin.z,
+        aimDir.x,
+        aimDir.y,
+        aimDir.z,
+        n.x,
+        n.z,
+        0.1,
+        2.05,
+        0.5,
+        bestDist
+      );
+      if (t !== null) {
+        bestDist = t;
+        hitNpc = n;
+        hitPed = null;
+        endPoint.copy(rayOrigin).addScaledVector(aimDir, t);
+      }
+    }
+
+    // Orient character and raise arm IMMEDIATELY before sampling barrel tip for muzzle VFX
+    const horizYaw = Math.atan2(endPoint.x - this.px, endPoint.z - this.pz);
+    this.pHeading = Math.hypot(endPoint.x - this.px, endPoint.z - this.pz) > 0.25 ? horizYaw : Math.atan2(aimDir.x, aimDir.z);
+    this.player.group.rotation.y = this.pHeading;
+    this.player.rightArm.rotation.x = -Math.PI * 0.5 - 0.14;
+    this.player.leftArm.rotation.x = -1.32;
+    this.player.setPose('shoot', 1);
+
+    const muzzle = new THREE.Vector3();
+    this.player.getMuzzleWorldPos(muzzle);
+
+    // Block shooting through a wall standing directly between the muzzle and crosshair point
+    if (this.physics.ready) {
+      const mToEnd = endPoint.clone().sub(muzzle);
+      const mDist = mToEnd.length();
+      if (mDist > 0.3) {
+        const mDir = mToEnd.divideScalar(mDist);
+        const mHit = this.physics.castWorldRay(muzzle, mDir, mDist - 0.15, true, false);
+        if (mHit && mHit.distance < mDist - 0.25) {
+          endPoint.copy(mHit.point);
+          hitPed = null;
+          hitNpc = null;
+        }
+      }
+    }
+
+    this.weapons.triggerMuzzleVfx(muzzle, endPoint);
+    this.alertWitnesses(this.px, this.pz, 55, true);
+    this.addWantedHeat(10);
+
+    if (hitPed) {
+      this.damagePedestrian(hitPed, 42, aimDir.x, aimDir.z, 6.5, true);
+      this.audio.playHitConfirm();
+      this.spawnBurst(endPoint.x, endPoint.y, endPoint.z, 0xef4444, 7, 4.5);
+      this.emitHud();
+      return;
+    }
+    if (hitNpc) {
+      this.damageNpc(hitNpc, 42, aimDir.x, aimDir.z, 6.0, true);
+      this.audio.playHitConfirm();
+      this.spawnBurst(endPoint.x, endPoint.y, endPoint.z, 0xef4444, 7, 4.5);
+      this.emitHud();
+      return;
+    }
+    if (worldHit) {
+      if (worldHit.kind === 'traffic' && worldHit.id) {
+        const car = this.traffic.find((c) => c.id === worldHit.id);
+        if (car) {
+          car.stunTimer = 2.6;
+          this.addWantedHeat(14);
+        }
+      } else if (worldHit.kind === 'police') {
+        let cop = worldHit.id ? this.police.find((c) => c.id === worldHit.id && c.active) : undefined;
+        if (!cop) {
+          let bestD = 5.5;
+          for (const c of this.police) {
+            if (!c.active) continue;
+            const d = Math.hypot(c.x - endPoint.x, c.z - endPoint.z);
+            if (d < bestD) {
+              bestD = d;
+              cop = c;
+            }
+          }
+        }
+        if (cop) {
+          const wasAlive = cop.hp > 0;
+          cop.hp = Math.max(0, cop.hp - 34);
+          this.weapons.registerTargetHit('Police Cruiser', cop.hp, cop.maxHp);
+          this.audio.playHitConfirm();
+          this.addWantedHeat(20);
+          if (wasAlive && cop.hp <= 0) {
+            cop.disabledTimer = 10;
+            cop.speed = 0;
+            cop.lightbar.update(false, 0);
+            this.spawnBurst(cop.x, 1.3, cop.z, 0xf97316, 16, 6.5);
+            this.spawnBurst(cop.x, 1.5, cop.z, 0x334155, 14, 5.2);
+            this.showToast('Cruiser Disabled', 'Unit knocked out of chase', 'gold', 2.0);
+          }
+        } else {
+          this.addWantedHeat(20);
+        }
+      } else if (worldHit.kind === 'prop') {
+        this.physics.pushPropsNear(endPoint.x, endPoint.y, endPoint.z, aimDir.x * 16, aimDir.z * 16, 1.4);
+      }
+      this.spawnBurst(endPoint.x, endPoint.y, endPoint.z, 0xffd166, 6, 4.2);
+    }
+    this.emitHud();
+  }
+
+  private findNearestCombatTarget(maxDist: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null;
+    let bestD = maxDist;
+    for (const p of this.peds) {
+      if (p.state === 'knockdown' || p.hp <= 0) continue;
+      const d = Math.hypot(p.x - this.px, p.z - this.pz);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    for (const n of this.npcs) {
+      if (n.state === 'knockdown' || n.hp <= 0) continue;
+      const d = Math.hypot(n.x - this.px, n.z - this.pz);
+      if (d < bestD) {
+        bestD = d;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  private findNearestPedestrianInteract(maxDist: number): Pedestrian | null {
+    let best: Pedestrian | null = null;
+    let bestD = maxDist;
+    for (const p of this.peds) {
+      if (!p.handle.group.visible || p.state === 'knockdown' || p.hp <= 0) continue;
+      const d = Math.hypot(p.x - this.px, p.z - this.pz);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private damagePedestrian(p: Pedestrian, dmg: number, dirX: number, dirZ: number, push: number, heavy: boolean): void {
+    p.hp = Math.max(0, p.hp - dmg);
+    p.knockVx = dirX * push;
+    p.knockVz = dirZ * push;
+    this.weapons.registerTargetHit(p.name, p.hp, p.maxHp);
+    this.spawnBurst(p.x, 1.1, p.z, 0xf5b31a, 5, 3.6);
+
+    if (p.hp <= 0 || heavy) {
+      p.state = 'knockdown';
+      p.stateTimer = p.hp <= 0 ? 5.5 : 2.2;
+      p.mood = p.personality === 'tough' || p.personality === 'police' ? 'angry' : 'scared';
+      if (p.hp <= 0 && !p.droppedCash) {
+        p.droppedCash = true;
+        const drop = 40 + Math.floor(Math.random() * 110);
+        this.save.money += drop;
+        persistSave(this.save);
+        this.showToast(`+Rs. ${drop}`, 'Dropped cash picked up', 'green', 1.6);
+      }
+      if (p.personality === 'police') this.addWantedHeat(28);
+      else this.addWantedHeat(14);
+      return;
+    }
+
+    p.hitTimer = 0.25;
+    if (p.personality === 'tough' || p.personality === 'police') {
+      p.state = 'fighting';
+      p.mood = 'angry';
+      p.stateTimer = 14;
+      if (p.personality === 'police') this.addWantedHeat(26);
+    } else {
+      p.state = 'stunned';
+      p.mood = 'scared';
+      p.stateTimer = 0.45;
+      p.fleeDirX = dirX;
+      p.fleeDirZ = dirZ;
+    }
+  }
+
+  private damageNpc(n: NpcEntity, dmg: number, dirX: number, dirZ: number, push: number, heavy: boolean): void {
+    n.hp = Math.max(0, n.hp - dmg);
+    n.knockVx = dirX * push;
+    n.knockVz = dirZ * push;
+    this.weapons.registerTargetHit(n.def.name, n.hp, n.maxHp);
+    this.spawnBurst(n.x, 1.1, n.z, 0xf5b31a, 5, 3.6);
+    n.mood = 'angry';
+    if (n.hp <= 0 || heavy) {
+      n.state = 'knockdown';
+      n.stateTimer = n.hp <= 0 ? 5.0 : 2.1;
+      this.addWantedHeat(20);
+    } else {
+      n.state = 'defending';
+      n.stateTimer = 4.0;
+      n.hitTimer = 0.25;
+      this.addWantedHeat(12);
+    }
+  }
+
+  private alertWitnesses(x: number, z: number, radius: number, gunshot: boolean): void {
+    for (const p of this.peds) {
+      if (!p.handle.group.visible || p.state === 'knockdown' || p.hp <= 0) continue;
+      const dx = p.x - x;
+      const dz = p.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d > radius || d < 0.1) continue;
+      if (p.personality === 'police') {
+        p.state = 'fighting';
+        p.mood = 'angry';
+        p.stateTimer = 16;
+        if (gunshot) this.addWantedHeat(18);
+      } else if (gunshot || p.personality === 'timid' || p.personality === 'calm') {
+        p.state = 'fleeing';
+        p.mood = 'scared';
+        p.stateTimer = 6.5;
+        p.fleeDirX = dx / d;
+        p.fleeDirZ = dz / d;
+        if (!p.reportedCrime && gunshot) {
+          p.reportedCrime = true;
+          this.addWantedHeat(14);
+        }
+      }
+    }
+  }
+
+  private updateCombat(dt: number): void {
+    this.weapons.tickTimers(dt);
+    const virtualAttack = Boolean(this.virtualInput.attack);
+    const attackEdge = virtualAttack && !this.lastVirtualAttack;
+    this.lastVirtualAttack = virtualAttack;
+
+    if (this.activeVehicle || this.activeDialogue || this.mode !== 'playing' || this.lifeState !== 'alive') {
+      this.weapons.isAiming = false;
+      this.weapons.isBlocking = false;
+      return;
+    }
+
+    const rmbHeld = this.mouseRightDown || Boolean(this.virtualInput.aim);
+    this.weapons.isAiming = this.weapons.weaponId === 'pistol' && rmbHeld;
+    this.weapons.isBlocking = this.weapons.weaponId === 'unarmed' && rmbHeld;
+
+    if (attackEdge) this.triggerPrimaryAttack();
+    if (this.weapons.weaponId === 'pistol' && (this.mouseLeftDown || virtualAttack) && !this.pointerJustLocked) {
+      this.performShoot();
+    }
+
+    if (this.weapons.attackTimer > 0) {
+      this.weapons.attackTimer -= dt;
+      const progress = 1 - Math.max(0, this.weapons.attackTimer) / Math.max(0.05, this.weapons.attackDuration);
+      if (!this.weapons.hitApplied && progress >= 0.42) {
+        this.weapons.hitApplied = true;
+        this.resolveMeleeHit();
+      }
+      const pose = this.weapons.comboStep === 3 ? 'kick' : this.weapons.comboStep === 2 ? 'punch2' : 'punch1';
+      this.player.setPose(pose, progress);
+    } else if (this.weapons.isReloading) {
+      this.player.setPose('reload', 0.5);
+    } else if (this.weapons.weaponId === 'pistol' && this.weapons.shootPoseTimer > 0) {
+      this.player.setPose('shoot', 1);
+      const aimDir = new THREE.Vector3();
+      this.camera.getWorldDirection(aimDir);
+      this.pHeading = Math.atan2(aimDir.x, aimDir.z);
+    } else if (this.weapons.isAiming) {
+      this.player.setPose('aim', 1);
+      const aimDir = new THREE.Vector3();
+      this.camera.getWorldDirection(aimDir);
+      this.pHeading = Math.atan2(aimDir.x, aimDir.z);
+    } else if (this.weapons.weaponId === 'pistol') {
+      this.player.setPose('ready', 1);
+    } else if (this.weapons.isBlocking) {
+      this.player.setPose('block', 1);
+    } else {
+      this.player.setPose('none', 0);
+    }
+  }
+
+  private updateNamedNpcs(dt: number): void {
+    for (const n of this.npcs) {
+      if (n.hitTimer > 0) n.hitTimer -= dt;
+      if (n.attackCooldown > 0) n.attackCooldown -= dt;
+
+      if (n.state === 'knockdown') {
+        n.stateTimer -= dt;
+        n.x += n.knockVx * dt;
+        n.z += n.knockVz * dt;
+        n.knockVx *= Math.max(0, 1 - dt * 5);
+        n.knockVz *= Math.max(0, 1 - dt * 5);
+        const col = this.resolveCircleColliders(n.x, n.z, 0.48);
+        n.x = col.x;
+        n.z = col.z;
+        n.handle.setPose('knockdown', 1);
+        if (n.stateTimer <= 0) {
+          n.state = 'recovering';
+          n.stateTimer = 0.7;
+          n.hp = n.maxHp;
+        }
+      } else if (n.state === 'recovering') {
+        n.stateTimer -= dt;
+        n.handle.setPose('recover', 1 - Math.max(0, n.stateTimer) / 0.7);
+        if (n.stateTimer <= 0) n.state = 'idle';
+      } else if (n.state === 'talking' || n.state === 'defending') {
+        n.stateTimer -= dt;
+        n.heading = Math.atan2(this.px - n.x, this.pz - n.z);
+        n.handle.setPose(n.state === 'defending' ? 'block' : 'talk', 0.5);
+        if (n.stateTimer <= 0) {
+          n.state = 'idle';
+          n.mood = 'normal';
+        }
+      } else {
+        const dist = Math.hypot(this.px - n.x, this.pz - n.z);
+        if (dist < 6) {
+          n.heading = Math.atan2(this.px - n.x, this.pz - n.z);
+        }
+        n.handle.setPose('none', 0);
+      }
+
+      n.handle.group.position.set(n.x, 0.18, n.z);
+      n.handle.group.rotation.y = n.heading;
+      n.marker.position.set(n.x, 2.55 + Math.sin(this.elapsed * 3) * 0.16, n.z);
+      n.handle.updateAnimation(0, dt, true, this.elapsed);
+    }
+  }
+
+  private resolveEntityCollisions(
+    x: number,
+    z: number,
+    radius: number,
+    ignorePedId?: string,
+    ignoreNpcId?: string
+  ): { x: number; z: number } {
+    let rx = x;
+    let rz = z;
+    // Parked + curb vehicles (exact oriented bounding box)
+    for (const v of this.vehicles) {
+      if (v === this.activeVehicle) continue;
+      if (Math.abs(v.x - rx) > 10 || Math.abs(v.z - rz) > 10) continue;
+      const sp = VEHICLE_SPECS[v.type];
+      const hit = resolvePointAgainstVehicleOBB(rx, rz, radius, {
+        x: v.x,
+        z: v.z,
+        heading: v.heading,
+        halfW: sp.width * 0.49,
+        halfL: sp.length * 0.49,
+      });
+      rx = hit.x;
+      rz = hit.z;
+    }
+    // Moving traffic vehicles
+    for (const t of this.traffic) {
+      if (Math.abs(t.x - rx) > 10 || Math.abs(t.z - rz) > 10) continue;
+      const sp = VEHICLE_SPECS[t.type];
+      const hit = resolvePointAgainstVehicleOBB(rx, rz, radius, {
+        x: t.x,
+        z: t.z,
+        heading: t.heading,
+        halfW: sp.width * 0.49,
+        halfL: sp.length * 0.49,
+      });
+      rx = hit.x;
+      rz = hit.z;
+    }
+    // Active police cruisers
+    for (const c of this.police) {
+      if (!c.active || Math.abs(c.x - rx) > 10 || Math.abs(c.z - rz) > 10) continue;
+      const hit = resolvePointAgainstVehicleOBB(rx, rz, radius, {
+        x: c.x,
+        z: c.z,
+        heading: c.heading,
+        halfW: 1.05,
+        halfL: 2.35,
+      });
+      rx = hit.x;
+      rz = hit.z;
+    }
+    // Pedestrians
+    for (const p of this.peds) {
+      if (!p.handle.group.visible || p.id === ignorePedId || p.state === 'knockdown') continue;
+      const hit = resolveCapsuleSeparation(rx, rz, radius, { x: p.x, z: p.z, radius: 0.36 }, 0.7);
+      rx = hit.x;
+      rz = hit.z;
+    }
+    // Named NPCs
+    for (const n of this.npcs) {
+      if (n.id === ignoreNpcId || n.state === 'knockdown') continue;
+      const hit = resolveCapsuleSeparation(rx, rz, radius, { x: n.x, z: n.z, radius: 0.38 }, 0.85);
+      rx = hit.x;
+      rz = hit.z;
+    }
+    return { x: rx, z: rz };
+  }
+
+  private syncPhysicsProxies(): void {
+    if (!this.physics.ready) return;
+    // Player capsule proxy (used for raycasts & world queries when on foot)
+    this.physics.syncPlayerCapsule(this.activeVehicle === null, this.px, this.py, this.pz);
+
+    // Nearest curb/parked vehicles that aren't already full dynamic Rapier vehicles
+    const curbList: Array<{ key: string; x: number; z: number; heading: number; halfW: number; halfL: number; halfH: number }> = [];
+    for (const v of this.vehicles) {
+      if (v === this.activeVehicle || this.physics.hasVehicle(v.id)) continue;
+      if (Math.hypot(v.x - this.px, v.z - this.pz) > 85) continue;
+      const sp = VEHICLE_SPECS[v.type];
+      curbList.push({
+        key: v.id,
+        x: v.x,
+        z: v.z,
+        heading: v.heading,
+        halfW: sp.width * 0.48,
+        halfL: sp.length * 0.48,
+        halfH: sp.height * 0.48,
+      });
+      if (curbList.length >= 22) break;
+    }
+    this.physics.syncCurbVehicleProxies(curbList);
+
+    // Active police cruisers
+    const copList = this.police
+      .filter((c) => c.active && Math.hypot(c.x - this.px, c.z - this.pz) < 110)
+      .map((c) => ({
+        key: c.id,
+        x: c.x,
+        z: c.z,
+        heading: c.heading,
+        halfW: 1.0,
+        halfL: 2.3,
+        halfH: 0.8,
+      }));
+    this.physics.syncPoliceProxies(copList);
+
+    // Nearest pedestrians + named NPCs as Rapier capsule colliders
+    const npcList: Array<{ key: string; x: number; y: number; z: number; radius: number; halfHeight: number }> = [];
+    for (const n of this.npcs) {
+      if (Math.hypot(n.x - this.px, n.z - this.pz) > 95) continue;
+      npcList.push({ key: n.id, x: n.x, y: 0.18, z: n.z, radius: 0.36, halfHeight: 0.56 });
+    }
+    const nearPeds = this.peds
+      .filter((p) => p.handle.group.visible && p.state !== 'knockdown')
+      .map((p) => ({ p, d: Math.hypot(p.x - this.px, p.z - this.pz) }))
+      .filter((it) => it.d < 80)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 26);
+    for (const { p } of nearPeds) {
+      npcList.push({ key: p.id, x: p.x, y: 0.18, z: p.z, radius: 0.34, halfHeight: 0.55 });
+    }
+    this.physics.syncNpcProxies(npcList);
   }
 
   public setVirtualInput(patch: Partial<VirtualInputState>): void {
@@ -1120,8 +2860,9 @@ export class GtaKarachiEngine {
     const yawStep = dx * 0.0048 * this.mouseSensitivity;
     const pitchSign = this.invertMouseY ? -1 : 1;
     const pitchStep = dy * 0.0036 * this.mouseSensitivity * pitchSign;
+    const minPitch = !this.activeVehicle && (this.weapons.weaponId === 'pistol' || this.weapons.isAiming) ? -0.38 : 0.04;
     this.camYaw -= yawStep;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + pitchStep, 0.08, 0.88);
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + pitchStep, minPitch, 0.88);
     this.camYawVel = THREE.MathUtils.clamp(-yawStep * 24, -4.5, 4.5);
     this.camPitchVel = THREE.MathUtils.clamp(pitchStep * 24, -3.2, 3.2);
     this.camIdleTimer = 0;
@@ -1168,7 +2909,8 @@ export class GtaKarachiEngine {
     let best: NpcEntity | null = null;
     let bestD = maxDist;
     for (const n of this.npcs) {
-      const d = Math.hypot(n.def.x - this.px, n.def.z - this.pz);
+      if (n.state === 'knockdown' || n.hp <= 0) continue;
+      const d = Math.hypot(n.x - this.px, n.z - this.pz);
       if (d < bestD) {
         bestD = d;
         best = n;
@@ -1179,11 +2921,17 @@ export class GtaKarachiEngine {
 
   private enterVehicle(v: ParkedVehicle): void {
     this.activeVehicle = v;
+    this.weapons.resetForVehicle();
+    this.player.setWeaponVisible(false);
+    this.physics.setActiveVehicle(v.id);
+    this.physics.syncPlayerCapsule(false, this.px, this.py, this.pz);
     this.player.group.visible = false;
+    v.handle.setDriverVisible?.(true);
     this.camYaw = 0;
+    this.lastGear = 1;
     this.audio.playDoorToggle();
     const spec = VEHICLE_SPECS[v.type];
-    this.showToast(spec.name, spec.urdu, 'info', 2.2);
+    this.showToast(spec.name, `${spec.urdu} · Hold SHIFT for Sport Boost · [G] Lights · [C] Cam`, 'info', 2.6);
     this.emitHud();
   }
 
@@ -1191,20 +2939,46 @@ export class GtaKarachiEngine {
     if (!this.activeVehicle) return;
     const v = this.activeVehicle;
     const spec = VEHICLE_SPECS[v.type];
-    // Exit to left door side
-    const sideOffset = spec.width / 2 + 1.0;
-    const ex = v.x + Math.cos(v.heading) * sideOffset;
-    const ez = v.z - Math.sin(v.heading) * sideOffset;
-    this.px = THREE.MathUtils.clamp(ex, -WORLD_LIMIT + 4, WORLD_LIMIT - 4);
-    this.pz = THREE.MathUtils.clamp(ez, -WORLD_LIMIT + 4, OCEAN_START_Z - 4);
+    // Safe multi-candidate exit probe so player never clips inside a wall!
+    const sideOffset = spec.width / 2 + 1.15;
+    const rearOffset = spec.length / 2 + 1.25;
+    const candidates: Array<[number, number]> = [
+      [v.x + Math.cos(v.heading) * sideOffset, v.z - Math.sin(v.heading) * sideOffset], // left door
+      [v.x - Math.cos(v.heading) * sideOffset, v.z + Math.sin(v.heading) * sideOffset], // right door
+      [v.x - Math.sin(v.heading) * rearOffset, v.z - Math.cos(v.heading) * rearOffset], // rear bumper
+      [v.x + Math.sin(v.heading) * rearOffset, v.z + Math.cos(v.heading) * rearOffset], // front bumper
+    ];
+    let ex = v.x;
+    let ez = v.z;
+    for (const [cx, cz] of candidates) {
+      const check = this.resolveCircleColliders(cx, cz, 0.55);
+      if (!check.hit) {
+        ex = cx;
+        ez = cz;
+        break;
+      }
+    }
+    this.px = ex;
+    this.pz = Math.min(ez, getCoastlineZ(ex) - 4);
     this.py = 0;
+    this.pvx = 0;
+    this.pvz = 0;
     this.pHeading = v.heading;
     this.player.group.position.set(this.px, this.py, this.pz);
     this.player.group.rotation.y = this.pHeading;
     this.player.group.visible = true;
+    this.player.setWeaponVisible(this.weapons.weaponId === 'pistol');
+    v.handle.setDriverVisible?.(false);
     v.handle.setBraking(false);
+    v.handle.setReversing?.(false);
     this.activeVehicle = null;
+    this.lastVehicleTelemetry = null;
+    this.boosting = false;
+    this.physics.setActiveVehicle(null);
+    this.physics.syncPlayerCapsule(true, this.px, this.py, this.pz);
     this.audio.setHorn(false);
+    this.audio.updateTireScreech(0);
+    this.audio.updateWindAndSurface(0, false);
     this.audio.playDoorToggle();
     this.emitHud();
   }
@@ -1263,10 +3037,13 @@ export class GtaKarachiEngine {
 
     // Wet road specular shift during rain across all road surfaces
     this.city.setRainWetness(rainFactor);
+    this.streamer.setRainWetness(rainFactor);
     this.city.setNightFactor(nightFactor);
+    this.streamer.setNightFactor(nightFactor);
 
-    // Vehicle headlights
-    const headlightsOn = nightFactor > 0.35 || this.weather === 'rain';
+    // Vehicle headlights (honors manual G override!)
+    const autoOn = nightFactor > 0.35 || this.weather === 'rain';
+    const headlightsOn = this.headlightMode === 'on' ? true : this.headlightMode === 'off' ? false : autoOn;
     this.vehicles.forEach((v) => v.handle.setHeadlights(headlightsOn));
     this.traffic.forEach((t) => t.handle.setHeadlights(headlightsOn));
 
@@ -1298,38 +3075,99 @@ export class GtaKarachiEngine {
   // ===== COLLISION RESOLUTION =====
 
   private resolveCircleColliders(x: number, z: number, radius: number): { x: number; z: number; hit: boolean } {
-    let nx = THREE.MathUtils.clamp(x, -WORLD_LIMIT + radius, WORLD_LIMIT - radius);
-    let nz = THREE.MathUtils.clamp(z, -WORLD_LIMIT + radius, OCEAN_START_Z - radius);
+    // Allow free exploration across streamed Greater Karachi sectors while respecting the curved Arabian Sea coastline
+    const maxLandZ = getCoastlineZ(x) - radius;
+    let nx = THREE.MathUtils.clamp(x, -2600, 2600);
+    let nz = THREE.MathUtils.clamp(z, -2600, maxLandZ);
     let hit = nx !== x || nz !== z;
 
-    for (const c of this.city.colliders) {
-      if (!c.isSolid) continue;
-      const closestX = THREE.MathUtils.clamp(nx, c.minX, c.maxX);
-      const closestZ = THREE.MathUtils.clamp(nz, c.minZ, c.maxZ);
-      const dx = nx - closestX;
-      const dz = nz - closestZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        hit = true;
-        if (distSq > 0.0001) {
-          const dist = Math.sqrt(distSq);
-          const push = radius - dist;
-          nx += (dx / dist) * push;
-          nz += (dz / dist) * push;
-        } else {
-          // Inside box fallback: eject along shortest axis
-          const dl = Math.abs(nx - c.minX);
-          const dr = Math.abs(c.maxX - nx);
-          const dt = Math.abs(nz - c.minZ);
-          const db = Math.abs(c.maxZ - nz);
-          const m = Math.min(dl, dr, dt, db);
-          if (m === dl) nx = c.minX - radius;
-          else if (m === dr) nx = c.maxX + radius;
-          else if (m === dt) nz = c.minZ - radius;
-          else nz = c.maxZ + radius;
+    const checkList = (list: Array<{
+      minX: number; maxX: number; minZ: number; maxZ: number;
+      cx?: number; cz?: number; halfW?: number; halfD?: number; rotationY?: number;
+      isSolid: boolean; tag?: string;
+    }>) => {
+      for (const c of list) {
+        if (!c.isSolid || c.tag === 'ocean') continue;
+        // Fast AABB broadphase reject
+        if (nx + radius < c.minX || nx - radius > c.maxX || nz + radius < c.minZ || nz - radius > c.maxZ) {
+          continue;
+        }
+        // True Oriented Bounding Box (OBB) resolution for rotated OSM streetfront buildings!
+        if (
+          typeof c.cx === 'number' &&
+          typeof c.cz === 'number' &&
+          typeof c.halfW === 'number' &&
+          typeof c.halfD === 'number' &&
+          c.rotationY
+        ) {
+          const cosR = Math.cos(-c.rotationY);
+          const sinR = Math.sin(-c.rotationY);
+          const rx = nx - c.cx;
+          const rz = nz - c.cz;
+          const lx = rx * cosR + rz * sinR;
+          const lz = -rx * sinR + rz * cosR;
+          const clampedX = THREE.MathUtils.clamp(lx, -c.halfW, c.halfW);
+          const clampedZ = THREE.MathUtils.clamp(lz, -c.halfD, c.halfD);
+          const dx = lx - clampedX;
+          const dz = lz - clampedZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < radius * radius) {
+            hit = true;
+            let nlx = lx;
+            let nlz = lz;
+            if (distSq > 0.0001) {
+              const dist = Math.sqrt(distSq);
+              const push = radius - dist;
+              nlx += (dx / dist) * push;
+              nlz += (dz / dist) * push;
+            } else {
+              const dl = Math.abs(lx + c.halfW);
+              const dr = Math.abs(c.halfW - lx);
+              const dt = Math.abs(lz + c.halfD);
+              const db = Math.abs(c.halfD - lz);
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) nlx = -c.halfW - radius;
+              else if (m === dr) nlx = c.halfW + radius;
+              else if (m === dt) nlz = -c.halfD - radius;
+              else nlz = c.halfD + radius;
+            }
+            const cosW = Math.cos(c.rotationY);
+            const sinW = Math.sin(c.rotationY);
+            nx = c.cx + nlx * cosW + nlz * sinW;
+            nz = c.cz - nlx * sinW + nlz * cosW;
+          }
+          continue;
+        }
+
+        const closestX = THREE.MathUtils.clamp(nx, c.minX, c.maxX);
+        const closestZ = THREE.MathUtils.clamp(nz, c.minZ, c.maxZ);
+        const dx = nx - closestX;
+        const dz = nz - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius) {
+          hit = true;
+          if (distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const push = radius - dist;
+            nx += (dx / dist) * push;
+            nz += (dz / dist) * push;
+          } else {
+            const dl = Math.abs(nx - c.minX);
+            const dr = Math.abs(c.maxX - nx);
+            const dt = Math.abs(nz - c.minZ);
+            const db = Math.abs(c.maxZ - nz);
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) nx = c.minX - radius;
+            else if (m === dr) nx = c.maxX + radius;
+            else if (m === dt) nz = c.minZ - radius;
+            else nz = c.maxZ + radius;
+          }
         }
       }
-    }
+    };
+
+    checkList(this.city.colliders);
+    checkList(this.streamer.getExtraCollidersNear(nx, nz, radius + 12));
     return { x: nx, z: nz, hit };
   }
 
@@ -1345,7 +3183,11 @@ export class GtaKarachiEngine {
 
     // Gentle living animations even on Title screen
     this.city.updateOcean(this.elapsed);
+    // Keep ocean sheet centered below player horizontally so coastline continues seamlessly
+    this.city.oceanMesh.position.x = this.px;
     this.sky.mesh.position.set(this.px, 0, this.pz);
+    this.streamer.update(this.px, this.pz);
+    this.audio.updateOceanAmbience(getCoastlineZ(this.px) - this.pz);
     this.updateSignals(dt);
     this.updateTraffic(dt);
     this.updatePedestrians(dt);
@@ -1373,7 +3215,23 @@ export class GtaKarachiEngine {
       return;
     }
 
-    if (this.mode === 'paused') return;
+    if (this.mode === 'paused') {
+      this.audio.updateSiren(false, 0, dt);
+      return;
+    }
+
+    if (this.actionBannerTimer > 0) {
+      this.actionBannerTimer -= dt;
+      if (this.actionBannerTimer <= 0) this.actionBanner = null;
+    }
+
+    if (this.lifeState !== 'alive') {
+      this.lifeTimer -= dt;
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 44, 3.5, dt);
+      this.camera.updateProjectionMatrix();
+      if (this.lifeTimer <= 0) this.finishRespawn();
+      return;
+    }
 
     // Hitstop pause for punchy heavy crashes
     if (this.hitstopTimer > 0) {
@@ -1393,7 +3251,8 @@ export class GtaKarachiEngine {
     if (!this.isDraggingCam && !this.pointerLocked) {
       // Smooth drag-orbit momentum/inertia decay
       this.camYaw += this.camYawVel * dt;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.camPitchVel * dt, 0.08, 0.88);
+      const minPitch = !this.activeVehicle && (this.weapons.weaponId === 'pistol' || this.weapons.isAiming) ? -0.38 : 0.04;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + this.camPitchVel * dt, minPitch, 0.88);
       this.camYawVel = THREE.MathUtils.damp(this.camYawVel, 0, 7.5, dt);
       this.camPitchVel = THREE.MathUtils.damp(this.camPitchVel, 0, 7.5, dt);
       this.camIdleTimer += dt;
@@ -1401,14 +3260,484 @@ export class GtaKarachiEngine {
     // Smooth damped mouse wheel zoom
     this.zoomOffset = THREE.MathUtils.damp(this.zoomOffset, this.targetZoomOffset, 10, dt);
 
+    if (this.repairCooldown > 0) this.repairCooldown -= dt;
+    this.updateDynamicPropRecycling(dt);
+    this.updateCurbRecycling(dt);
+    this.proxySyncTimer += dt;
+    if (this.proxySyncTimer >= 0.08) {
+      this.proxySyncTimer = 0;
+      this.syncPhysicsProxies();
+    }
+    this.updateCombat(dt);
+    this.updateNamedNpcs(dt);
+    this.updatePolice(dt);
+    this.updateStuntAndSpeedTraps(dt);
+    this.updateActiveFare(dt);
+    this.audio.tickRadio(dt, this.activeVehicle !== null && this.mode === 'playing');
+
     if (this.activeVehicle) {
+      this.stamina = Math.min(100, this.stamina + dt * 16);
       this.stepDriving(dt, this.activeVehicle);
     } else {
+      // Continuously step Rapier physics even when on foot so abandoned cars coast & props tumble!
+      if (this.physics.ready) {
+        const passRes = this.physics.step(dt, null);
+        for (const pv of this.vehicles) {
+          if (this.physics.getVehicleRenderTransform(pv.id, passRes.alpha, _vec3A, _quatA)) {
+            pv.handle.group.position.copy(_vec3A);
+            pv.handle.group.quaternion.copy(_quatA);
+            pv.x = _vec3A.x;
+            pv.z = _vec3A.z;
+          }
+        }
+      }
       this.stepOnFoot(dt);
     }
 
     this.updateMissionProgress(dt);
     this.updateCamera(dt);
+  }
+
+  private updateCurbRecycling(dt: number): void {
+    this.curbRecycleTimer += dt;
+    if (this.curbRecycleTimer < 3.5) return;
+    this.curbRecycleTimer = 0;
+    let edges: OsmRoadEdge[] | null = null;
+    for (const v of this.vehicles) {
+      if (!v.isCurbSpawn || v === this.activeVehicle) continue;
+      if (Math.hypot(v.x - this.px, v.z - this.pz) > 290) {
+        if (!edges) edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 230);
+        if (edges.length === 0) return;
+        const r = edges[Math.floor(Math.random() * edges.length)];
+        const seg = Math.floor(Math.random() * Math.max(1, r.points.length - 1));
+        const a = r.points[seg];
+        const b = r.points[Math.min(r.points.length - 1, seg + 1)];
+        const h = Math.atan2(b.x - a.x, b.z - a.z);
+        const side = (r.width * 0.5 - 1.35) * (Math.random() > 0.5 ? 1 : -1);
+        const nx = THREE.MathUtils.lerp(a.x, b.x, 0.25 + Math.random() * 0.5) + Math.cos(h) * side;
+        const nz = THREE.MathUtils.lerp(a.z, b.z, 0.25 + Math.random() * 0.5) - Math.sin(h) * side;
+        if (nz > getCoastlineZ(nx) - 8) continue;
+        v.x = nx;
+        v.z = nz;
+        v.heading = h;
+        v.handle.group.position.set(nx, 0, nz);
+        v.handle.group.rotation.set(0, h, 0);
+      }
+    }
+  }
+
+  private choosePoliceSteerHeading(
+    x: number,
+    z: number,
+    targetHeading: number,
+    colliders: CityCollider[]
+  ): number {
+    const offsets = [0, 0.45, -0.45, 0.95, -0.95, 1.45, -1.45];
+    const probeClear = (ang: number, dist: number): boolean => {
+      const px = x + Math.sin(ang) * dist;
+      const pz = z + Math.cos(ang) * dist;
+      if (pz >= getCoastlineZ(px) - 5.5) return false;
+      const r = 1.65;
+      for (const c of colliders) {
+        if (!c.isSolid || c.tag === 'ocean') continue;
+        if (px + r < c.minX || px - r > c.maxX || pz + r < c.minZ || pz - r > c.maxZ) continue;
+        return false;
+      }
+      return true;
+    };
+
+    for (const off of offsets) {
+      const ang = targetHeading + off;
+      if (probeClear(ang, 5.5) && probeClear(ang, 11.5)) {
+        return ang;
+      }
+    }
+    for (const off of offsets) {
+      const ang = targetHeading + off;
+      if (probeClear(ang, 5.5)) {
+        return ang;
+      }
+    }
+    return targetHeading + 1.5;
+  }
+
+  private updatePolice(dt: number): void {
+    if (this.wantedStars <= 0) {
+      this.audio.updateSiren(false, 0, dt);
+      return;
+    }
+    this.activatePoliceUnits();
+    let closestDist = Infinity;
+    let inSight = false;
+
+    for (const cop of this.police) {
+      if (!cop.active) continue;
+
+      // Disabled / smoking cruiser waiting to clear
+      if (cop.disabledTimer > 0) {
+        cop.disabledTimer -= dt;
+        cop.speed = THREE.MathUtils.damp(cop.speed, 0, 5.0, dt);
+        cop.lightbar.update(false, 0);
+        if (Math.random() < dt * 7) {
+          this.spawnBurst(cop.x, 1.15, cop.z, Math.random() < 0.25 ? 0xf97316 : 0x334155, 2, 2.2);
+        }
+        if (cop.disabledTimer <= 0) {
+          cop.active = false;
+          cop.hp = cop.maxHp;
+          cop.speed = 0;
+          cop.handle.group.visible = false;
+        }
+        continue;
+      }
+
+      const dx = this.px - cop.x;
+      const dz = this.pz - cop.z;
+      const dist = Math.hypot(dx, dz);
+      closestDist = Math.min(closestDist, dist);
+      const inVehicle = this.activeVehicle !== null;
+      const sightRange = inVehicle ? 130 : 92;
+      if (dist < sightRange) inSight = true;
+
+      // Relocate lagging units onto a valid road near the player
+      const maxLagDist = inVehicle ? 155 : 175;
+      if (dist > maxLagDist) {
+        const respawn = this.findSafePoliceSpawn(inVehicle ? 65 : 55, inVehicle ? 115 : 110, cop.id);
+        if (respawn) {
+          cop.x = respawn.x;
+          cop.z = respawn.z;
+          cop.lastX = respawn.x;
+          cop.lastZ = respawn.z;
+          cop.heading = Math.atan2(this.px - cop.x, this.pz - cop.z);
+          cop.stuckTimer = 0;
+          cop.reverseTimer = 0;
+          cop.speed = inVehicle ? Math.max(16, Math.abs(this.activeVehicle!.speed) * 0.8) : 10;
+        }
+      }
+
+      const targetHeading = Math.atan2(dx, dz);
+      const nearCols = this.streamer.getExtraCollidersNear(cop.x, cop.z, 22);
+      const allCols = nearCols.length > 0 ? this.city.colliders.concat(nearCols) : this.city.colliders;
+      const steerHeading =
+        cop.reverseTimer > 0
+          ? cop.heading + 0.9
+          : this.choosePoliceSteerHeading(cop.x, cop.z, targetHeading, allCols);
+
+      let diff = steerHeading - cop.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      cop.heading += diff * Math.min(1, dt * (cop.reverseTimer > 0 ? 3.2 : 4.8));
+
+      const playerCarSpd = inVehicle ? Math.abs(this.activeVehicle!.speed) : 0;
+      const baseCopSpd = inVehicle
+        ? Math.min(46, Math.max(24 + this.wantedStars * 3.0, playerCarSpd + 4.5 + this.wantedStars * 1.1))
+        : 14 + this.wantedStars * 2.2;
+      const catchUpBonus = inVehicle && dist > 28 ? Math.min(10, (dist - 28) * 0.14) : 0;
+      const maxCopSpd = Math.min(48, baseCopSpd + catchUpBonus);
+      const stopDist = inVehicle ? 4.4 : 5.4;
+      const shouldStop = dist < stopDist && (!inVehicle || playerCarSpd < 3.0);
+      const desiredSpd =
+        cop.reverseTimer > 0
+          ? -7.5
+          : shouldStop
+            ? 0
+            : Math.min(maxCopSpd, dist * 0.95 + (inVehicle ? 9.5 : 5.5));
+      cop.speed = THREE.MathUtils.damp(cop.speed, desiredSpd, inVehicle && dist > 22 ? 4.6 : 3.2, dt);
+
+      if (cop.reverseTimer > 0) {
+        cop.reverseTimer -= dt;
+      }
+
+      const nx = cop.x + Math.sin(cop.heading) * cop.speed * dt;
+      const nz = cop.z + Math.cos(cop.heading) * cop.speed * dt;
+      const col = this.resolveCircleColliders(nx, nz, 1.35);
+      let rx = col.x;
+      let rz = col.z;
+
+      if (col.hit && cop.reverseTimer <= 0) {
+        cop.speed *= 0.35;
+      }
+
+      // Separate from other active police cruisers so units don't stack
+      for (const other of this.police) {
+        if (!other.active || other === cop) continue;
+        const sep = resolveCapsuleSeparation(rx, rz, 2.1, { x: other.x, z: other.z, radius: 2.1 }, 0.5);
+        if (sep.hit) {
+          rx = sep.x;
+          rz = sep.z;
+          cop.speed *= 0.72;
+        }
+      }
+
+      // Deflect off parked vehicles and moving traffic
+      for (const v of this.vehicles) {
+        if (v === this.activeVehicle) continue;
+        const sp = VEHICLE_SPECS[v.type];
+        const hitV = resolvePointAgainstVehicleOBB(rx, rz, 1.45, {
+          x: v.x,
+          z: v.z,
+          heading: v.heading,
+          halfW: sp.width * 0.48,
+          halfL: sp.length * 0.48,
+        });
+        if (hitV.hit) {
+          rx = hitV.x;
+          rz = hitV.z;
+          cop.speed *= 0.6;
+        }
+      }
+      for (const t of this.traffic) {
+        const hitT = resolvePointAgainstVehicleOBB(rx, rz, 1.45, {
+          x: t.x,
+          z: t.z,
+          heading: t.heading,
+          halfW: 1.0,
+          halfL: 2.25,
+        });
+        if (hitT.hit) {
+          rx = hitT.x;
+          rz = hitT.z;
+          cop.speed *= 0.65;
+        }
+      }
+
+      // Deflect off the player's vehicle OBB so cruisers never clip inside the chassis
+      if (this.activeVehicle) {
+        const av = this.activeVehicle;
+        const asp = VEHICLE_SPECS[av.type];
+        const hitP = resolvePointAgainstVehicleOBB(rx, rz, 1.55, {
+          x: av.x,
+          z: av.z,
+          heading: av.heading,
+          halfW: asp.width * 0.52,
+          halfL: asp.length * 0.52,
+        });
+        if (hitP.hit) {
+          rx = hitP.x;
+          rz = hitP.z;
+          cop.speed *= 0.55;
+        }
+      }
+
+      const finalCol = this.resolveCircleColliders(rx, rz, 1.35);
+      cop.x = finalCol.x;
+      cop.z = finalCol.z;
+
+      // Detect stuck cruisers and back out cleanly
+      if (dist > stopDist + 2.5 && cop.reverseTimer <= 0) {
+        cop.stuckTimer += dt;
+        if (cop.stuckTimer >= 1.1) {
+          const moved = Math.hypot(cop.x - cop.lastX, cop.z - cop.lastZ);
+          cop.lastX = cop.x;
+          cop.lastZ = cop.z;
+          cop.stuckTimer = 0;
+          if (moved < 0.75) {
+            cop.reverseTimer = 0.9;
+          }
+        }
+      } else if (cop.reverseTimer <= 0) {
+        cop.stuckTimer = 0;
+        cop.lastX = cop.x;
+        cop.lastZ = cop.z;
+      }
+
+      cop.wheelSpin += cop.speed * dt * 2.4;
+      cop.handle.wheels.forEach((w) => (w.rotation.x = cop.wheelSpin));
+      cop.handle.group.position.set(cop.x, 0, cop.z);
+      cop.handle.group.rotation.y = cop.heading;
+      cop.lightbar.update(true, this.elapsed);
+
+      if (cop.ramCooldown > 0) cop.ramCooldown -= dt;
+      if (dist < (this.activeVehicle ? 4.4 : 3.2) && cop.ramCooldown <= 0 && cop.speed > 4.0) {
+        cop.ramCooldown = 1.6;
+        this.audio.playImpact(0.7);
+        this.applyPlayerDamage(this.activeVehicle ? 6 : 14);
+        if (this.activeVehicle && this.physics.ready && dist > 0.05) {
+          this.physics.nudgeVehicle(this.activeVehicle.id, dx / dist, dz / dist, Math.min(5.2, cop.speed * 0.22));
+        }
+        this.cameraShake = Math.max(this.cameraShake, 0.25);
+        this.spawnBurst(this.px, 0.9, this.pz, 0x3b82f6, 6, 4);
+      }
+    }
+
+    if (this.physics.ready) {
+      const copList = this.police
+        .filter((c) => c.active && Math.hypot(c.x - this.px, c.z - this.pz) < 120)
+        .map((c) => ({
+          key: c.id,
+          x: c.x,
+          z: c.z,
+          heading: c.heading,
+          halfW: 1.0,
+          halfL: 2.3,
+          halfH: 0.8,
+        }));
+      this.physics.syncPoliceProxies(copList);
+    }
+
+    const closeness = THREE.MathUtils.clamp(1 - closestDist / 120, 0, 1);
+    this.audio.updateSiren(true, closeness, dt);
+
+    // Busting only when pinned slowly and NOT actively firing/fighting
+    const playerSpd = this.activeVehicle ? Math.abs(this.activeVehicle.speed) : Math.hypot(this.pvx, this.pvz);
+    const activelyFighting = this.weapons.shootPoseTimer > 0 || this.weapons.attackTimer > 0;
+    if (closestDist < 5.2 && playerSpd < 1.6 && !activelyFighting) {
+      this.bustAccum += dt;
+      if (this.bustAccum >= 2.2) {
+        this.triggerWastedOrBusted('busted');
+        return;
+      }
+    } else {
+      this.bustAccum = Math.max(0, this.bustAccum - dt * 1.4);
+    }
+
+    if (inSight) {
+      this.wantedEvading = false;
+      this.wantedEvadeTimer = Math.max(this.wantedEvadeTimer, 10 + this.wantedStars * 3);
+    } else {
+      this.wantedEvading = true;
+      this.wantedEvadeTimer -= dt;
+      if (this.wantedEvadeTimer <= 0) {
+        this.showActionBanner('Escaped!', `Evaded ${this.wantedStars}★ police chase`, 'green', 2.8);
+        this.clearWantedStars(true);
+      }
+    }
+  }
+
+  private updateStuntAndSpeedTraps(dt: number): void {
+    // Speed traps
+    for (const trap of this.speedTraps) {
+      if (trap.cooldown > 0) {
+        trap.cooldown -= dt;
+        trap.flashMat.color.setHex(trap.cooldown > 2.6 ? 0xffffff : 0x38bdf8);
+      }
+      if (!this.activeVehicle || trap.cooldown > 0) continue;
+      const d = Math.hypot(this.px - trap.x, this.pz - trap.z);
+      if (d < 11.5) {
+        const kmh = Math.round(Math.abs(this.activeVehicle.speed) * 3.6);
+        if (kmh >= trap.targetKmh) {
+          trap.cooldown = 3.2;
+          const prev = this.save.speedTrapRecords[trap.id] ?? 0;
+          const isPb = kmh > prev;
+          if (isPb) this.save.speedTrapRecords[trap.id] = kmh;
+          const payout = isPb ? trap.reward : Math.round(trap.reward * 0.4);
+          this.save.money += payout;
+          persistSave(this.save);
+          this.audio.playRadarFlash();
+          this.showActionBanner(
+            `${kmh} KM/H Speed Trap`,
+            `${trap.name} · +Rs. ${payout}${isPb ? ' (PB)' : ''}`,
+            'cyan',
+            2.8
+          );
+          if (kmh > 135) this.addWantedHeat(14);
+        }
+      }
+    }
+
+    // Stunt jumps airtime & landing reward
+    if (!this.activeVehicle) {
+      this.airTimer = 0;
+      this.activeStuntId = null;
+      return;
+    }
+    const vy = this.activeVehicle.handle.group.position.y;
+    if (vy > 0.85) {
+      if (this.airTimer === 0) {
+        this.airStartX = this.px;
+        this.airStartZ = this.pz;
+        for (const r of this.stuntRamps) {
+          if (Math.hypot(this.px - r.x, this.pz - r.z) < 12) {
+            this.activeStuntId = r.id;
+            break;
+          }
+        }
+      }
+      this.airTimer += dt;
+    } else if (this.airTimer > 0.55) {
+      const dist = Math.round(Math.hypot(this.px - this.airStartX, this.pz - this.airStartZ));
+      if (this.activeStuntId && dist >= 10) {
+        const ramp = this.stuntRamps.find((r) => r.id === this.activeStuntId);
+        if (ramp) {
+          const first = !this.save.stuntJumpsDone.includes(ramp.id);
+          if (first) this.save.stuntJumpsDone.push(ramp.id);
+          const bonus = first ? ramp.reward : 450;
+          this.save.money += bonus;
+          persistSave(this.save);
+          this.audio.playStuntLand();
+          this.spawnBurst(this.px, 0.8, this.pz, 0xf5b31a, 14, 6);
+          this.showActionBanner(
+            first ? 'Stunt Jump Completed' : 'Stunt Airtime Bonus',
+            `${ramp.name} · ${dist}m · +Rs. ${bonus}`,
+            'gold',
+            3.2
+          );
+        }
+      }
+      this.airTimer = 0;
+      this.activeStuntId = null;
+    } else {
+      this.airTimer = 0;
+    }
+  }
+
+  private updateActiveFare(dt: number): void {
+    if (!this.activeFare) return;
+    this.activeFare.marker.rotation.y += dt * 1.6;
+    const d = Math.hypot(this.px - this.activeFare.x, this.pz - this.activeFare.z);
+    const spd = this.activeVehicle ? Math.abs(this.activeVehicle.speed) : 99;
+    if (d < 9.0 && spd < 8.5) {
+      if (this.activeFare.stage === 'pickup') {
+        const lm = MAP_LANDMARKS[Math.floor(Math.random() * MAP_LANDMARKS.length)];
+        this.activeFare.stage = 'dropoff';
+        this.activeFare.x = lm.x;
+        this.activeFare.z = lm.z;
+        this.activeFare.label = lm.label;
+        this.activeFare.marker.position.set(lm.x, 0, lm.z);
+        this.audio.playFareChime();
+        this.showActionBanner('Passenger Onboard', `Drive to ${lm.label} for Rs. ${this.activeFare.reward}`, 'green', 2.8);
+      } else {
+        const payout = this.activeFare.reward;
+        this.save.money += payout;
+        this.save.faresCompleted += 1;
+        persistSave(this.save);
+        this.scene.remove(this.activeFare.marker);
+        this.activeFare = null;
+        this.audio.playMissionComplete();
+        this.showActionBanner('Fare Complete', `+Rs. ${payout} · Total fares: ${this.save.faresCompleted}`, 'green', 3.0);
+      }
+    }
+  }
+
+  private detectSurfaceAt(x: number, z: number): SurfaceType {
+    const distToCoast = getCoastlineZ(x) - z;
+    if (distToCoast < 42) return 'sand';
+    if (this.osmStore.isNearAnyRoad(x, z, 2.5)) return 'asphalt';
+    return 'offroad';
+  }
+
+  private updateDynamicPropRecycling(dt: number): void {
+    this.propRecycleTimer += dt;
+    if (!this.physics.ready || this.propRecycleTimer < 1.8) return;
+    this.propRecycleTimer = 0;
+
+    let edges: OsmRoadEdge[] | null = null;
+    for (let i = 0; i < this.dynamicPropMeshes.length; i++) {
+      const m = this.dynamicPropMeshes[i];
+      if (Math.hypot(m.position.x - this.px, m.position.z - this.pz) > 165) {
+        if (!edges) edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 140);
+        if (edges.length === 0) return;
+        const r = edges[i % edges.length];
+        const seg = Math.floor(Math.random() * Math.max(1, r.points.length - 1));
+        const a = r.points[seg];
+        const b = r.points[Math.min(r.points.length - 1, seg + 1)];
+        const h = Math.atan2(b.x - a.x, b.z - a.z);
+        const side = (r.width * 0.5 + 1.2) * (i % 2 === 0 ? 1 : -1);
+        const f = 0.2 + Math.random() * 0.6;
+        const rx = THREE.MathUtils.lerp(a.x, b.x, f) + Math.cos(h) * side;
+        const rz = THREE.MathUtils.lerp(a.z, b.z, f) - Math.sin(h) * side;
+        this.physics.relocateProp(`prop_${i}`, rx, 0.45, rz);
+      }
+    }
   }
 
   private stepOnFoot(dt: number): void {
@@ -1429,8 +3758,15 @@ export class GtaKarachiEngine {
       iy /= mag;
     }
 
-    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualInput.sprint;
-    const maxSpeed = sprinting ? 9.2 : 5.4;
+    const wantsSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtualInput.sprint;
+    const isMoving = Math.hypot(ix, iy) > 0.1;
+    const sprinting = wantsSprint && isMoving && this.stamina > 2;
+    if (sprinting) {
+      this.stamina = Math.max(0, this.stamina - dt * 22);
+    } else {
+      this.stamina = Math.min(100, this.stamina + dt * (isMoving ? 10 : 18));
+    }
+    const maxSpeed = sprinting ? 9.4 : 5.4;
 
     // Movement relative to camera yaw
     const fwdX = -Math.sin(this.camYaw);
@@ -1441,13 +3777,20 @@ export class GtaKarachiEngine {
     const moveWorldX = fwdX * iy + rightX * ix;
     const moveWorldZ = fwdZ * iy + rightZ * ix;
 
-    const targetVx = moveWorldX * maxSpeed;
-    const targetVz = moveWorldZ * maxSpeed;
-    this.pvx = THREE.MathUtils.damp(this.pvx, targetVx, 12, dt);
-    this.pvz = THREE.MathUtils.damp(this.pvz, targetVz, 12, dt);
+    let targetVx = moveWorldX * maxSpeed;
+    let targetVz = moveWorldZ * maxSpeed;
+    if (this.weapons.dodgeTimer > 0) {
+      targetVx = this.weapons.dodgeVx;
+      targetVz = this.weapons.dodgeVz;
+    } else if (this.weapons.isAiming || this.weapons.isBlocking) {
+      targetVx *= 0.55;
+      targetVz *= 0.55;
+    }
+    this.pvx = THREE.MathUtils.damp(this.pvx, targetVx, this.weapons.dodgeTimer > 0 ? 18 : 12, dt);
+    this.pvz = THREE.MathUtils.damp(this.pvz, targetVz, this.weapons.dodgeTimer > 0 ? 18 : 12, dt);
 
     const speed = Math.hypot(this.pvx, this.pvz);
-    if (speed > 0.35) {
+    if (speed > 0.35 && !this.weapons.isAiming && this.weapons.attackTimer <= 0) {
       const targetHeading = Math.atan2(this.pvx, this.pvz);
       let diff = targetHeading - this.pHeading;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1472,6 +3815,10 @@ export class GtaKarachiEngine {
     this.pvy -= 21 * dt;
     this.py += this.pvy * dt;
     if (this.py <= 0) {
+      if (!this.grounded && this.pvy < -14) {
+        this.applyPlayerDamage(Math.abs(this.pvy) * 1.4);
+        this.audio.playImpact(0.5);
+      }
       if (!this.grounded && this.pvy < -4) {
         this.player.body.scale.set(1.12, 0.86, 1.12);
       }
@@ -1481,8 +3828,16 @@ export class GtaKarachiEngine {
     }
 
     const res = this.resolveCircleColliders(this.px + this.pvx * dt, this.pz + this.pvz * dt, 0.52);
-    this.px = res.x;
-    this.pz = res.z;
+    const entRes = this.resolveEntityCollisions(res.x, res.z, 0.42);
+    const finalRes = this.resolveCircleColliders(entRes.x, entRes.z, 0.52);
+    this.px = finalRes.x;
+    this.pz = finalRes.z;
+    this.surfaceType = this.detectSurfaceAt(this.px, this.pz);
+
+    // Kick physical cones / crates / barrels when sprinting or walking into them!
+    if (this.physics.ready && speed > 0.6) {
+      this.physics.pushPropsNear(this.px, this.py + 0.5, this.pz, this.pvx, this.pvz, 0.95);
+    }
 
     this.player.group.position.set(this.px, this.py, this.pz);
     this.player.group.rotation.y = this.pHeading;
@@ -1500,122 +3855,257 @@ export class GtaKarachiEngine {
   private stepDriving(dt: number, v: ParkedVehicle): void {
     const spec = VEHICLE_SPECS[v.type];
 
-    const throttle =
-      this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.virtualInput.throttle || this.virtualInput.moveY > 0.25;
-    const brake =
-      this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.virtualInput.brake || this.virtualInput.moveY < -0.25;
+    const throttleAmount =
+      this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.virtualInput.throttle
+        ? 1
+        : Math.max(0, this.virtualInput.throttleAmount ?? (this.virtualInput.moveY > 0.12 ? this.virtualInput.moveY : 0));
+    const brakeAmount =
+      this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.virtualInput.brake
+        ? 1
+        : Math.max(0, this.virtualInput.brakeAmount ?? (this.virtualInput.moveY < -0.12 ? -this.virtualInput.moveY : 0));
+    const throttle = throttleAmount > 0.08;
+    const brake = brakeAmount > 0.08;
     const handbrake = this.keys.has('Space') || this.virtualInput.handbrake;
+    const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(this.virtualInput.boost);
+    this.boosting = boost && throttle;
     let steerInput = 0;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.virtualInput.steerLeft) steerInput += 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.virtualInput.steerRight) steerInput -= 1;
-    if (Math.abs(this.virtualInput.moveX) > 0.15) steerInput = -this.virtualInput.moveX;
+    if (Math.abs(this.virtualInput.moveX) > 0.12) steerInput = -this.virtualInput.moveX;
 
     const hornOn = this.keys.has('KeyH') || this.virtualInput.horn;
     this.audio.setHorn(hornOn, spec.engineType);
+    const rainFactor = this.weather === 'rain' ? 1 : 0;
 
-    // Acceleration, braking & reverse
-    const rainGripFactor = this.weather === 'rain' ? 0.78 : 1;
-    if (throttle) {
-      v.speed += spec.acceleration * dt;
-    } else if (brake) {
-      if (v.speed > 0.6) v.speed -= spec.braking * dt;
-      else v.speed -= spec.acceleration * 0.55 * dt;
-    } else {
-      const drag = Math.abs(v.speed) > 0.2 ? 3.2 : 8.0;
-      v.speed = THREE.MathUtils.damp(v.speed, 0, drag * 0.35, dt);
-    }
+    // Surface detection alters real Rapier tire grip, rolling drag, audio & wheel VFX!
+    this.surfaceType = this.detectSurfaceAt(v.x, v.z);
+    const surfaceGripMult = this.surfaceType === 'sand' ? 0.66 : this.surfaceType === 'offroad' ? 0.82 : 1.0;
+    const surfaceDragMult = this.surfaceType === 'sand' ? 1.48 : this.surfaceType === 'offroad' ? 1.16 : 1.0;
 
-    if (handbrake) {
-      v.speed = THREE.MathUtils.damp(v.speed, 0, 5.2, dt);
-    }
+    // ===== RAPIER 3D FIXED 60Hz RAYCAST-WHEEL PHYSICS =====
+    if (this.physics.ready) {
+      const stepRes = this.physics.step(dt, {
+        throttle,
+        brake,
+        throttleAmount,
+        brakeAmount,
+        steer: steerInput,
+        handbrake,
+        rainFactor,
+        boost: this.boosting,
+        surfaceGripMult,
+        surfaceDragMult,
+      });
 
-    v.speed = THREE.MathUtils.clamp(v.speed, -spec.maxSpeed * 0.35, spec.maxSpeed);
+      if (stepRes.impactSpeedRatio > 0.18) {
+        this.audio.playImpact(stepRes.impactSpeedRatio);
+        this.cameraShake = Math.min(0.75, stepRes.impactSpeedRatio * 0.72);
+        if (stepRes.impactSpeedRatio > 0.55) this.hitstopTimer = 0.032;
+        this.spawnBurst(v.x, 0.75, v.z, 0xffd166, 10, 6.5);
+      }
 
-    // Smooth steering with speed scaling
-    const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 7, 0.15, 1.0);
-    const reverseSign = v.speed >= -0.2 ? 1 : -1;
-    const turnBoost = handbrake ? 1.38 : 1.0;
-    v.steerAngle = THREE.MathUtils.damp(v.steerAngle, steerInput * 0.48, 10, dt);
+      if (this.physics.getVehicleRenderTransform(v.id, stepRes.alpha, _vec3A, _quatA)) {
+        v.handle.group.position.copy(_vec3A);
+        v.handle.group.quaternion.copy(_quatA);
+        v.x = _vec3A.x;
+        v.z = _vec3A.z;
+      }
 
-    if (Math.abs(v.speed) > 0.25) {
-      v.heading += steerInput * spec.turnRate * speedFactor * turnBoost * rainGripFactor * reverseSign * dt;
-    }
+      const st = this.physics.getVehicleState(v.id);
+      if (st) {
+        v.heading = st.heading;
+        v.speed = st.forwardSpeed;
+        v.steerAngle = st.steerAngle;
+        this.lastVehicleTelemetry = st.telemetry;
 
-    const vx = Math.sin(v.heading) * v.speed;
-    const vz = Math.cos(v.heading) * v.speed;
+        // Exhaust pop on upshift or sport boost engagement!
+        if (st.telemetry.gear > this.lastGear && st.telemetry.gear >= 2) {
+          this.audio.playShiftPop(this.boosting);
+        }
+        this.lastGear = st.telemetry.gear;
 
-    const colRadius = Math.max(spec.width * 0.58, spec.length * 0.38);
-    const res = this.resolveCircleColliders(v.x + vx * dt, v.z + vz * dt, colRadius);
+        // Apply real wheel spin, vertical suspension compression travel & steering pivots!
+        v.handle.wheels.forEach((w, idx) => {
+          w.rotation.x = st.wheelRotations[idx] ?? 0;
+          const baseY = v.handle.wheelBaseYs[idx];
+          const comp = st.wheelCompressions[idx] ?? 0.35;
+          if (typeof baseY === 'number') {
+            // If wheel is mounted inside a front steer pivot, offset the pivot vertically; otherwise offset the wheel
+            const target = w.parent && v.handle.frontWheelPivots.includes(w.parent) ? w.parent : w;
+            target.position.y = baseY + (comp - 0.35) * 0.24;
+          }
+        });
+        v.handle.frontWheelPivots.forEach((p) => {
+          p.rotation.y = st.steerAngle;
+        });
+        v.handle.bodyTilt.rotation.set(0, 0, 0);
 
-    if (res.hit && Math.abs(v.speed) > 5.5) {
-      const impactStrength = Math.abs(v.speed) / spec.maxSpeed;
-      this.audio.playImpact(impactStrength);
-      this.cameraShake = Math.min(0.65, impactStrength * 0.65);
-      if (impactStrength > 0.45) this.hitstopTimer = 0.04;
-      this.spawnBurst(res.x, 0.7, res.z, 0xffd166, 8, 6);
-      v.speed *= -0.28;
-    }
-    v.x = res.x;
-    v.z = res.z;
+        const slipNorm = Math.max(0, (Math.abs(st.telemetry.driftAngleDeg) - 8) / 28);
+        const absSpd = Math.abs(st.forwardSpeed);
+        const isDrifting = absSpd > 4.2 && (slipNorm > 0.14 || handbrake);
 
-    // Collide against moving traffic cars
-    for (const t of this.traffic) {
-      const dist = Math.hypot(v.x - t.x, v.z - t.z);
-      const minD = colRadius + 1.5;
-      if (dist < minD && dist > 0.01) {
-        const push = (minD - dist) * 0.55;
-        const dx = (v.x - t.x) / dist;
-        const dz = (v.z - t.z) / dist;
-        v.x += dx * push;
-        v.z += dz * push;
-        t.x -= dx * push * 0.5;
-        t.z -= dz * push * 0.5;
-        if (Math.abs(v.speed) > 4) {
-          this.audio.playImpact(Math.abs(v.speed) / 28);
-          this.cameraShake = Math.min(0.5, Math.abs(v.speed) / 45);
-          this.spawnBurst((v.x + t.x) / 2, 0.8, (v.z + t.z) / 2, 0xfbbf24, 6, 5);
-          v.speed *= 0.45;
+        // Audio: screech on asphalt, sand/gravel hiss off-road, wind rush at speed
+        this.audio.updateTireScreech(
+          this.surfaceType === 'asphalt' && isDrifting
+            ? Math.max(slipNorm, handbrake ? 0.72 : 0) * (rainFactor > 0 ? 0.55 : 1)
+            : 0
+        );
+        this.audio.updateWindAndSurface(st.forwardSpeed, this.surfaceType !== 'asphalt');
+        this.audio.updateEngineRpm(
+          true,
+          (st.telemetry.rpm - 700) / Math.max(1000, st.telemetry.redlineRpm - 700),
+          throttle,
+          spec.engineType
+        );
+
+        // Persistent tire skid marks + drift smoke / Sea View golden sand plumes!
+        this.skidTimer += dt;
+        if (isDrifting && this.skidTimer >= 0.045) {
+          this.skidTimer = 0;
+          const backZ = -spec.length * 0.31;
+          const sideX = spec.width * 0.42;
+          const sinH = Math.sin(v.heading);
+          const cosH = Math.cos(v.heading);
+          const rlx = v.x + sinH * backZ - cosH * sideX;
+          const rlz = v.z + cosH * backZ + sinH * sideX;
+          const rrx = v.x + sinH * backZ + cosH * sideX;
+          const rrz = v.z + cosH * backZ - sinH * sideX;
+          if (this.surfaceType === 'asphalt') {
+            this.laySkidMark(rlx, rlz, v.heading);
+            if (spec.category !== 'bike') this.laySkidMark(rrx, rrz, v.heading);
+            this.spawnBurst(rlx, 0.25, rlz, 0xd8dce0, 1, 2.2);
+          } else {
+            const dustCol = this.surfaceType === 'sand' ? 0xd9be8a : 0x9c8b72;
+            this.spawnBurst(rlx, 0.3, rlz, dustCol, 2, 2.8);
+            if (spec.category !== 'bike') this.spawnBurst(rrx, 0.3, rrz, dustCol, 2, 2.8);
+          }
+        }
+
+        // Hood smoke when chassis damage is heavy!
+        this.smokeTimer += dt;
+        if (st.telemetry.damage > 0.42 && this.smokeTimer >= 0.16) {
+          this.smokeTimer = 0;
+          const hx = v.x + Math.sin(v.heading) * (spec.length * 0.34);
+          const hz = v.z + Math.cos(v.heading) * (spec.length * 0.34);
+          const smokeCol = st.telemetry.damage > 0.78 ? 0x383838 : 0x9ca3af;
+          this.spawnBurst(hx, 1.05, hz, smokeCol, 1, 1.8);
+        }
+
+        // Pay 'n' Spray — repairs chassis, repaints vehicle, and clears Wanted Stars!
+        if ((st.telemetry.damage > 0.05 || this.wantedStars > 0) && this.repairCooldown <= 0) {
+          for (const bay of this.repairBays) {
+            if (Math.hypot(v.x - bay.x, v.z - bay.z) < 5.2 && absSpd < 14) {
+              const hadStars = this.wantedStars > 0;
+              const fee = hadStars ? Math.min(250, this.save.money) : 0;
+              this.save.money -= fee;
+              persistSave(this.save);
+              this.physics.repairVehicle(v.id);
+              const palette = VEHICLE_SPECS[v.type].colors;
+              const nextCol = palette[(palette.indexOf(v.color) + 1) % palette.length];
+              v.color = nextCol;
+              v.handle.setColor(nextCol);
+              this.clearWantedStars(true);
+              this.repairCooldown = 4.5;
+              this.audio.playSprayPaint();
+              this.spawnBurst(v.x, 1.0, v.z, 0x22c55e, 18, 6.2);
+              this.showActionBanner(
+                hadStars ? 'Pay n Spray — Heat Cleared' : 'Vehicle Repainted & Repaired',
+                `${bay.name}${fee > 0 ? ` · -Rs. ${fee}` : ' · Free tune-up'}`,
+                'green',
+                2.8
+              );
+              break;
+            }
+          }
+        }
+
+        v.handle.setReversing?.(st.telemetry.gear === -1);
+      }
+
+      // Sync other parked vehicles' resting transforms
+      for (const pv of this.vehicles) {
+        if (pv === v) continue;
+        if (this.physics.getVehicleRenderTransform(pv.id, stepRes.alpha, _vec3A, _quatA)) {
+          pv.handle.group.position.copy(_vec3A);
+          pv.handle.group.quaternion.copy(_quatA);
+          pv.x = _vec3A.x;
+          pv.z = _vec3A.z;
         }
       }
+
+      v.handle.setBraking(brake || handbrake);
+      const turnDir: -1 | 0 | 1 = steerInput > 0.25 ? 1 : steerInput < -0.25 ? -1 : 0;
+      v.handle.setTurning(turnDir, Math.floor(this.elapsed * 2.8) % 2 === 0);
+
+      // Jolt struck AI traffic cars when player rams them (real rebound now handled by Rapier kinematic proxies!)
+      const colRadius = Math.max(spec.width * 0.58, spec.length * 0.38);
+      for (const t of this.traffic) {
+        const dist = Math.hypot(v.x - t.x, v.z - t.z);
+        const minD = colRadius + 1.55;
+        if (dist < minD && dist > 0.01) {
+          const dx = (t.x - v.x) / dist;
+          const dz = (t.z - v.z) / dist;
+          t.x += dx * (minD - dist) * 0.45;
+          t.z += dz * (minD - dist) * 0.45;
+          t.stunTimer = 1.6;
+          t.speed *= 0.25;
+          if (Math.abs(v.speed) > 4.2) {
+            this.audio.playImpact(Math.min(1, Math.abs(v.speed) / 28));
+            this.cameraShake = Math.min(0.5, Math.abs(v.speed) / 42);
+            this.spawnBurst((v.x + t.x) / 2, 0.8, (v.z + t.z) / 2, 0xfbbf24, 6, 5.2);
+          }
+        }
+      }
+    } else {
+      // Graceful arcade fallback only if WASM failed
+      const rainGripFactor = this.weather === 'rain' ? 0.78 : 1;
+      if (throttle) v.speed += spec.acceleration * (boost ? 1.25 : 1) * dt;
+      else if (brake) v.speed -= v.speed > 0.6 ? spec.braking * dt : spec.acceleration * 0.55 * dt;
+      else v.speed = THREE.MathUtils.damp(v.speed, 0, Math.abs(v.speed) > 0.2 ? 1.1 : 2.8, dt);
+      if (handbrake) v.speed = THREE.MathUtils.damp(v.speed, 0, 5.2, dt);
+      v.speed = THREE.MathUtils.clamp(v.speed, -spec.maxSpeed * 0.35, spec.maxSpeed * (boost ? 1.15 : 1));
+
+      const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 7, 0.15, 1.0);
+      v.steerAngle = THREE.MathUtils.damp(v.steerAngle, steerInput * 0.48, 10, dt);
+      if (Math.abs(v.speed) > 0.25) {
+        v.heading += steerInput * spec.turnRate * speedFactor * (handbrake ? 1.38 : 1) * rainGripFactor * (v.speed >= -0.2 ? 1 : -1) * dt;
+      }
+      const res = this.resolveCircleColliders(
+        v.x + Math.sin(v.heading) * v.speed * dt,
+        v.z + Math.cos(v.heading) * v.speed * dt,
+        Math.max(spec.width * 0.58, spec.length * 0.38)
+      );
+      if (res.hit && Math.abs(v.speed) > 5.5) {
+        this.audio.playImpact(Math.abs(v.speed) / spec.maxSpeed);
+        v.speed *= -0.28;
+      }
+      v.x = res.x;
+      v.z = res.z;
+      v.handle.group.position.set(v.x, 0, v.z);
+      v.handle.group.rotation.set(0, v.heading, 0);
+      v.wheelSpin += v.speed * dt * 2.5;
+      v.handle.wheels.forEach((w) => (w.rotation.x = v.wheelSpin));
+      v.handle.frontWheelPivots.forEach((p) => (p.rotation.y = v.steerAngle));
+      this.audio.updateEngine(true, Math.abs(v.speed) / spec.maxSpeed, throttle, spec.engineType);
     }
-
-    // Visual update + suspension pitch/roll
-    v.handle.group.position.set(v.x, 0, v.z);
-    v.handle.group.rotation.y = v.heading;
-    const rollTarget = steerInput * (v.speed / spec.maxSpeed) * (spec.category === 'bike' ? -0.34 : 0.08);
-    const pitchTarget = throttle ? -0.025 : brake ? 0.04 : 0;
-    v.handle.bodyTilt.rotation.z = THREE.MathUtils.damp(v.handle.bodyTilt.rotation.z, rollTarget, 8, dt);
-    v.handle.bodyTilt.rotation.x = THREE.MathUtils.damp(v.handle.bodyTilt.rotation.x, pitchTarget, 8, dt);
-
-    v.wheelSpin += v.speed * dt * 2.5;
-    v.handle.wheels.forEach((w) => (w.rotation.x = v.wheelSpin));
-    v.handle.frontWheelPivots.forEach((p) => (p.rotation.y = v.steerAngle));
-    v.handle.setBraking(brake || handbrake);
-    const turnDir: -1 | 0 | 1 = steerInput > 0.25 ? 1 : steerInput < -0.25 ? -1 : 0;
-    const blinkOn = Math.floor(this.elapsed * 2.8) % 2 === 0;
-    v.handle.setTurning(turnDir, blinkOn);
 
     // Sync player position to vehicle
     this.px = v.x;
     this.pz = v.z;
     this.pHeading = v.heading;
 
-    // Auto-recenter chase cam behind car only after idle drag timeout
-    if (!this.isDraggingCam && this.camIdleTimer > 1.8 && Math.abs(v.speed) > 2.2) {
+    if (!this.isDraggingCam && !this.pointerLocked && this.camIdleTimer > 1.8 && Math.abs(v.speed) > 2.2) {
       this.camYaw = THREE.MathUtils.damp(this.camYaw, 0, 2.2, dt);
     }
 
-    // Dynamic headlight beam at dusk/night
-    const isDark = this.timeOfDay < 6.4 || this.timeOfDay > 18.2 || this.weather === 'rain';
-    this.playerHeadlightSpot.intensity = isDark ? 3.8 : 0;
-    if (isDark) {
-      this.playerHeadlightSpot.position.set(v.x + Math.sin(v.heading) * 1.4, 1.35, v.z + Math.cos(v.heading) * 1.4);
-      this.headlightTarget.position.set(v.x + Math.sin(v.heading) * 18, 0.2, v.z + Math.cos(v.heading) * 18);
+    const autoDark = this.timeOfDay < 6.4 || this.timeOfDay > 18.2 || this.weather === 'rain';
+    const spotOn = this.headlightMode === 'on' ? true : this.headlightMode === 'off' ? false : autoDark;
+    this.playerHeadlightSpot.intensity = spotOn ? 4.4 : 0;
+    if (spotOn) {
+      this.playerHeadlightSpot.position.set(v.x + Math.sin(v.heading) * 1.6, 1.35, v.z + Math.cos(v.heading) * 1.6);
+      this.headlightTarget.position.set(v.x + Math.sin(v.heading) * 20, 0.15, v.z + Math.cos(v.heading) * 20);
     }
 
-    this.audio.updateEngine(true, Math.abs(v.speed) / spec.maxSpeed, throttle, spec.engineType);
-
-    // Keep shadow frustum centered on player car
     this.sunLight.position.x = v.x + 55;
     this.sunLight.position.z = v.z + 38;
     this.sunLight.target.position.set(v.x, 0, v.z);
@@ -1624,15 +4114,58 @@ export class GtaKarachiEngine {
   private updateTraffic(dt: number): void {
     const nsStop = this.signalPhase === 2 || this.signalPhase === 3;
     const ewStop = this.signalPhase === 0 || this.signalPhase === 1;
+    let nearbyEdgesCache: OsmRoadEdge[] | null = null;
 
     for (const t of this.traffic) {
-      const target = t.waypoints[t.wpIndex];
-      const dx = target.x - t.x;
-      const dz = target.z - t.z;
+      // Recycle cars that drift outside the active player bubble onto nearby real OSM roads
+      if (Math.hypot(t.x - this.px, t.z - this.pz) > 390) {
+        if (!nearbyEdgesCache) nearbyEdgesCache = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 320);
+        if (nearbyEdgesCache.length > 0) {
+          const picked = nearbyEdgesCache[Math.floor(Math.random() * nearbyEdgesCache.length)];
+          const seg = Math.floor(Math.random() * (picked.points.length - 1));
+          const a = picked.points[seg];
+          const b = picked.points[seg + 1];
+          t.road = picked;
+          t.dir = Math.random() > 0.5 ? 1 : -1;
+          t.ptIndex = t.dir === 1 ? seg + 1 : seg;
+          t.heading = t.dir === 1 ? Math.atan2(b.x - a.x, b.z - a.z) : Math.atan2(a.x - b.x, a.z - b.z);
+          t.laneOffset = Math.min(picked.width * 0.28, 3.2);
+          const frac = 0.15 + Math.random() * 0.7;
+          const rx = THREE.MathUtils.lerp(a.x, b.x, frac);
+          const rz = THREE.MathUtils.lerp(a.z, b.z, frac);
+          t.x = rx - Math.cos(t.heading) * t.laneOffset;
+          t.z = rz + Math.sin(t.heading) * t.laneOffset;
+        }
+      }
+
+      const rawTarget = t.road.points[Math.max(0, Math.min(t.road.points.length - 1, t.ptIndex))];
+      const prevIdx = Math.max(0, Math.min(t.road.points.length - 1, t.ptIndex - t.dir));
+      const prevPt = t.road.points[prevIdx];
+      const segHeading = Math.atan2(rawTarget.x - prevPt.x, rawTarget.z - prevPt.z);
+      const tx = rawTarget.x - Math.cos(segHeading) * t.laneOffset;
+      const tz = rawTarget.z + Math.sin(segHeading) * t.laneOffset;
+
+      const dx = tx - t.x;
+      const dz = tz - t.z;
       const dist = Math.hypot(dx, dz);
 
-      if (dist < 4.5) {
-        t.wpIndex = (t.wpIndex + 1) % t.waypoints.length;
+      if (dist < 6.0) {
+        const nextIdx = t.ptIndex + t.dir;
+        if (nextIdx >= 0 && nextIdx < t.road.points.length) {
+          t.ptIndex = nextIdx;
+        } else {
+          // Real road-graph intersection turning instead of blindly reversing!
+          const turned = this.osmStore.findConnectedEdge(t.road, rawTarget.x, rawTarget.z, 26);
+          if (turned) {
+            t.road = turned.road;
+            t.ptIndex = turned.ptIndex;
+            t.dir = turned.dir;
+            t.laneOffset = Math.min(turned.road.width * 0.28, 3.2);
+          } else {
+            t.dir = t.dir === 1 ? -1 : 1;
+            t.ptIndex = Math.max(0, Math.min(t.road.points.length - 1, t.ptIndex + t.dir));
+          }
+        }
       }
 
       const desiredHeading = Math.atan2(dx, dz);
@@ -1641,7 +4174,6 @@ export class GtaKarachiEngine {
       while (diff < -Math.PI) diff += Math.PI * 2;
       t.heading += diff * Math.min(1, dt * 4.5);
 
-      // Check red traffic signal ahead
       let mustStop = false;
       const fwdX = Math.sin(t.heading);
       const fwdZ = Math.cos(t.heading);
@@ -1651,22 +4183,60 @@ export class GtaKarachiEngine {
         const sdx = sig.x - t.x;
         const sdz = sig.z - t.z;
         const sdist = Math.hypot(sdx, sdz);
-        if (sdist > 8 && sdist < 17) {
+        if (sdist > 8 && sdist < 18) {
           const dot = (sdx * fwdX + sdz * fwdZ) / sdist;
-          if (dot > 0.88 && ((movingNS && nsStop) || (!movingNS && ewStop))) {
+          if (dot > 0.86 && ((movingNS && nsStop) || (!movingNS && ewStop))) {
             mustStop = true;
             break;
           }
         }
       }
 
-      // Yield for player vehicle/pedestrian directly in front
       const pdx = this.px - t.x;
       const pdz = this.pz - t.z;
       const pdist = Math.hypot(pdx, pdz);
       if (pdist < 9.5 && pdist > 0.1) {
         const dot = (pdx * fwdX + pdz * fwdZ) / pdist;
         if (dot > 0.82) mustStop = true;
+      }
+
+      // Brake cleanly for pedestrians crossing ahead
+      if (!mustStop) {
+        for (const p of this.peds) {
+          if (!p.handle.group.visible || p.state === 'knockdown') continue;
+          const odx = p.x - t.x;
+          const odz = p.z - t.z;
+          const odist = Math.hypot(odx, odz);
+          if (odist > 0.1 && odist < 8.5) {
+            const dot = (odx * fwdX + odz * fwdZ) / odist;
+            if (dot > 0.9) {
+              mustStop = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // Traffic-to-traffic spacing so AI cars brake cleanly behind each other instead of stacking!
+      if (!mustStop) {
+        for (const other of this.traffic) {
+          if (other === t) continue;
+          const odx = other.x - t.x;
+          const odz = other.z - t.z;
+          const odist = Math.hypot(odx, odz);
+          if (odist > 0.1 && odist < 10.5) {
+            const dot = (odx * fwdX + odz * fwdZ) / odist;
+            if (dot > 0.9) {
+              mustStop = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (t.stunTimer > 0) {
+        t.stunTimer -= dt;
+        mustStop = true;
       }
 
       const goalSpeed = mustStop ? 0 : t.targetSpeed;
@@ -1680,37 +4250,290 @@ export class GtaKarachiEngine {
       t.handle.group.position.set(t.x, 0, t.z);
       t.handle.group.rotation.y = t.heading;
     }
+
+    // Sync nearest 20 traffic vehicles as real Rapier kinematic collision proxies!
+    if (this.physics.ready) {
+      const nearest = this.traffic
+        .map((t) => ({ t, d: Math.hypot(t.x - this.px, t.z - this.pz) }))
+        .filter((item) => item.d < 105)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 20)
+        .map(({ t }) => {
+          const sp = VEHICLE_SPECS[t.type];
+          return {
+            key: t.id,
+            x: t.x,
+            z: t.z,
+            heading: t.heading,
+            halfW: sp.width * 0.48,
+            halfL: sp.length * 0.48,
+            halfH: sp.height * 0.48,
+          };
+        });
+      this.physics.syncTrafficProxies(nearest);
+    }
   }
 
   private updatePedestrians(dt: number): void {
-    for (const p of this.peds) {
-      const dx = p.targetX - p.x;
-      const dz = p.targetZ - p.z;
-      const dist = Math.hypot(dx, dz);
-      let curSpeed = p.speed;
+    let nearbyEdgesCache: OsmRoadEdge[] | null = null;
+    const hornBlaring = this.activeVehicle !== null && (this.keys.has('KeyH') || this.virtualInput.horn);
+    const activeBudget = this.getDensityBudgets(this.graphicsQuality).peds;
 
-      // Simple traffic-awareness: slow down and step aside from nearby player vehicle
+    for (let pi = 0; pi < this.peds.length; pi++) {
+      const p = this.peds[pi];
+      if (pi >= activeBudget) {
+        p.handle.group.visible = false;
+        continue;
+      }
+      p.handle.group.visible = true;
+
+      // Dynamically relocate pedestrians who fall >190m behind onto nearby real OSM sidewalks
+      if (Math.hypot(p.x - this.px, p.z - this.pz) > 190) {
+        if (!nearbyEdgesCache) nearbyEdgesCache = this.osmStore.getTrafficEdgesNear(this.px, this.pz, 170);
+        if (nearbyEdgesCache.length > 0) {
+          const road = nearbyEdgesCache[Math.floor(Math.random() * nearbyEdgesCache.length)];
+          const seg = Math.floor(Math.random() * Math.max(1, road.points.length - 1));
+          const a = road.points[seg];
+          const b = road.points[Math.min(road.points.length - 1, seg + 1)];
+          const h = Math.atan2(b.x - a.x, b.z - a.z);
+          const side = (road.width * 0.5 + 1.6) * (Math.random() > 0.5 ? 1 : -1);
+          const frac = Math.random();
+          const cx = THREE.MathUtils.lerp(a.x, b.x, frac) + Math.cos(h) * side;
+          const cz = THREE.MathUtils.lerp(a.z, b.z, frac) - Math.sin(h) * side;
+          p.minX = cx - 15;
+          p.maxX = cx + 15;
+          p.minZ = cz - 15;
+          p.maxZ = cz + 15;
+          p.x = cx;
+          p.z = cz;
+          p.state = 'walking';
+          p.mood = 'normal';
+          p.hp = p.maxHp;
+          p.reportedCrime = false;
+          p.droppedCash = false;
+          p.handle.setPose('none', 0);
+          p.handle.body.rotation.x = 0;
+          p.targetX = THREE.MathUtils.lerp(p.minX, p.maxX, Math.random());
+          p.targetZ = THREE.MathUtils.lerp(p.minZ, p.maxZ, Math.random());
+        } else {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 55 + Math.random() * 85;
+          p.x = this.px + Math.cos(ang) * rad;
+          p.z = this.pz + Math.sin(ang) * rad;
+          p.minX = p.x - 14;
+          p.maxX = p.x + 14;
+          p.minZ = p.z - 14;
+          p.maxZ = p.z + 14;
+          p.targetX = p.x;
+          p.targetZ = p.z;
+        }
+      }
+
+      if (p.hitTimer > 0) p.hitTimer -= dt;
+      if (p.attackCooldown > 0) p.attackCooldown -= dt;
+
+      if (p.state === 'knockdown') {
+        p.stateTimer -= dt;
+        const ncx = this.resolveCircleColliders(p.x + p.knockVx * dt, p.z + p.knockVz * dt, 0.42);
+        p.x = ncx.x;
+        p.z = ncx.z;
+        p.knockVx *= Math.max(0, 1 - dt * 4.8);
+        p.knockVz *= Math.max(0, 1 - dt * 4.8);
+        p.handle.setPose('knockdown', 1);
+        p.handle.group.position.set(p.x, 0.22, p.z);
+        if (p.stateTimer <= 0) {
+          p.state = 'recovering';
+          p.stateTimer = 0.65;
+          if (p.hp <= 0) p.hp = p.maxHp;
+        }
+        continue;
+      }
+
+      if (p.state === 'recovering') {
+        p.stateTimer -= dt;
+        p.handle.setPose('recover', 1 - Math.max(0, p.stateTimer) / 0.65);
+        p.handle.group.position.set(p.x, 0.18, p.z);
+        if (p.stateTimer <= 0) {
+          p.state = p.personality === 'tough' || p.personality === 'police' ? 'fighting' : 'fleeing';
+          p.stateTimer = p.state === 'fighting' ? 10 : 5.2;
+          p.fleeDirX = Math.sin(Math.atan2(p.x - this.px, p.z - this.pz));
+          p.fleeDirZ = Math.cos(Math.atan2(p.x - this.px, p.z - this.pz));
+          p.handle.setPose('none', 0);
+        }
+        continue;
+      }
+
+      if (p.state === 'stunned') {
+        p.stateTimer -= dt;
+        const stCol = this.resolveCircleColliders(p.x + p.knockVx * dt, p.z + p.knockVz * dt, 0.4);
+        p.x = stCol.x;
+        p.z = stCol.z;
+        p.knockVx *= Math.max(0, 1 - dt * 6);
+        p.knockVz *= Math.max(0, 1 - dt * 6);
+        p.handle.setPose('hit', 1);
+        p.handle.group.position.set(p.x, 0.18, p.z);
+        if (p.stateTimer <= 0) {
+          p.state = p.mood === 'angry' ? 'fighting' : 'fleeing';
+          p.stateTimer = 5.5;
+          p.handle.setPose('none', 0);
+        }
+        continue;
+      }
+
+      // Vehicle collision knockback, cash drop & Wanted Heat + Horn/Speed panic!
       if (this.activeVehicle) {
         const vx = p.x - this.activeVehicle.x;
         const vz = p.z - this.activeVehicle.z;
         const vDist = Math.hypot(vx, vz);
-        if (vDist < 4.2 && vDist > 0.05) {
-          p.x += (vx / vDist) * 2.4 * dt;
-          p.z += (vz / vDist) * 2.4 * dt;
-          curSpeed = p.speed * 0.35;
+        const vSpd = Math.abs(this.activeVehicle.speed);
+        if (vDist < 2.3 && vSpd > 3.2 && vDist > 0.05) {
+          p.state = 'knockdown';
+          p.stateTimer = 2.6;
+          p.hp = Math.max(0, p.hp - Math.min(90, vSpd * 8));
+          p.knockVx = (vx / vDist) * Math.min(12, vSpd * 0.85);
+          p.knockVz = (vz / vDist) * Math.min(12, vSpd * 0.85);
+          this.audio.playImpact(0.45);
+          this.spawnBurst(p.x, 0.9, p.z, 0xf5b31a, 6, 4);
+          if (!p.droppedCash) {
+            p.droppedCash = true;
+            const drop = 50 + Math.floor(Math.random() * 130);
+            this.save.money += drop;
+            persistSave(this.save);
+            this.showToast(`+Rs. ${drop}`, 'Dropped cash picked up', 'green', 1.6);
+          }
+          this.addWantedHeat(22);
+          continue;
+        }
+        const activeCop = p.personality === 'police' && this.wantedStars > 0;
+        if (!activeCop && ((hornBlaring && vDist < 16) || (vSpd > 9 && vDist < 7.5))) {
+          p.state = 'fleeing';
+          p.mood = 'scared';
+          p.stateTimer = 4.2;
+          p.fleeDirX = vx / Math.max(0.1, vDist);
+          p.fleeDirZ = vz / Math.max(0.1, vDist);
         }
       }
 
+      const distToPlayer = Math.hypot(this.px - p.x, this.pz - p.z);
+      const nearCols = distToPlayer < 85 ? this.city.colliders : [];
+
+      // Foot police actively pursue when player has wanted stars and stand down when cleared
+      if (p.personality === 'police' && p.hp > 0) {
+        if (this.wantedStars > 0 && distToPlayer < 40 && this.lifeState === 'alive') {
+          p.state = 'fighting';
+          p.mood = 'angry';
+          p.stateTimer = Math.max(p.stateTimer, 6);
+        } else if (this.wantedStars === 0 && p.state === 'fighting' && p.mood === 'angry') {
+          p.state = 'walking';
+          p.mood = 'normal';
+          p.stateTimer = 0;
+          p.handle.setPose('none', 0);
+        }
+      }
+
+      if (p.state === 'fighting') {
+        p.stateTimer -= dt;
+        const dxp = this.px - p.x;
+        const dzp = this.pz - p.z;
+        const dp = Math.max(0.01, Math.hypot(dxp, dzp));
+        if (p.stateTimer <= 0 || dp > 45 || this.lifeState !== 'alive') {
+          p.state = 'walking';
+          p.mood = 'normal';
+          p.handle.setPose('none', 0);
+          continue;
+        }
+        p.heading = Math.atan2(dxp, dzp);
+        const stopRange = this.activeVehicle ? 3.1 : 1.7;
+        const canChaseInCar = p.personality === 'police' && this.wantedStars > 0;
+        if (dp > stopRange && (!this.activeVehicle || canChaseInCar)) {
+          const chaseSpd = p.personality === 'police' ? (this.activeVehicle ? 5.8 : 4.9) : 4.2;
+          const avoid = computeAvoidanceTurn(p.x, p.z, p.heading, 2.2, 0.45, nearCols);
+          const moveH = p.heading + avoid * 0.7;
+          const col = this.resolveCircleColliders(p.x + Math.sin(moveH) * chaseSpd * dt, p.z + Math.cos(moveH) * chaseSpd * dt, 0.4);
+          const ent = this.resolveEntityCollisions(col.x, col.z, 0.36, p.id);
+          p.x = ent.x;
+          p.z = ent.z;
+          p.handle.setPose('none', 0);
+          p.handle.updateAnimation(chaseSpd, dt, true, this.elapsed);
+        } else if (p.attackCooldown <= 0 && (!this.activeVehicle || (canChaseInCar && Math.abs(this.activeVehicle.speed) < 4.5))) {
+          p.attackCooldown = 1.15;
+          p.handle.setPose('punch1', 0.65);
+          const blocked = !this.activeVehicle && this.weapons.isBlocking;
+          const dmg = this.activeVehicle ? 7 : blocked ? 3 : p.personality === 'police' ? 11 : 8;
+          this.applyPlayerDamage(dmg);
+          this.audio.playPunch(false);
+          if (blocked) this.showToast('Blocked!', 'Damage reduced', 'info', 0.8);
+        } else {
+          p.handle.setPose('block', 1);
+          p.handle.updateAnimation(0, dt, true, this.elapsed);
+        }
+        p.handle.group.position.set(p.x, 0.18, p.z);
+        p.handle.group.rotation.y = p.heading;
+        continue;
+      }
+
+      if (p.state === 'fleeing' || p.state === 'scared') {
+        p.stateTimer -= dt;
+        const fleeSpd = p.state === 'fleeing' ? 5.3 : 2.6;
+        const rawH = Math.atan2(p.fleeDirX, p.fleeDirZ);
+        const avoid = computeAvoidanceTurn(p.x, p.z, rawH, 2.4, 0.45, nearCols);
+        const moveH = rawH + avoid * 0.8;
+        const col = this.resolveCircleColliders(p.x + Math.sin(moveH) * fleeSpd * dt, p.z + Math.cos(moveH) * fleeSpd * dt, 0.4);
+        const ent = this.resolveEntityCollisions(col.x, col.z, 0.35, p.id);
+        p.x = ent.x;
+        p.z = ent.z;
+        p.heading = moveH;
+        p.handle.setPose('none', 0);
+        p.handle.group.position.set(p.x, 0.18, p.z);
+        p.handle.group.rotation.y = p.heading;
+        p.handle.updateAnimation(fleeSpd, dt, true, this.elapsed);
+        if (p.stateTimer <= 0) {
+          p.state = 'walking';
+          p.mood = 'normal';
+          p.targetX = THREE.MathUtils.lerp(p.minX, p.maxX, Math.random());
+          p.targetZ = THREE.MathUtils.lerp(p.minZ, p.maxZ, Math.random());
+        }
+        continue;
+      }
+
+      if (p.state === 'waiting' || p.state === 'talking' || p.state === 'observing' || p.state === 'idle' || p.state === 'defending' || p.state === 'interacting') {
+        if (p.state !== 'waiting') {
+          p.stateTimer -= dt;
+          if (p.stateTimer <= 0) p.state = 'walking';
+        }
+        if (distToPlayer < 4.5 && (p.state === 'talking' || p.state === 'observing')) {
+          p.heading = Math.atan2(this.px - p.x, this.pz - p.z);
+        }
+        p.handle.setPose(p.state === 'talking' ? 'talk' : p.state === 'defending' ? 'block' : 'none', 0.5);
+        p.handle.group.position.set(p.x, 0.18, p.z);
+        p.handle.group.rotation.y = p.heading;
+        p.handle.updateAnimation(0, dt, true, this.elapsed);
+        continue;
+      }
+
+      const dx = p.targetX - p.x;
+      const dz = p.targetZ - p.z;
+      const dist = Math.hypot(dx, dz);
+      const curSpeed = p.speed;
+
       if (dist < 1.2) {
+        if (Math.random() < 0.22) {
+          p.state = Math.random() < 0.5 ? 'observing' : 'waiting';
+          p.stateTimer = 2.0 + Math.random() * 3.0;
+        }
         p.targetX = THREE.MathUtils.lerp(p.minX, p.maxX, Math.random());
         p.targetZ = THREE.MathUtils.lerp(p.minZ, p.maxZ, Math.random());
       } else {
-        const nx = dx / dist;
-        const nz = dz / dist;
-        p.x += nx * curSpeed * dt;
-        p.z += nz * curSpeed * dt;
-        p.heading = Math.atan2(nx, nz);
+        const rawH = Math.atan2(dx, dz);
+        const avoid = computeAvoidanceTurn(p.x, p.z, rawH, 2.0, 0.42, nearCols);
+        const moveH = rawH + avoid * 0.75;
+        const col = this.resolveCircleColliders(p.x + Math.sin(moveH) * curSpeed * dt, p.z + Math.cos(moveH) * curSpeed * dt, 0.38);
+        const ent = distToPlayer < 65 ? this.resolveEntityCollisions(col.x, col.z, 0.34, p.id) : col;
+        p.x = ent.x;
+        p.z = ent.z;
+        p.heading = moveH;
       }
+      p.handle.setPose('none', 0);
       p.handle.group.position.set(p.x, 0.18, p.z);
       p.handle.group.rotation.y = p.heading;
       p.handle.updateAnimation(curSpeed, dt, true, this.elapsed);
@@ -1839,21 +4662,59 @@ export class GtaKarachiEngine {
 
   private updateCamera(dt: number): void {
     const driving = this.activeVehicle !== null;
-    const baseYaw = driving ? this.activeVehicle!.heading + Math.PI + this.camYaw : this.camYaw;
+    const isHood = driving && this.cameraPreset === 'hood';
+
+    if (isHood) {
+      const v = this.activeVehicle!;
+      const sp = VEHICLE_SPECS[v.type];
+      const hoodY = v.type === 'bus' ? 2.2 : sp.height * 0.92;
+      const fwdX = Math.sin(v.heading);
+      const fwdZ = Math.cos(v.heading);
+      const hOffset = v.type === 'bus' ? 2.2 : sp.length * 0.14;
+      this.camera.position.set(
+        v.x + fwdX * hOffset,
+        hoodY + (Math.random() - 0.5) * this.cameraShake * 0.4,
+        v.z + fwdZ * hOffset
+      );
+      const lookYaw = v.heading + this.camYaw;
+      this.camera.lookAt(
+        v.x + Math.sin(lookYaw) * 28,
+        hoodY - 0.25 + (this.camPitch - 0.28) * -12,
+        v.z + Math.cos(lookYaw) * 28
+      );
+      const speedRatio = Math.abs(v.speed) / sp.maxSpeed;
+      const targetFov = 68 + speedRatio * 14 + (this.boosting ? 5 : 0);
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+
+    const reversing = driving && this.activeVehicle!.speed < -2.2 && !this.isDraggingCam && !this.pointerLocked;
+    const baseYaw = driving
+      ? this.activeVehicle!.heading + (reversing ? 0 : Math.PI) + this.camYaw
+      : this.camYaw;
+    const aiming = !driving && this.weapons.isAiming;
+    const armed = !driving && this.weapons.weaponId === 'pistol';
     const presetMult = this.cameraPreset === 'wide' ? 1.38 : this.cameraPreset === 'close' ? 0.72 : 1.0;
-    const baseDist = driving ? (this.activeVehicle!.type === 'bus' ? 14.5 : 10.2) : 7.6;
-    const dist = THREE.MathUtils.clamp(baseDist * presetMult + this.zoomOffset, 4.2, 24.0);
-    this.camDist = THREE.MathUtils.damp(this.camDist, dist, 6, dt);
+    const baseDist = driving ? (this.activeVehicle!.type === 'bus' ? 14.5 : 10.2) : aiming ? 3.5 : armed ? 5.4 : 7.6;
+    const dist = THREE.MathUtils.clamp(baseDist * (aiming || armed ? 1 : presetMult) + (aiming ? 0 : this.zoomOffset * (armed ? 0.45 : 1)), 3.0, 24.0);
+    this.camDist = THREE.MathUtils.damp(this.camDist, dist, 8, dt);
 
     const pitchBoost = this.cameraPreset === 'wide' ? 0.08 : this.cameraPreset === 'close' ? -0.05 : 0;
-    const activePitch = THREE.MathUtils.clamp(this.camPitch + pitchBoost, 0.08, 0.9);
+    const minPitch = armed || aiming ? -0.38 : 0.04;
+    const activePitch = THREE.MathUtils.clamp(this.camPitch + (aiming ? 0 : pitchBoost), minPitch, 0.9);
     const elev = Math.sin(activePitch) * this.camDist;
     const horiz = Math.cos(activePitch) * this.camDist;
-    const targetLook = _vec3B.set(this.px, this.py + (driving ? 1.5 : 1.7), this.pz);
+    const sideOff = aiming ? 0.82 : armed ? 0.58 : 0;
+    const sideX = Math.cos(baseYaw) * sideOff;
+    const sideZ = -Math.sin(baseYaw) * sideOff;
+    const targetLook = _vec3B.set(this.px + sideX, this.py + (driving ? 1.5 : aiming ? 1.62 : armed ? 1.64 : 1.7), this.pz + sideZ);
     const targetPos = _vec3A.set(
-      this.px + Math.sin(baseYaw) * horiz,
-      this.py + 2.2 + elev,
-      this.pz + Math.cos(baseYaw) * horiz
+      this.px + Math.sin(baseYaw) * horiz + sideX,
+      Math.max(this.py + 0.9, this.py + (aiming ? 1.68 : armed ? 1.82 : 2.2) + elev),
+      this.pz + Math.cos(baseYaw) * horiz + sideZ
     );
 
     // Lightweight building collision avoidance so camera stays outside walls
@@ -1867,6 +4728,15 @@ export class GtaKarachiEngine {
         if (sx >= c.minX - 0.6 && sx <= c.maxX + 0.6 && sz >= c.minZ - 0.6 && sz <= c.maxZ + 0.6) {
           blocked = true;
           break;
+        }
+      }
+      if (!blocked) {
+        for (const c of this.streamer.getExtraCollidersNear(sx, sz, 4)) {
+          if (!c.isSolid || c.height < sy) continue;
+          if (sx >= c.minX - 0.6 && sx <= c.maxX + 0.6 && sz >= c.minZ - 0.6 && sz <= c.maxZ + 0.6) {
+            blocked = true;
+            break;
+          }
         }
       }
       if (blocked) {
@@ -1898,14 +4768,14 @@ export class GtaKarachiEngine {
       this.cameraShake = Math.max(0, this.cameraShake - dt * 2.1);
     }
 
-    this.camera.position.set(this.currentCamPos.x + sx, Math.max(1.2, this.currentCamPos.y + sy), this.currentCamPos.z);
+    this.camera.position.set(this.currentCamPos.x + sx, Math.max(0.85, this.currentCamPos.y + sy), this.currentCamPos.z);
     this.camera.lookAt(this.currentCamLook);
 
-    // Dynamic FOV widening with speed
+    // Dynamic FOV widening with speed + boost punch, tighter when aiming!
     const speedRatio = driving ? Math.abs(this.activeVehicle!.speed) / VEHICLE_SPECS[this.activeVehicle!.type].maxSpeed : 0;
-    const targetFov = 58 + speedRatio * 14;
+    const targetFov = aiming ? 47 : 58 + speedRatio * 14 + (this.boosting ? 4.5 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, aiming ? 9.5 : 5.5, dt);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -1923,22 +4793,34 @@ export class GtaKarachiEngine {
     let contextPrompt: string | null = null;
     let contextAction: 'enter' | 'talk' | null = null;
 
-    if (this.mode === 'playing' && !this.activeVehicle && !this.activeDialogue) {
-      const nv = this.findNearestVehicle(4.4);
-      if (nv) {
-        contextPrompt = `Enter ${VEHICLE_SPECS[nv.type].name}`;
-        contextAction = 'enter';
-      } else {
-        const nn = this.findNearestNpc(4.6);
-        if (nn) {
-          contextPrompt = `Talk to ${nn.def.name}`;
-          contextAction = 'talk';
-        }
+    if (this.mode === 'playing' && !this.activeVehicle && !this.activeDialogue && this.lifeState === 'alive') {
+      const nv = this.findNearestVehicle(4.6);
+      const nt = this.findNearestTraffic(5.2);
+      const nn = this.findNearestNpc(4.6);
+      const np = this.findNearestPedestrianInteract(4.2);
+      const opts: Array<{ d: number; prompt: string; action: 'enter' | 'talk' }> = [];
+      if (nv) opts.push({ d: Math.hypot(nv.x - this.px, nv.z - this.pz), prompt: `Enter ${VEHICLE_SPECS[nv.type].name}`, action: 'enter' });
+      if (nt) opts.push({ d: Math.hypot(nt.x - this.px, nt.z - this.pz), prompt: `Hijack ${VEHICLE_SPECS[nt.type].name}`, action: 'enter' });
+      if (nn) opts.push({ d: Math.hypot(nn.x - this.px, nn.z - this.pz), prompt: `Talk to ${nn.def.name}`, action: 'talk' });
+      if (np) opts.push({ d: Math.hypot(np.x - this.px, np.z - this.pz), prompt: `Talk to ${np.name}`, action: 'talk' });
+      if (opts.length > 0) {
+        opts.sort((a, b) => a.d - b.d);
+        contextPrompt = opts[0].prompt;
+        contextAction = opts[0].action;
       }
     }
 
     const minimapEntities: MinimapEntity[] = [];
     MAP_LANDMARKS.forEach((l) => minimapEntities.push({ x: l.x, z: l.z, kind: 'landmark', label: l.label }));
+    this.repairBays.forEach((b) => minimapEntities.push({ x: b.x, z: b.z, kind: 'spray', color: '#22c55e' }));
+    this.stuntRamps.forEach((r) => minimapEntities.push({ x: r.x, z: r.z, kind: 'stunt', color: '#f5b31a' }));
+    this.speedTraps.forEach((s) => minimapEntities.push({ x: s.x, z: s.z, kind: 'speedtrap', color: '#38bdf8' }));
+    this.police.forEach((c) => {
+      if (c.active) minimapEntities.push({ x: c.x, z: c.z, kind: 'police', color: '#ef4444' });
+    });
+    if (this.activeFare) {
+      minimapEntities.push({ x: this.activeFare.x, z: this.activeFare.z, kind: 'fare', color: this.activeFare.stage === 'pickup' ? '#38bdf8' : '#22c55e' });
+    }
     this.vehicles.forEach((v) => {
       if (v !== this.activeVehicle) minimapEntities.push({ x: v.x, z: v.z, kind: 'vehicle', color: v.isPlayerOwned ? '#f5b31a' : '#cbd5e1' });
     });
@@ -1968,14 +4850,31 @@ export class GtaKarachiEngine {
       }
     }
 
+    const minimapRoads: MinimapRoad[] = this.osmStore
+      .getRoadsInBounds(this.px - 420, this.px + 420, this.pz - 420, this.pz + 420)
+      .slice(0, 120)
+      .map((r) => ({
+        highway: r.highway,
+        width: r.width,
+        points: r.points,
+      }));
+    const osmStatus = this.osmStore.getStatus();
+
     const speedKmh = this.activeVehicle ? Math.round(Math.abs(this.activeVehicle.speed) * 3.6) : 0;
+    const wgs = localToWgs84(this.px, this.pz, WORLD_GEO_SCALE);
+    const nearestNb = findNearestNeighborhood(this.px, this.pz);
+    const life = evaluateCityLife(this.timeOfDay, this.weather === 'rain');
+    const physStats = this.physics.getStats();
+    const secStats = this.streamer.getStats();
+    const perfMem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+    const memoryMb = perfMem ? perfMem / (1024 * 1024) : secStats.estimatedMb;
 
     this.onHud({
       mode: this.mode,
       money: this.save.money,
       district: distId,
-      districtName: distDef.name,
-      districtUrdu: distDef.urdu,
+      districtName: nearestNb.distanceM < 220 ? nearestNb.neighborhood.name : distDef.name,
+      districtUrdu: nearestNb.distanceM < 220 ? nearestNb.neighborhood.urdu : distDef.urdu,
       speedKmh,
       inVehicle: this.activeVehicle !== null,
       vehicleId: this.activeVehicle?.type ?? null,
@@ -2006,8 +4905,91 @@ export class GtaKarachiEngine {
       completedCount: this.save.completedMissions.length,
       totalMissions: MISSIONS.length,
       minimapEntities,
+      minimapRoads,
       checkpointWorld,
       fpsHint: 'ok',
+      fps: this.measuredFps,
+      frameMs: this.measuredFrameMs,
+      memoryMb,
+      lat: wgs.lat,
+      lng: wgs.lng,
+      neighborhoodName: nearestNb.neighborhood.name,
+      neighborhoodUrdu: nearestNb.neighborhood.urdu,
+      rushLabel: life.rushLabel,
+      shopsOpenRatio: life.shopsOpenRatio,
+      trafficCount: this.traffic.length,
+      pedestrianCount: this.peds.length,
+      physicsReady: physStats.ready,
+      physicsBodies: physStats.bodyCount,
+      physicsColliders: physStats.colliderCount,
+      sectorKey: secStats.currentSectorKey,
+      nearSectors: secStats.nearCount,
+      midSectors: secStats.midCount,
+      farSectors: secStats.farCount,
+      unloadedSectors: secStats.unloadedTotal,
+      importedBuildings: secStats.importedBuildings,
+      importedRoads: secStats.importedRoads,
+      osmState: osmStatus.state,
+      osmCachedTiles: osmStatus.cachedTiles,
+      osmLiveRoads: osmStatus.liveRoads,
+      osmLiveBuildings: osmStatus.liveBuildings,
+      osmBaselineRoads: osmStatus.baselineRoads,
+      osmLastError: osmStatus.lastError,
+      surfaceType: this.surfaceType,
+      headlightMode: this.headlightMode,
+      boosting: this.boosting,
+      health: Math.round(this.health),
+      armor: Math.round(this.armor),
+      stamina: Math.round(this.stamina),
+      lifeState: this.lifeState,
+      lifeHospitalName: this.lifeHospitalName,
+      wantedStars: this.wantedStars,
+      wantedEvading: this.wantedEvading,
+      wantedCooldownPct:
+        this.wantedStars > 0 ? Math.max(0, Math.min(100, (this.wantedEvadeTimer / (10 + this.wantedStars * 3)) * 100)) : 0,
+      radioStation: this.radioStation,
+      radioStationLabel: RADIO_STATION_LABELS[this.radioStation],
+      canToggleFare:
+        this.activeVehicle !== null && ['qingqi', 'mehran', 'alto', 'corolla'].includes(this.activeVehicle.type),
+      activeFare: this.activeFare
+        ? {
+            stage: this.activeFare.stage,
+            label: this.activeFare.label,
+            distanceM: Math.round(Math.hypot(this.activeFare.x - this.px, this.activeFare.z - this.pz)),
+            reward: this.activeFare.reward,
+          }
+        : null,
+      stuntJumpsDone: this.save.stuntJumpsDone.length,
+      stuntJumpsTotal: STUNT_JUMPS.length,
+      faresCompleted: this.save.faresCompleted,
+      actionBanner: this.actionBanner,
+      weaponId: this.weapons.weaponId,
+      ammoInMag: this.weapons.ammoInMag,
+      magSize: this.weapons.magSize,
+      reserveAmmo: this.weapons.reserveAmmo,
+      isReloading: this.weapons.isReloading,
+      isAiming: this.weapons.isAiming,
+      isBlocking: this.weapons.isBlocking,
+      hitMarker: this.weapons.hitMarker,
+      targetHpPct: this.weapons.targetHpPct,
+      targetName: this.weapons.targetName,
+      vehicleTelemetry: this.lastVehicleTelemetry
+        ? {
+            gearLabel: this.lastVehicleTelemetry.gearLabel,
+            rpm: this.lastVehicleTelemetry.rpm,
+            redlineRpm: this.lastVehicleTelemetry.redlineRpm,
+            absActive: this.lastVehicleTelemetry.absActive,
+            tcActive: this.lastVehicleTelemetry.tcActive,
+            handbrakeActive: this.lastVehicleTelemetry.handbrakeActive,
+            driftAngleDeg: this.lastVehicleTelemetry.driftAngleDeg,
+            rollDeg: this.lastVehicleTelemetry.rollDeg,
+            pitchDeg: this.lastVehicleTelemetry.pitchDeg,
+            wheelCompressions: this.lastVehicleTelemetry.wheelCompressions,
+            damage: this.lastVehicleTelemetry.damage,
+            isFlipped: this.lastVehicleTelemetry.isFlipped,
+            lastImpactImpulse: this.lastVehicleTelemetry.lastImpactImpulse,
+          }
+        : null,
     });
   }
 
@@ -2022,6 +5004,13 @@ export class GtaKarachiEngine {
       return;
     }
     if (e.code === 'Escape' && this.mode !== 'title') {
+      // Non-destructive ESC priority: unlock mouse first without pausing gameplay!
+      if (this.pointerLocked || document.pointerLockElement === this.renderer.domElement) {
+        this.exitPointerLock();
+        this.showToast('Mouse Unlocked', 'Press ESC again to pause · Click canvas or L to lock', 'info', 2.2);
+        this.emitHud();
+        return;
+      }
       this.setPaused(this.mode !== 'paused');
       return;
     }
@@ -2037,6 +5026,29 @@ export class GtaKarachiEngine {
     if (e.code === 'KeyL' && this.mode === 'playing' && !this.keys.has(e.code)) {
       this.togglePointerLock();
     }
+    if (e.code === 'KeyG' && this.mode === 'playing' && !this.keys.has(e.code)) {
+      this.cycleHeadlightMode();
+    }
+    if (e.code === 'KeyR' && this.mode === 'playing' && !this.keys.has(e.code)) {
+      if (this.activeVehicle) this.cycleRadioStation();
+      else this.startReload();
+    }
+    if (e.code === 'Digit1' && this.mode === 'playing' && !this.keys.has(e.code)) {
+      this.selectWeapon('unarmed');
+    }
+    if (e.code === 'Digit2' && this.mode === 'playing' && !this.keys.has(e.code)) {
+      this.selectWeapon('pistol');
+    }
+    if ((e.code === 'KeyX' || e.code === 'ControlLeft') && this.mode === 'playing' && !this.activeVehicle && !this.keys.has(e.code)) {
+      this.triggerDodge();
+    }
+    if (e.code === 'KeyV' && this.mode === 'playing' && this.activeVehicle && !this.keys.has(e.code)) {
+      this.recoverCurrentVehicle();
+    }
+    if (e.code === 'Tab' && this.mode === 'playing' && this.activeVehicle) {
+      e.preventDefault();
+      if (!this.keys.has(e.code)) this.toggleFareMode();
+    }
     if (e.code === 'Space' && !this.activeVehicle && this.mode === 'playing') {
       this.jumpBufferTimer = 0.14;
     }
@@ -2049,9 +5061,16 @@ export class GtaKarachiEngine {
 
   private onBlur = () => {
     this.keys.clear();
+    this.mouseLeftDown = false;
+    this.mouseRightDown = false;
+    this.pointerJustLocked = false;
+    this.weapons.isAiming = false;
+    this.weapons.isBlocking = false;
+    this.boosting = false;
     this.isDraggingCam = false;
     this.activeCamPointerId = null;
     this.exitPointerLock();
+    this.audio.updateWindAndSurface(0, false);
     this.audio.setHorn(false);
   };
 
@@ -2074,8 +5093,38 @@ export class GtaKarachiEngine {
       this.recenterCamera();
       return;
     }
-    if (this.activeCamPointerId !== null) return;
     this.audio.unlock();
+    if (e.pointerType === 'mouse' && e.button === 2 && this.mode === 'playing') {
+      this.mouseRightDown = true;
+      if (this.pointerLocked) return;
+      if (this.activeCamPointerId === null) {
+        this.activeCamPointerId = e.pointerId;
+        this.isDraggingCam = true;
+        this.camYawVel = 0;
+        this.camPitchVel = 0;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+        this.camIdleTimer = 0;
+      }
+      return;
+    }
+    // Desktop left-click during active gameplay engages real mouse-lock free-look
+    // First click acquiring pointer lock MUST NOT fire or punch, unless aiming or pointer lock is blocked/unavailable.
+    if (e.pointerType === 'mouse' && e.button === 0 && this.mode === 'playing') {
+      const canActImmediately = this.pointerLocked || this.mouseRightDown || this.pointerLockFailed;
+      if (!canActImmediately) {
+        this.pointerJustLocked = true;
+        this.requestPointerLockSafe(false);
+      } else if (!this.activeVehicle) {
+        this.pointerJustLocked = false;
+        this.mouseLeftDown = true;
+        this.triggerPrimaryAttack();
+        return;
+      } else {
+        this.mouseLeftDown = true;
+      }
+    }
+    if (this.activeCamPointerId !== null) return;
     this.activeCamPointerId = e.pointerId;
     this.isDraggingCam = true;
     this.camYawVel = 0;
@@ -2086,8 +5135,44 @@ export class GtaKarachiEngine {
     this.renderer.domElement.style.cursor = 'grabbing';
   };
 
+  // Fallback mouse handlers for chorded button presses (e.g. clicking LMB while holding RMB),
+  // which per the Pointer Events spec fire mousedown/mouseup + pointermove instead of pointerdown/pointerup.
+  private onMouseDown = (e: MouseEvent) => {
+    if (e.target !== this.renderer.domElement || this.mode !== 'playing') return;
+    this.audio.unlock();
+    const prevLeft = this.mouseLeftDown;
+    this.mouseLeftDown = (e.buttons & 1) !== 0 || e.button === 0;
+    this.mouseRightDown = (e.buttons & 2) !== 0 || e.button === 2;
+    if (e.button === 0 && !prevLeft) {
+      const canActImmediately = this.pointerLocked || this.mouseRightDown || this.pointerLockFailed;
+      if (canActImmediately && !this.activeVehicle) {
+        this.pointerJustLocked = false;
+        this.triggerPrimaryAttack();
+      }
+    }
+  };
+
+  private onMouseUp = (e: MouseEvent) => {
+    this.mouseLeftDown = (e.buttons & 1) !== 0;
+    this.mouseRightDown = (e.buttons & 2) !== 0;
+    if (!this.mouseLeftDown) {
+      this.pointerJustLocked = false;
+    }
+  };
+
   private onPointerMove = (e: PointerEvent) => {
     if (this.mode !== 'playing') return;
+    if (e.pointerType === 'mouse') {
+      const prevLeft = this.mouseLeftDown;
+      this.mouseLeftDown = (e.buttons & 1) !== 0;
+      this.mouseRightDown = (e.buttons & 2) !== 0;
+      if (!prevLeft && this.mouseLeftDown && !this.activeVehicle) {
+        if (this.pointerLocked || this.mouseRightDown || this.pointerLockFailed) {
+          this.pointerJustLocked = false;
+          this.triggerPrimaryAttack();
+        }
+      }
+    }
     if (this.pointerLocked) {
       this.rotateCameraBy(e.movementX, e.movementY);
       return;
@@ -2101,7 +5186,14 @@ export class GtaKarachiEngine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
-    if (e.pointerId === this.activeCamPointerId) {
+    if (e.pointerType === 'mouse') {
+      this.mouseLeftDown = (e.buttons & 1) !== 0;
+      this.mouseRightDown = (e.buttons & 2) !== 0;
+      if (!this.mouseLeftDown) {
+        this.pointerJustLocked = false;
+      }
+    }
+    if (e.pointerId === this.activeCamPointerId && !(e.pointerType === 'mouse' && (this.mouseLeftDown || this.mouseRightDown))) {
       this.activeCamPointerId = null;
       this.isDraggingCam = false;
       this.renderer.domElement.style.cursor = this.pointerLocked ? 'none' : 'grab';
@@ -2115,8 +5207,28 @@ export class GtaKarachiEngine {
   };
 
   private onPointerLockChange = () => {
-    this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
-    this.renderer.domElement.style.cursor = this.pointerLocked ? 'none' : 'grab';
+    const locked = document.pointerLockElement === this.renderer.domElement;
+    const changed = locked !== this.pointerLocked;
+    this.pointerLocked = locked;
+    if (locked) {
+      this.pointerLockFailed = false;
+    } else {
+      this.mouseLeftDown = false;
+      this.mouseRightDown = false;
+      this.pointerJustLocked = false;
+    }
+    this.renderer.domElement.style.cursor = locked ? 'none' : 'grab';
+    if (changed && locked && this.mode === 'playing') {
+      this.showToast('Mouse Lock Active', 'Move mouse to look · Press ESC or L to unlock', 'info', 2.2);
+    }
+    this.emitHud();
+  };
+
+  private onPointerLockError = () => {
+    this.pointerLocked = false;
+    this.pointerLockFailed = true;
+    this.pointerJustLocked = false;
+    this.renderer.domElement.style.cursor = 'grab';
     this.emitHud();
   };
 
@@ -2141,12 +5253,15 @@ export class GtaKarachiEngine {
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('resize', this.onResize);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.addEventListener('pointerlockerror', this.onPointerLockError);
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
     this.renderer.domElement.addEventListener('dblclick', this.onDoubleClick);
     this.renderer.domElement.addEventListener('wheel', this.onWheel, { passive: false });
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('pointercancel', this.onPointerUp);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
   }
@@ -2176,6 +5291,15 @@ export class GtaKarachiEngine {
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+    this.fpsSamples++;
+    this.fpsAccum += Math.max(0.001, rawDt);
+    if (this.fpsAccum >= 0.4) {
+      this.measuredFps = Math.min(240, Math.round(this.fpsSamples / this.fpsAccum));
+      this.measuredFrameMs = (this.fpsAccum / this.fpsSamples) * 1000;
+      this.fpsSamples = 0;
+      this.fpsAccum = 0;
+    }
 
     this.stepSimulation(dt);
     if (this.composer && !this.isSoftwareGl && this.graphicsQuality === 'ultra') {
@@ -2212,16 +5336,44 @@ export class GtaKarachiEngine {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('pointerlockerror', this.onPointerLockError);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
     this.renderer.domElement.removeEventListener('dblclick', this.onDoubleClick);
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.exitPointerLock();
+    if (this.skidMarks.length > 0) {
+      this.skidMarks[0].geometry.dispose();
+    }
+    this.skidAsphaltMat?.dispose();
+    this.skidSandMat?.dispose();
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    for (const bay of this.repairBays) {
+      bay.group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          if (!disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose();
+          }
+          const mat = obj.material as THREE.Material;
+          if (!disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            mat.dispose();
+          }
+        }
+      });
+    }
     this.audio.dispose();
     this.assets.dispose();
+    this.physics.dispose();
+    this.streamer.dispose();
+    this.osmStore.dispose();
     this.envRenderTarget?.dispose();
     this.sky.dispose();
     this.composer?.dispose();

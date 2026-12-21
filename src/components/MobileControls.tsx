@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Car, Megaphone } from 'lucide-react';
-import { MobileSteerMode, VirtualInputState } from '../game/types';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Car, Crosshair, Hand, Megaphone, MessageSquare, RotateCw, Shield } from 'lucide-react';
+import { MobileSteerMode, VirtualInputState, WeaponId } from '../game/types';
 
 interface MobileControlsProps {
   inVehicle: boolean;
@@ -10,6 +10,11 @@ interface MobileControlsProps {
   onRotateCamera: (dx: number, dy: number) => void;
   onCycleCamera: () => void;
   canEnter: boolean;
+  canInteract?: boolean;
+  weaponId?: WeaponId;
+  isReloading?: boolean;
+  onToggleWeapon?: () => void;
+  onReload?: () => void;
 }
 
 export function MobileControls({
@@ -20,6 +25,11 @@ export function MobileControls({
   onRotateCamera,
   onCycleCamera,
   canEnter,
+  canInteract,
+  weaponId = 'unarmed',
+  isReloading = false,
+  onToggleWeapon,
+  onReload,
 }: MobileControlsProps) {
   const padRef = useRef<HTMLDivElement | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -167,37 +177,81 @@ export function MobileControls({
             )}
           </div>
 
-          {(inVehicle || canEnter) && (
+          {(inVehicle || canEnter || canInteract) && (
             <button
               onClick={onInteract}
-              aria-label={inVehicle ? 'Exit Vehicle' : 'Enter Vehicle'}
+              aria-label={inVehicle ? 'Exit Vehicle' : canEnter ? 'Enter Vehicle' : 'Interact'}
               className="w-14 h-14 rounded-full border border-[#f5b31a]/75 flex items-center justify-center text-[#f5b31a] active:scale-95 touch-none"
               style={{ backgroundColor: 'rgba(11,15,20,0.88)' }}
             >
-              <Car className="w-6 h-6" />
+              {inVehicle || canEnter ? <Car className="w-6 h-6" /> : <MessageSquare className="w-5 h-5" />}
             </button>
           )}
 
           {!inVehicle ? (
-            <div className="flex flex-col gap-2">
-              <button
-                onPointerDown={() => onInput({ sprint: true })}
-                onPointerUp={() => onInput({ sprint: false })}
-                onPointerCancel={() => onInput({ sprint: false })}
-                className="px-4 h-12 rounded-md border border-white/25 text-xs font-semibold text-[#f7f2e8] active:bg-[#f5b31a] active:text-[#11151b] touch-none"
-                style={btnStyle}
-              >
-                Run
-              </button>
-              <button
-                onPointerDown={() => onInput({ jump: true })}
-                onPointerUp={() => onInput({ jump: false })}
-                onPointerCancel={() => onInput({ jump: false })}
-                className="px-4 h-13 rounded-md border border-white/25 text-xs font-semibold text-[#f7f2e8] active:bg-[#f5b31a] active:text-[#11151b] touch-none"
-                style={btnStyle}
-              >
-                Jump
-              </button>
+            <div className="flex items-end gap-2">
+              <div className="flex flex-col gap-2">
+                {onToggleWeapon && (
+                  <button
+                    onClick={onToggleWeapon}
+                    aria-label="Switch Weapon"
+                    className="w-12 h-11 rounded-md border border-white/25 flex items-center justify-center text-[#f5b31a] active:scale-95 touch-none"
+                    style={btnStyle}
+                  >
+                    {weaponId === 'pistol' ? <Crosshair className="w-5 h-5" /> : <Hand className="w-5 h-5" />}
+                  </button>
+                )}
+                {weaponId === 'pistol' && onReload && (
+                  <button
+                    onClick={onReload}
+                    aria-label="Reload"
+                    className="w-12 h-11 rounded-md border border-white/25 flex items-center justify-center text-[#f7f2e8] active:bg-[#f5b31a] active:text-[#11151b] touch-none"
+                    style={btnStyle}
+                  >
+                    <RotateCw className={`w-4 h-4 ${isReloading ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+                <button
+                  onPointerDown={() => onInput({ aim: true })}
+                  onPointerUp={() => onInput({ aim: false })}
+                  onPointerCancel={() => onInput({ aim: false })}
+                  aria-label={weaponId === 'pistol' ? 'Aim' : 'Block'}
+                  className="w-12 h-11 rounded-md border border-[#38bdf8]/55 flex items-center justify-center text-[#bae6fd] active:bg-[#38bdf8] active:text-[#0b141a] touch-none"
+                  style={btnStyle}
+                >
+                  {weaponId === 'pistol' ? <Crosshair className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
+                </button>
+              </div>
+              <div className="flex flex-col gap-2">
+                <button
+                  onPointerDown={() => onInput({ sprint: true })}
+                  onPointerUp={() => onInput({ sprint: false })}
+                  onPointerCancel={() => onInput({ sprint: false })}
+                  className="px-3.5 h-11 rounded-md border border-white/25 text-xs font-semibold text-[#f7f2e8] active:bg-[#f5b31a] active:text-[#11151b] touch-none"
+                  style={btnStyle}
+                >
+                  Run
+                </button>
+                <button
+                  onPointerDown={() => onInput({ jump: true })}
+                  onPointerUp={() => onInput({ jump: false })}
+                  onPointerCancel={() => onInput({ jump: false })}
+                  className="px-3.5 h-11 rounded-md border border-white/25 text-xs font-semibold text-[#f7f2e8] active:bg-[#f5b31a] active:text-[#11151b] touch-none"
+                  style={btnStyle}
+                >
+                  Jump
+                </button>
+                <button
+                  onPointerDown={() => onInput({ attack: true })}
+                  onPointerUp={() => onInput({ attack: false })}
+                  onPointerCancel={() => onInput({ attack: false })}
+                  aria-label={weaponId === 'pistol' ? 'Shoot' : 'Attack'}
+                  className="w-16 h-16 rounded-full border border-[#ef4444]/75 flex items-center justify-center text-xs font-bold text-[#fca5a5] active:bg-[#ef4444] active:text-white touch-none"
+                  style={{ backgroundColor: 'rgba(11,15,20,0.88)' }}
+                >
+                  {weaponId === 'pistol' ? 'FIRE' : 'HIT'}
+                </button>
+              </div>
             </div>
           ) : (
             <div className="flex items-end gap-2">

@@ -7,6 +7,7 @@ export interface VehicleModelHandle {
   group: THREE.Group;
   bodyTilt: THREE.Group;
   wheels: THREE.Object3D[];
+  wheelBaseYs: number[];
   frontWheelPivots: THREE.Object3D[];
   paintMaterial: THREE.MeshPhysicalMaterial;
   headlightMaterial: THREE.MeshStandardMaterial;
@@ -14,6 +15,8 @@ export interface VehicleModelHandle {
   brakeActive: boolean;
   setHeadlights: (on: boolean) => void;
   setBraking: (on: boolean) => void;
+  setReversing?: (on: boolean) => void;
+  setDriverVisible?: (visible: boolean) => void;
   setTurning: (dir: -1 | 0 | 1, blinkOn: boolean) => void;
   setColor: (hex: string) => void;
 }
@@ -201,8 +204,47 @@ export function createVehicleModel(
   addShadow(group, textures.contactShadow, spec.width, spec.length);
 
   const wheels: THREE.Object3D[] = [];
+  const wheelBaseYs: number[] = [];
   const frontWheelPivots: THREE.Object3D[] = [];
   let headlightCones: THREE.Mesh[] = [];
+  let driverGroup: THREE.Group | null = null;
+  let reverseLightMat: THREE.MeshStandardMaterial | null = null;
+
+  const makeRiderSilhouette = (yOffset: number, zOffset: number, leanFwd = 0.18, shirtHex = 0x1d4e89): THREE.Group => {
+    const r = new THREE.Group();
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xb87e58, roughness: 0.72 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.85 });
+    const pantMat = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.88 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: 0x1f242c, roughness: 0.3, metalness: 0.25 });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.34, 4, 8), shirtMat);
+    torso.position.set(0, 0.42, 0);
+    torso.rotation.x = leanFwd;
+    torso.castShadow = true;
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), id === 'qingqi' ? skinMat : helmetMat);
+    head.position.set(0, 0.76, leanFwd * 0.35);
+    head.castShadow = true;
+
+    const legGeo = new THREE.CapsuleGeometry(0.068, 0.34, 4, 6);
+    const lLeg = new THREE.Mesh(legGeo, pantMat);
+    lLeg.position.set(-0.15, 0.14, 0.08);
+    lLeg.rotation.x = -0.55;
+    const rLeg = lLeg.clone();
+    rLeg.position.x = 0.15;
+
+    const armGeo = new THREE.CapsuleGeometry(0.052, 0.3, 4, 6);
+    const lArm = new THREE.Mesh(armGeo, shirtMat);
+    lArm.position.set(-0.2, 0.46, 0.2);
+    lArm.rotation.x = -0.95;
+    const rArm = lArm.clone();
+    rArm.position.x = 0.2;
+
+    r.add(torso, head, lLeg, rLeg, lArm, rArm);
+    r.position.set(0, yOffset, zOffset);
+    r.visible = false;
+    return r;
+  };
 
   if (id === 'mehran' || id === 'alto') {
     const isAlto = id === 'alto';
@@ -289,6 +331,8 @@ export function createVehicleModel(
 
     addPlate(bodyTilt, textures.plateTexture, wR + 0.12, len / 2 + 0.13, 0);
     addPlate(bodyTilt, textures.plateTexture, wR + 0.13, -len / 2 - 0.13, Math.PI);
+    reverseLightMat = new THREE.MeshStandardMaterial({ color: 0x333840, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.2 });
+    addLightPair(bodyTilt, wid * 0.21, wR + 0.34, -len / 2 - 0.02, 0.12, 0.09, reverseLightMat);
     headlightCones = addHeadlightCones(bodyTilt, wid * 0.34, wR + 0.3, len / 2 + 0.05);
 
     const wheelOffsets: Array<[number, number, boolean]> = [
@@ -310,6 +354,7 @@ export function createVehicleModel(
         group.add(w);
       }
       wheels.push(w);
+      wheelBaseYs.push(wR);
     });
   } else if (id === 'corolla' || id === 'civic') {
     const isCivic = id === 'civic';
@@ -397,6 +442,8 @@ export function createVehicleModel(
 
     addPlate(bodyTilt, textures.plateTexture, wR + 0.15, len / 2 + 0.07, 0);
     addPlate(bodyTilt, textures.plateTexture, wR + 0.32, -len / 2 - 0.07, Math.PI);
+    reverseLightMat = new THREE.MeshStandardMaterial({ color: 0x333840, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.2 });
+    addLightPair(bodyTilt, wid * 0.2, wR + 0.43, -len / 2 - 0.02, 0.14, 0.09, reverseLightMat);
     headlightCones = addHeadlightCones(bodyTilt, wid * 0.36, wR + 0.34, len / 2 + 0.06);
 
     const exhGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.18, 10);
@@ -426,6 +473,7 @@ export function createVehicleModel(
         group.add(w);
       }
       wheels.push(w);
+      wheelBaseYs.push(wR);
     });
   } else if (id === 'bus') {
     const wR = 0.48;
@@ -503,6 +551,7 @@ export function createVehicleModel(
         group.add(w);
       }
       wheels.push(w);
+      wheelBaseYs.push(wR);
     });
   } else if (id === 'qingqi') {
     const wR = 0.24;
@@ -578,6 +627,7 @@ export function createVehicleModel(
     group.add(fPivot);
     frontWheelPivots.push(fPivot);
     wheels.push(fWheel);
+    wheelBaseYs.push(wR);
 
     const rL = makeWheel(wR, 0.19);
     rL.position.set(-wid / 2 + 0.04, wR, -len * 0.32);
@@ -585,6 +635,10 @@ export function createVehicleModel(
     rR.position.set(wid / 2 - 0.04, wR, -len * 0.32);
     group.add(rL, rR);
     wheels.push(rL, rR);
+    wheelBaseYs.push(wR, wR);
+
+    driverGroup = makeRiderSilhouette(wR + 0.42, 0.18, 0.08, 0x165d48);
+    bodyTilt.add(driverGroup);
   } else {
     // Detailed Honda CD 70 & Yamaha YBR 125 Motorcycles
     const isYamaha = id === 'yamaha';
@@ -659,17 +713,23 @@ export function createVehicleModel(
     group.add(fPivot);
     frontWheelPivots.push(fPivot);
     wheels.push(fW);
+    wheelBaseYs.push(wR);
 
     const rW = makeWheel(wR, 0.15, true);
     rW.position.set(0, wR, -0.7);
     group.add(rW);
     wheels.push(rW);
+    wheelBaseYs.push(wR);
+
+    driverGroup = makeRiderSilhouette(wR + 0.34, -0.18, 0.24, isYamaha ? 0x1b4e8c : 0x265e4c);
+    bodyTilt.add(driverGroup);
   }
 
   return {
     group,
     bodyTilt,
     wheels,
+    wheelBaseYs,
     frontWheelPivots,
     paintMaterial,
     headlightMaterial,
@@ -679,11 +739,17 @@ export function createVehicleModel(
       headlightMaterial.emissiveIntensity = on ? 3.2 : 0.45;
       taillightMaterial.emissiveIntensity = on ? 1.6 : 0.35;
       headlightCones.forEach((c) => {
-        (c.material as THREE.MeshBasicMaterial).opacity = on ? 0.14 : 0.0;
+        (c.material as THREE.MeshBasicMaterial).opacity = on ? 0.16 : 0.0;
       });
     },
     setBraking: (on: boolean) => {
       taillightMaterial.emissiveIntensity = on ? 3.8 : 0.65;
+    },
+    setReversing: (on: boolean) => {
+      if (reverseLightMat) reverseLightMat.emissiveIntensity = on ? 3.0 : 0;
+    },
+    setDriverVisible: (visible: boolean) => {
+      if (driverGroup) driverGroup.visible = visible;
     },
     setTurning: (dir: -1 | 0 | 1, blinkOn: boolean) => {
       indLeftMat.emissiveIntensity = dir === 1 && blinkOn ? 3.4 : 0;
@@ -694,3 +760,35 @@ export function createVehicleModel(
     },
   };
 }
+
+export interface PoliceLightbarHandle {
+  update: (active: boolean, time: number) => void;
+}
+
+export function attachPoliceLightbar(handle: VehicleModelHandle, y = 1.54): PoliceLightbarHandle {
+  const bar = new THREE.Group();
+  bar.position.set(0, y, -0.05);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, 0.24), TRIM_MAT);
+  const redMat = new THREE.MeshStandardMaterial({ color: 0x450a0a, emissive: 0xef4444, emissiveIntensity: 0 });
+  const blueMat = new THREE.MeshStandardMaterial({ color: 0x0c2461, emissive: 0x3b82f6, emissiveIntensity: 0 });
+  const redLens = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.2), redMat);
+  redLens.position.set(-0.28, 0.06, 0);
+  const blueLens = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.2), blueMat);
+  blueLens.position.set(0.28, 0.06, 0);
+  bar.add(frame, redLens, blueLens);
+  handle.bodyTilt.add(bar);
+
+  return {
+    update: (active: boolean, time: number) => {
+      if (!active) {
+        redMat.emissiveIntensity = 0;
+        blueMat.emissiveIntensity = 0;
+        return;
+      }
+      const flip = Math.floor(time * 8.5) % 2 === 0;
+      redMat.emissiveIntensity = flip ? 3.8 : 0.2;
+      blueMat.emissiveIntensity = flip ? 0.2 : 3.8;
+    },
+  };
+}
+

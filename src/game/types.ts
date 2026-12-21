@@ -22,8 +22,28 @@ export type VehicleId =
 export type WeatherMode = 'clear' | 'haze' | 'rain';
 export type TimePreset = 'morning' | 'noon' | 'golden' | 'night';
 export type GraphicsQuality = 'low' | 'medium' | 'ultra';
-export type CameraPreset = 'chase' | 'wide' | 'close';
+export type CameraPreset = 'chase' | 'wide' | 'close' | 'hood';
 export type MobileSteerMode = 'buttons' | 'joystick';
+export type SurfaceType = 'asphalt' | 'sand' | 'offroad';
+export type HeadlightMode = 'auto' | 'on' | 'off';
+export type RadioStationId = 'off' | 'synthwave' | 'qawwali' | 'retro_fm' | 'lofi';
+export type LifeState = 'alive' | 'wasted' | 'busted';
+export type WeaponId = 'unarmed' | 'pistol';
+export type NpcAiState =
+  | 'idle'
+  | 'walking'
+  | 'talking'
+  | 'observing'
+  | 'waiting'
+  | 'interacting'
+  | 'scared'
+  | 'fleeing'
+  | 'fighting'
+  | 'defending'
+  | 'stunned'
+  | 'knockdown'
+  | 'recovering';
+export type NpcPersonality = 'calm' | 'timid' | 'tough' | 'vendor' | 'police';
 
 export type MissionCategory = 'story' | 'delivery' | 'challenge';
 
@@ -102,6 +122,12 @@ export interface CityCollider {
   height: number;
   isSolid: boolean;
   tag?: string;
+  // Optional exact Oriented Bounding Box (OBB) for rotated buildings along diagonal OSM roads
+  cx?: number;
+  cz?: number;
+  halfW?: number;
+  halfD?: number;
+  rotationY?: number;
 }
 
 export interface SaveData {
@@ -120,6 +146,11 @@ export interface SaveData {
   mobileSteerMode: MobileSteerMode;
   mouseSensitivity: number;
   invertMouseY: boolean;
+  stuntJumpsDone: string[];
+  speedTrapRecords: Record<string, number>;
+  highestWantedSurvived: number;
+  faresCompleted: number;
+  radioStation: RadioStationId;
 }
 
 export interface AssetManifestEntry {
@@ -149,9 +180,15 @@ export interface AssetStatusSnapshot {
 export interface MinimapEntity {
   x: number;
   z: number;
-  kind: 'vehicle' | 'mission' | 'pickup' | 'npc' | 'landmark';
+  kind: 'vehicle' | 'mission' | 'pickup' | 'npc' | 'landmark' | 'police' | 'spray' | 'stunt' | 'fare' | 'speedtrap';
   color?: string;
   label?: string;
+}
+
+export interface MinimapRoad {
+  highway: 'motorway' | 'trunk' | 'primary' | 'secondary' | 'tertiary' | 'residential' | 'service';
+  width: number;
+  points: Vec2[];
 }
 
 export interface HudSnapshot {
@@ -209,8 +246,89 @@ export interface HudSnapshot {
   completedCount: number;
   totalMissions: number;
   minimapEntities: MinimapEntity[];
+  minimapRoads: MinimapRoad[];
   checkpointWorld: { x: number; z: number } | null;
   fpsHint: 'ok';
+  fps: number;
+  frameMs: number;
+  memoryMb: number;
+  lat: number;
+  lng: number;
+  neighborhoodName: string;
+  neighborhoodUrdu: string;
+  rushLabel: string;
+  shopsOpenRatio: number;
+  trafficCount: number;
+  pedestrianCount: number;
+  physicsReady: boolean;
+  physicsBodies: number;
+  physicsColliders: number;
+  sectorKey: string;
+  nearSectors: number;
+  midSectors: number;
+  farSectors: number;
+  unloadedSectors: number;
+  importedBuildings: number;
+  importedRoads: number;
+  osmState: 'baseline' | 'fetching' | 'live' | 'cached' | 'rate_limited' | 'offline';
+  osmCachedTiles: number;
+  osmLiveRoads: number;
+  osmLiveBuildings: number;
+  osmBaselineRoads: number;
+  osmLastError: string | null;
+  surfaceType: SurfaceType;
+  headlightMode: HeadlightMode;
+  boosting: boolean;
+  health: number;
+  armor: number;
+  stamina: number;
+  lifeState: LifeState;
+  lifeHospitalName: string;
+  wantedStars: number;
+  wantedEvading: boolean;
+  wantedCooldownPct: number;
+  radioStation: RadioStationId;
+  radioStationLabel: string;
+  canToggleFare: boolean;
+  activeFare: {
+    stage: 'pickup' | 'dropoff';
+    label: string;
+    distanceM: number;
+    reward: number;
+  } | null;
+  stuntJumpsDone: number;
+  stuntJumpsTotal: number;
+  faresCompleted: number;
+  actionBanner: {
+    title: string;
+    subtitle: string;
+    tone: 'gold' | 'green' | 'red' | 'cyan';
+  } | null;
+  weaponId: WeaponId;
+  ammoInMag: number;
+  magSize: number;
+  reserveAmmo: number;
+  isReloading: boolean;
+  isAiming: boolean;
+  isBlocking: boolean;
+  hitMarker: number;
+  targetHpPct: number | null;
+  targetName: string | null;
+  vehicleTelemetry: {
+    gearLabel: string;
+    rpm: number;
+    redlineRpm: number;
+    absActive: boolean;
+    tcActive: boolean;
+    handbrakeActive: boolean;
+    driftAngleDeg: number;
+    rollDeg: number;
+    pitchDeg: number;
+    wheelCompressions: number[];
+    damage: number;
+    isFlipped: boolean;
+    lastImpactImpulse: number;
+  } | null;
 }
 
 export interface VirtualInputState {
@@ -224,4 +342,9 @@ export interface VirtualInputState {
   sprint: boolean;
   jump: boolean;
   horn: boolean;
+  boost?: boolean;
+  attack?: boolean;
+  aim?: boolean;
+  throttleAmount?: number;
+  brakeAmount?: number;
 }
