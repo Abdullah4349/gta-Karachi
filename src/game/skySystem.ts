@@ -89,11 +89,11 @@ export function createKarachiSky(): SkySystem {
         float band = exp(-elev * 9.0);
         sky = mix(sky, uSunGlowColor * 0.85, band * 0.28 * (1.0 - uNightFactor * 0.8));
 
-        // Solar disc & Mie scattering halo
+        // Hard crisp Karachi sun disc & dusty Mie scattering halo
         float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-        float mie = pow(sunAmt, 8.0) * 0.42 + pow(sunAmt, 64.0) * 0.65;
-        float disc = smoothstep(0.9985, 0.9994, sunAmt) * 1.4;
-        sky += uSunGlowColor * (mie + disc) * (1.0 - uNightFactor * 0.95) * (1.0 - uCloudDarkness * 0.6);
+        float mie = pow(sunAmt, 10.0) * 0.34 + pow(sunAmt, 72.0) * 0.52;
+        float disc = smoothstep(0.9990, 0.9995, sunAmt) * 1.9;
+        sky += uSunGlowColor * (mie + disc) * (1.0 - uNightFactor * 0.95) * (1.0 - uCloudDarkness * 0.65);
 
         // Subtle night stars & moon disc
         if (uNightFactor > 0.1) {
@@ -139,29 +139,29 @@ export function createKarachiSky(): SkySystem {
       uniforms.uTime.value = time;
       uniforms.uSunDir.value.copy(sunDir).normalize();
 
-      // Grounded, realistic Karachi palette (avoiding cartoon orange saturation!)
+      // Grounded 2004 Karachi atmosphere: slightly hazy blue zenith (never cyan), dusty warm horizon, deep blue night (never purple)
       _zenith
-        .setHex(0x0b1526)
-        .lerp(new THREE.Color(0x3a6e9e), dayFactor)
-        .lerp(new THREE.Color(0x526478), rainFactor * 0.65)
-        .lerp(new THREE.Color(0x6e859c), hazeFactor * 0.35);
+        .setHex(0x091423)
+        .lerp(new THREE.Color(0x3f6e96), dayFactor)
+        .lerp(new THREE.Color(0x526170), rainFactor * 0.68)
+        .lerp(new THREE.Color(0x7c8a96), hazeFactor * 0.38);
 
       _horizon
-        .setHex(0x162235)
-        .lerp(new THREE.Color(0xc8d2da), dayFactor)
-        .lerp(new THREE.Color(0xd2a882), Math.min(1, goldenFactor) * 0.58 * (1 - rainFactor * 0.7))
-        .lerp(new THREE.Color(0xb8ab98), hazeFactor * 0.42)
-        .lerp(new THREE.Color(0x4c5a68), rainFactor * 0.7);
+        .setHex(0x132032)
+        .lerp(new THREE.Color(0xd2c4ae), dayFactor)
+        .lerp(new THREE.Color(0xd89658), Math.min(1, goldenFactor) * 0.76 * (1 - rainFactor * 0.75))
+        .lerp(new THREE.Color(0xc2b298), hazeFactor * 0.46)
+        .lerp(new THREE.Color(0x4a5764), rainFactor * 0.72);
 
       _glow
-        .setHex(0x6f8fb8)
-        .lerp(new THREE.Color(0xfff1d4), dayFactor)
-        .lerp(new THREE.Color(0xf2ba82), Math.min(1, goldenFactor) * 0.65);
+        .setHex(0x6684ad)
+        .lerp(new THREE.Color(0xfff0cc), dayFactor)
+        .lerp(new THREE.Color(0xf09c50), Math.min(1, goldenFactor) * 0.8);
 
       uniforms.uZenithColor.value.copy(_zenith);
       uniforms.uHorizonColor.value.copy(_horizon);
       uniforms.uSunGlowColor.value.copy(_glow);
-      uniforms.uCloudCover.value = THREE.MathUtils.clamp(0.28 + rainFactor * 0.65 + hazeFactor * 0.12, 0.2, 0.95);
+      uniforms.uCloudCover.value = THREE.MathUtils.clamp(0.24 + rainFactor * 0.66 + hazeFactor * 0.14, 0.18, 0.92);
       uniforms.uCloudDarkness.value = rainFactor * 0.85;
       uniforms.uNightFactor.value = nightFactor;
     },

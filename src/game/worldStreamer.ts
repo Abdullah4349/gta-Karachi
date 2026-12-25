@@ -14,13 +14,16 @@
 import * as THREE from 'three';
 import {
   getCoastlineZ,
+  getWaterDepthAt,
   ImportedGeoDataset,
+  isPointInCoastalWater,
   KARACHI_NEIGHBORHOODS,
   KarachiNeighborhood,
   LocalPoint,
   WORLD_GEO_SCALE,
   wgs84ToLocal,
 } from './geoCoords';
+import { isPointInFlyoverFootprint, isPointInRoundaboutArea } from './karachiStructures';
 import { OsmKarachiStore, OsmRoadEdge } from './osmRoadData';
 import { ProceduralTexturePack } from './textures';
 import { CityCollider } from './types';
@@ -68,6 +71,12 @@ interface SectorPropPlacement {
   colorHex?: number;
 }
 
+export interface ChaiSpot {
+  id: string;
+  x: number;
+  z: number;
+}
+
 interface SectorHandle {
   key: string;
   sx: number;
@@ -75,6 +84,7 @@ interface SectorHandle {
   lod: SectorLod;
   group: THREE.Group;
   colliders: CityCollider[];
+  chaiSpots: ChaiSpot[];
   colliderSynced: boolean;
   geometries: THREE.BufferGeometry[];
   materials: THREE.Material[];
@@ -83,6 +93,13 @@ interface SectorHandle {
 
 const MAZAR_POS = wgs84ToLocal(24.8754, 67.0409, WORLD_GEO_SCALE);
 const EMPRESS_POS = wgs84ToLocal(24.8615, 67.0289, WORLD_GEO_SCALE);
+const PORT_CRANE_POSITIONS = [
+  wgs84ToLocal(24.8285, 66.9825, WORLD_GEO_SCALE),
+  wgs84ToLocal(24.8270, 66.9890, WORLD_GEO_SCALE),
+  wgs84ToLocal(24.8255, 66.9940, WORLD_GEO_SCALE),
+];
+const SEA_VIEW_PROM_RAW = wgs84ToLocal(24.7932, 67.0382, WORLD_GEO_SCALE);
+const SEA_VIEW_PROM_POS = { x: SEA_VIEW_PROM_RAW.x, z: SEA_VIEW_PROM_RAW.z + 4 };
 const AWNING_PALETTE = [0x155d47, 0x9b2c2c, 0x1d4e89, 0xd48c1c, 0x6b2d5c, 0x206a78];
 const CONTAINER_COLORS = [0x9e2a2b, 0x1d4e89, 0x1e6045, 0xd97706, 0x475569];
 const UMBRELLA_COLORS = [0xd9480f, 0x1971c2, 0x2b8a3e, 0xe67700, 0xa61e4d];
@@ -122,6 +139,32 @@ function isSegmentInBounds(a: LocalPoint, b: LocalPoint, minX: number, maxX: num
   const mx = (a.x + b.x) * 0.5;
   const mz = (a.z + b.z) * 0.5;
   return mx >= minX && mx < maxX && mz >= minZ && mz < maxZ;
+}
+
+function sliceOwnedPolylines(
+  points: LocalPoint[],
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): LocalPoint[][] {
+  const runs: LocalPoint[][] = [];
+  let cur: LocalPoint[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (isSegmentInBounds(a, b, minX, maxX, minZ, maxZ)) {
+      if (cur.length === 0) cur.push(a);
+      cur.push(b);
+    } else if (cur.length >= 2) {
+      runs.push(cur);
+      cur = [];
+    } else {
+      cur = [];
+    }
+  }
+  if (cur.length >= 2) runs.push(cur);
+  return runs;
 }
 
 function pickStyleForNeighborhood(nb: KarachiNeighborhood, rng: () => number, count: number): number {
@@ -169,7 +212,8 @@ function buildRibbonGeometry(
   width: number,
   y: number,
   sideOffset = 0,
-  uvRepeatLength = 12
+  uvRepeatLength = 12,
+  uvAcrossScale = 1
 ): THREE.BufferGeometry | null {
   if (points.length < 2) return null;
   const halfW = width * 0.5;
@@ -209,7 +253,7 @@ function buildRibbonGeometry(
     positions.push(lx, y, lz, rx, y, rz);
     normals.push(0, 1, 0, 0, 1, 0);
     const vCoord = accumLen / uvRepeatLength;
-    uvs.push(0, vCoord, 1, vCoord);
+    uvs.push(0, vCoord, uvAcrossScale, vCoord);
 
     if (i < points.length - 1) {
       const base = i * 2;
@@ -221,6 +265,66 @@ function buildRibbonGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function buildDashedRibbonGeometry(
+  points: LocalPoint[],
+  width: number,
+  y: number,
+  sideOffset = 0,
+  dashLen = 3.8,
+  gapLen = 4.2
+): THREE.BufferGeometry | null {
+  if (points.length < 2) return null;
+  const halfW = width * 0.5;
+  const period = dashLen + gapLen;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  let vertCount = 0;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 1.5) continue;
+
+    const tx = dx / segLen;
+    const tz = dz / segLen;
+    const nx = -tz;
+    const nz = tx;
+
+    for (let d = 0.5; d < segLen - 0.5; d += period) {
+      const d0 = d;
+      const d1 = Math.min(segLen - 0.25, d + dashLen);
+      if (d1 - d0 < 1.0) break;
+
+      const x0 = a.x + tx * d0 + nx * sideOffset;
+      const z0 = a.z + tz * d0 + nz * sideOffset;
+      const x1 = a.x + tx * d1 + nx * sideOffset;
+      const z1 = a.z + tz * d1 + nz * sideOffset;
+
+      positions.push(
+        x0 - nx * halfW, y, z0 - nz * halfW,
+        x0 + nx * halfW, y, z0 + nz * halfW,
+        x1 - nx * halfW, y, z1 - nz * halfW,
+        x1 + nx * halfW, y, z1 + nz * halfW
+      );
+      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      indices.push(vertCount, vertCount + 1, vertCount + 2, vertCount + 1, vertCount + 3, vertCount + 2);
+      vertCount += 4;
+    }
+  }
+
+  if (vertCount === 0) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setIndex(indices);
   geo.computeBoundingSphere();
   return geo;
@@ -244,6 +348,58 @@ function createRoadMarkingsTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Repeats seamless textures by world-space instance scale inside InstancedMesh shaders
+ * (no stretching over tall/wide buildings and no extra draw calls).
+ */
+function applyWorldTileUv(
+  mat: THREE.MeshStandardMaterial,
+  tileW: number,
+  tileH: number,
+  isWallBox: boolean,
+  cacheKey: string
+): THREE.MeshStandardMaterial {
+  const tw = tileW.toFixed(3);
+  const th = tileH.toFixed(3);
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    const scaleSnippet = isWallBox
+      ? `
+#ifdef USE_INSTANCING
+  vec3 _iScale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec2 _wTile = abs(normal.x) > 0.5
+    ? vec2(_iScale.z / ${tw}, _iScale.y / ${th})
+    : (abs(normal.z) > 0.5 ? vec2(_iScale.x / ${tw}, _iScale.y / ${th}) : vec2(_iScale.x / ${tw}, _iScale.z / ${tw}));
+  #ifdef USE_MAP
+    vMapUv *= _wTile;
+  #endif
+  #ifdef USE_BUMPMAP
+    vBumpMapUv *= _wTile;
+  #endif
+  #ifdef USE_EMISSIVEMAP
+    vEmissiveMapUv *= _wTile;
+  #endif
+#endif
+`
+      : `
+#ifdef USE_INSTANCING
+  vec2 _wTile = vec2(length(instanceMatrix[0].xyz) / ${tw}, length(instanceMatrix[1].xyz) / ${th});
+  #ifdef USE_MAP
+    vMapUv *= _wTile;
+  #endif
+  #ifdef USE_BUMPMAP
+    vBumpMapUv *= _wTile;
+  #endif
+  #ifdef USE_EMISSIVEMAP
+    vEmissiveMapUv *= _wTile;
+  #endif
+#endif
+`;
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\n${scaleSnippet}`);
+  };
+  return mat;
+}
+
 export class WorldStreamer {
   public readonly root = new THREE.Group();
   public readonly osmStore: OsmKarachiStore;
@@ -254,7 +410,9 @@ export class WorldStreamer {
   private unloadedTotal = 0;
   private lastCenterKey = '';
   private densityScale = 1.0;
+  private lowQuality = false;
   private pendingRebuildKeys = new Set<string>();
+  private buildQueue: Array<{ key: string; sx: number; sz: number; lod: SectorLod; dist: number }> = [];
 
   // Shared reusable geometries (disposed on dispose())
   private sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -262,8 +420,45 @@ export class WorldStreamer {
   private sharedPoleGeo = new THREE.CylinderGeometry(0.08, 0.13, 6.2, 6);
   private sharedArmGeo = new THREE.BoxGeometry(1.7, 0.12, 0.12);
   private sharedBulbGeo = new THREE.SphereGeometry(0.18, 6, 6);
-  private sharedTrunkGeo = new THREE.CylinderGeometry(0.16, 0.3, 7.2, 6);
-  private sharedCrownGeo = new THREE.ConeGeometry(2.6, 2.7, 7);
+  private sharedTrunkGeo = new THREE.CylinderGeometry(0.14, 0.28, 7.2, 6);
+  private sharedCrownGeo = (() => {
+    // 6-frond radial palm crown merged into ONE geometry for 1 draw call per sector!
+    const fronds = 6;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const len = 3.2;
+    const wid = 1.25;
+    for (let f = 0; f < fronds; f++) {
+      const ang = (f / fronds) * Math.PI * 2;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const droop = f % 2 === 0 ? -0.95 : -0.45;
+      const base = f * 6;
+      const pts: Array<[number, number, number, number, number]> = [
+        [0, 0.12, -wid * 0.42, 0, 0],
+        [0, 0.12, wid * 0.42, 0, 1],
+        [len * 0.52, 0.52, -wid * 0.48, 0.5, 0],
+        [len * 0.52, 0.52, wid * 0.48, 0.5, 1],
+        [len, droop, -wid * 0.22, 1, 0],
+        [len, droop, wid * 0.22, 1, 1],
+      ];
+      for (const [px, py, pz, u, v] of pts) {
+        positions.push(px * cosA - pz * sinA, py, px * sinA + pz * cosA);
+        normals.push(0, 1, 0);
+        uvs.push(u, v);
+      }
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3, base + 2, base + 4, base + 3, base + 3, base + 4, base + 5);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  })();
   private sharedUmbrellaGeo = new THREE.ConeGeometry(1.8, 0.75, 8);
   private sharedUmbrellaPoleGeo = new THREE.CylinderGeometry(0.05, 0.06, 2.5, 5);
   private sharedBillboardFrameGeo = new THREE.BoxGeometry(9.6, 4.6, 0.4);
@@ -277,10 +472,14 @@ export class WorldStreamer {
   private sharedGantryGeo = new THREE.BoxGeometry(18, 2.2, 0.45);
   private sharedShelterRoofGeo = new THREE.BoxGeometry(4.4, 0.18, 1.9);
   private sharedParkGeo = new THREE.PlaneGeometry(1, 1);
+  private sharedPlaneGeo = new THREE.PlaneGeometry(1, 1);
 
   // Shared materials
   private sharedRoadMat: THREE.MeshStandardMaterial;
   private sharedRoadMarkingMat: THREE.MeshBasicMaterial;
+  private sharedCenterYellowMat: THREE.MeshBasicMaterial;
+  private sharedLaneWhiteMat: THREE.MeshBasicMaterial;
+  private sharedCurbMat: THREE.MeshStandardMaterial;
   private sharedSidewalkMat: THREE.MeshStandardMaterial;
   private sharedGroundMat: THREE.MeshStandardMaterial;
   private sharedMidMat: THREE.MeshStandardMaterial;
@@ -305,10 +504,16 @@ export class WorldStreamer {
   private sharedParkMat: THREE.MeshStandardMaterial;
   private sharedCartMat: THREE.MeshStandardMaterial;
   private sharedDumpsterMat: THREE.MeshStandardMaterial;
+  private sharedShopfrontMat: THREE.MeshStandardMaterial;
+  private sharedAcMat: THREE.MeshStandardMaterial;
+  private sharedBalconyMat: THREE.MeshStandardMaterial;
+  private sharedLaundryMat: THREE.MeshStandardMaterial;
   private shopSignMats: THREE.MeshStandardMaterial[];
   private billboardMats: THREE.MeshStandardMaterial[];
   private markingTex: THREE.CanvasTexture;
   private facadeMats: THREE.MeshStandardMaterial[];
+  private windowBayMats: THREE.MeshStandardMaterial[];
+  private shopCellMats: THREE.MeshStandardMaterial[];
 
   private stats: SectorStats = {
     currentSectorKey: '0,0',
@@ -337,17 +542,26 @@ export class WorldStreamer {
 
     this.sharedRoadMat = new THREE.MeshStandardMaterial({
       map: textures.asphalt,
-      color: 0xd8d6d0,
-      roughness: 0.88,
-      metalness: 0.06,
+      normalMap: textures.asphaltNormal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: textures.asphaltRough,
+      color: 0xc2c0ba,
+      roughness: 0.92,
+      metalness: 0.08,
+      envMapIntensity: 1.25,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
     this.sharedApronMat = new THREE.MeshStandardMaterial({
-      color: 0x3b3d42,
-      roughness: 0.9,
-      metalness: 0.05,
+      map: textures.asphalt,
+      normalMap: textures.asphaltNormal,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: textures.asphaltRough,
+      color: 0xc2c0ba,
+      roughness: 0.92,
+      metalness: 0.08,
+      envMapIntensity: 1.15,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -355,53 +569,94 @@ export class WorldStreamer {
     this.sharedRoadMarkingMat = new THREE.MeshBasicMaterial({
       map: this.markingTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.64,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    this.sharedCenterYellowMat = new THREE.MeshBasicMaterial({
+      color: 0xdfb142,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    this.sharedLaneWhiteMat = new THREE.MeshBasicMaterial({
+      color: 0xe6e1d5,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    this.sharedCurbMat = new THREE.MeshStandardMaterial({
+      map: textures.curbPainted,
+      normalMap: textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0xcbc3b5,
+      roughness: 0.88,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
     this.sharedSidewalkMat = new THREE.MeshStandardMaterial({
       map: textures.sidewalk,
-      color: 0xc8bfa9,
-      roughness: 0.94,
+      normalMap: textures.sidewalkNormal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      color: 0xbcb3a0,
+      roughness: 0.92,
       metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
     this.sharedGroundMat = new THREE.MeshStandardMaterial({
-      color: 0x9c8c72,
+      map: textures.concreteAlbedo,
+      normalMap: textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      color: 0x7e725f,
       roughness: 0.96,
       metalness: 0.02,
     });
     this.sharedMidMat = new THREE.MeshStandardMaterial({
-      color: 0xc4b7a2,
-      roughness: 0.88,
-      metalness: 0.08,
-    });
-    this.sharedFarMat = new THREE.MeshBasicMaterial({
-      color: 0x968b7a,
-    });
-    this.sharedRooftopMat = new THREE.MeshStandardMaterial({
-      color: 0x6f695e,
+      map: textures.colonialPlaster,
+      normalMap: textures.colonialNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      color: 0xa69b89,
       roughness: 0.9,
-      metalness: 0.08,
-    });
-    this.sharedTankMat = new THREE.MeshStandardMaterial({
-      color: 0xd5dce0,
-      roughness: 0.45,
-      metalness: 0.15,
-    });
-    this.sharedAwningMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.78,
       metalness: 0.04,
     });
+    this.sharedFarMat = new THREE.MeshBasicMaterial({
+      color: 0x908575,
+    });
+    this.sharedRooftopMat = new THREE.MeshStandardMaterial({
+      map: textures.concreteAlbedo,
+      normalMap: textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      color: 0x6b6459,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    this.sharedTankMat = new THREE.MeshStandardMaterial({
+      color: 0xc2c8cb,
+      roughness: 0.56,
+      metalness: 0.14,
+    });
+    this.sharedAwningMat = new THREE.MeshStandardMaterial({
+      map: textures.metalShutter,
+      color: 0xe6e2da,
+      roughness: 0.82,
+      metalness: 0.12,
+    });
     this.sharedPoleMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4046,
-      roughness: 0.52,
-      metalness: 0.55,
+      color: 0x35393e,
+      roughness: 0.58,
+      metalness: 0.58,
     });
     this.sharedBulbMat = new THREE.MeshStandardMaterial({
       color: 0xffdf9e,
@@ -410,62 +665,153 @@ export class WorldStreamer {
       roughness: 0.2,
     });
     this.sharedTrunkMat = new THREE.MeshStandardMaterial({
-      color: 0x5c4632,
+      map: textures.palmBark,
+      bumpMap: textures.palmBarkBump,
+      bumpScale: 0.06,
+      color: 0xc6b59f,
       roughness: 0.95,
     });
     this.sharedLeafMat = new THREE.MeshStandardMaterial({
-      color: 0x2f6b3a,
-      roughness: 0.8,
+      map: textures.palmFrond,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+      color: 0xaebda0,
+      roughness: 0.84,
+      metalness: 0.02,
     });
     this.sharedUmbrellaMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.72,
+      color: 0xd8d0c4,
+      roughness: 0.84,
     });
     this.sharedDividerMat = new THREE.MeshStandardMaterial({
-      color: 0xb7b2a8,
-      roughness: 0.92,
+      map: textures.curbPainted,
+      normalMap: textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0xd2cbc0,
+      roughness: 0.9,
     });
     this.sharedContainerMat = new THREE.MeshStandardMaterial({
       map: textures.containerMap,
-      roughness: 0.62,
-      metalness: 0.35,
+      normalMap: textures.containerNormal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: 0.56,
+      metalness: 0.48,
+      envMapIntensity: 1.25,
     });
-    this.sharedWireMat = new THREE.MeshBasicMaterial({ color: 0x16191e });
+    this.sharedWireMat = new THREE.MeshBasicMaterial({ color: 0x16181c });
     this.sharedZebraMat = new THREE.MeshBasicMaterial({
-      color: 0xf4f0e6,
+      color: 0xdcd6c8,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.68,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    this.sharedBumpMat = new THREE.MeshStandardMaterial({ color: 0xe5a514, roughness: 0.78 });
+    this.sharedBumpMat = new THREE.MeshStandardMaterial({ color: 0xc9961d, roughness: 0.84 });
     this.sharedGantryMat = new THREE.MeshStandardMaterial({
-      color: 0x0f5132,
-      emissive: 0x0a3822,
-      emissiveIntensity: 0.28,
-      roughness: 0.45,
+      color: 0x14452e,
+      emissive: 0x0a2e1c,
+      emissiveIntensity: 0.22,
+      roughness: 0.52,
     });
-    this.sharedShelterMat = new THREE.MeshStandardMaterial({ color: 0x196848, roughness: 0.58, metalness: 0.2 });
-    this.sharedWallMat = new THREE.MeshStandardMaterial({ color: 0xbda98d, roughness: 0.92 });
-    this.sharedParkMat = new THREE.MeshStandardMaterial({ color: 0x35693d, roughness: 0.96 });
-    this.sharedCartMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.74 });
-    this.sharedDumpsterMat = new THREE.MeshStandardMaterial({ color: 0x264b3b, roughness: 0.7, metalness: 0.25 });
+    this.sharedShelterMat = new THREE.MeshStandardMaterial({ color: 0x1a563d, roughness: 0.64, metalness: 0.22 });
+    this.sharedWallMat = new THREE.MeshStandardMaterial({
+      map: textures.concreteAlbedo,
+      normalMap: textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      color: 0xa69882,
+      roughness: 0.92,
+    });
+    this.sharedParkMat = new THREE.MeshStandardMaterial({ color: 0x3b5835, roughness: 0.96 });
+    this.sharedCartMat = new THREE.MeshStandardMaterial({ color: 0xd2cabd, roughness: 0.82 });
+    this.sharedDumpsterMat = new THREE.MeshStandardMaterial({ color: 0x264136, roughness: 0.68, metalness: 0.34 });
+    this.sharedShopfrontMat = new THREE.MeshStandardMaterial({
+      map: textures.shopfrontAtlas,
+      normalMap: textures.shutterNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      color: 0xd8d2c6,
+      roughness: 0.78,
+      metalness: 0.22,
+    });
+    this.sharedAcMat = new THREE.MeshStandardMaterial({
+      color: 0xbcb8b0,
+      roughness: 0.66,
+      metalness: 0.32,
+    });
+    this.sharedBalconyMat = new THREE.MeshStandardMaterial({
+      map: textures.concreteAlbedo,
+      color: 0x9b9284,
+      roughness: 0.94,
+      metalness: 0.04,
+    });
+    this.sharedLaundryMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
 
-    // Multi-facade PBR materials WITH night-glowing window emissive maps
-    this.facadeMats = textures.buildingFacades.map((tex, idx) => {
-      const emTex = textures.emissiveWindows[idx];
-      const isGlass = idx === 2 || idx === 7;
-      return new THREE.MeshStandardMaterial({
-        map: tex,
-        emissive: emTex ? 0xffcc78 : 0x000000,
-        emissiveMap: emTex ?? null,
-        emissiveIntensity: 0.08,
-        roughness: isGlass ? 0.3 : 0.86,
-        metalness: isGlass ? 0.55 : 0.04,
-      });
+    // Wall mass materials: ONLY seamless plaster / concrete / stone tiled by world size (4.0m x 3.2m per floor)
+    const wallSpecs = [
+      { map: textures.colonialPlaster, normal: textures.colonialNormal, scale: 1.05 },
+      { map: textures.concreteAlbedo, normal: textures.concreteNormal, scale: 1.1 },
+      { map: textures.empressStone, normal: textures.empressNormal, scale: 1.25 },
+    ];
+    this.facadeMats = wallSpecs.map((spec, idx) =>
+      applyWorldTileUv(
+        new THREE.MeshStandardMaterial({
+          map: spec.map,
+          normalMap: spec.normal,
+          normalScale: new THREE.Vector2(spec.scale, spec.scale),
+          roughness: idx === 2 ? 0.82 : 0.9,
+          metalness: 0.04,
+        }),
+        4.0,
+        3.2,
+        true,
+        `wall_tile_${idx}`
+      )
+    );
+
+    // Street-facing upper-floor facade planes (1 bay = 4.0m wide x 3.2m floor height, reflective glass skyscrapers!)
+    this.windowBayMats = textures.windowBayTexs.map((tex, idx) => {
+      const emTex = textures.windowBayEmissive[idx];
+      const isModern = idx === 5;
+      return applyWorldTileUv(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          normalMap: isModern ? textures.shutterNormal : textures.concreteNormal,
+          normalScale: new THREE.Vector2(isModern ? 0.45 : 0.85, isModern ? 0.45 : 0.85),
+          emissive: emTex ? 0xffcc78 : 0x000000,
+          emissiveMap: emTex ?? null,
+          emissiveIntensity: 0.08,
+          roughness: isModern ? 0.18 : 0.78,
+          metalness: isModern ? 0.65 : 0.08,
+          envMapIntensity: isModern ? 1.85 : 1.0,
+        }),
+        4.0,
+        3.2,
+        false,
+        `win_bay_tile_${idx}`
+      );
     });
+
+    // Ground-floor repeating procedural single-bay shopfronts (1 bay = 4.5m wide x 3.6m tall)
+    this.shopCellMats = textures.proceduralShopBays.map((tex, idx) =>
+      applyWorldTileUv(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          normalMap: textures.shutterNormal,
+          normalScale: new THREE.Vector2(1.15, 1.15),
+          roughness: 0.76,
+          metalness: 0.22,
+        }),
+        4.5,
+        3.6,
+        false,
+        `shop_cell_tile_${idx}`
+      )
+    );
 
     this.shopSignMats = textures.shopSigns.map(
       (tex) =>
@@ -509,10 +855,16 @@ export class WorldStreamer {
     this.rebuildAllLoaded();
   }
 
+  public setLowQuality(isLow: boolean): void {
+    if (this.lowQuality === isLow) return;
+    this.lowQuality = isLow;
+    this.rebuildAllLoaded();
+  }
+
   public rebuildAllLoaded(): void {
-    for (const [k, s] of this.sectors.entries()) {
-      this.disposeSector(s);
-      this.sectors.delete(k);
+    // Queue existing sectors for staggered rebuild (1 per frame) while keeping old meshes live until replaced
+    for (const k of this.sectors.keys()) {
+      this.pendingRebuildKeys.add(k);
     }
     this.lastCenterKey = '';
   }
@@ -543,7 +895,7 @@ export class WorldStreamer {
 
   public setNightFactor(factor: number): void {
     this.sharedBulbMat.emissiveIntensity = 0.2 + factor * 3.0;
-    for (const m of this.facadeMats) {
+    for (const m of this.windowBayMats) {
       if (m.emissiveMap) m.emissiveIntensity = 0.05 + factor * 0.9;
     }
     for (const m of this.shopSignMats) {
@@ -554,32 +906,25 @@ export class WorldStreamer {
     }
   }
 
-  public update(playerX: number, playerZ: number): void {
+  public update(playerX: number, playerZ: number, preloadNeighbors = true): void {
     const csx = Math.round(playerX / SECTOR_SIZE);
     const csz = Math.round(playerZ / SECTOR_SIZE);
     const centerKey = getSectorKey(csx, csz);
 
-    if (centerKey !== this.lastCenterKey) {
+    if (preloadNeighbors && centerKey !== this.lastCenterKey) {
       this.lastCenterKey = centerKey;
-      void this.osmStore.ensureTileLoaded(csx, csz, SECTOR_SIZE, false);
-    }
-
-    if (this.pendingRebuildKeys.size > 0) {
-      for (const key of this.pendingRebuildKeys) {
-        const existing = this.sectors.get(key);
-        if (existing) {
-          this.disposeSector(existing);
-          this.sectors.delete(key);
+      // Offline-first preload of neighboring bundled Karachi OSM sectors (never triggers Overpass).
+      for (let pdx = -1; pdx <= 1; pdx++) {
+        for (let pdz = -1; pdz <= 1; pdz++) {
+          void this.osmStore.loadBundledSector(csx + pdx, csz + pdz);
         }
       }
-      this.pendingRebuildKeys.clear();
     }
 
     const activeRadiusSectors = 3;
-    let nearCount = 0;
-    let midCount = 0;
-    let farCount = 0;
-    let activeColliders = 0;
+    const nearRadius = this.lowQuality ? 260 : NEAR_RADIUS;
+    const queuedKeys = new Set<string>();
+    const nextQueue: Array<{ key: string; sx: number; sz: number; lod: SectorLod; dist: number }> = [];
 
     for (let dx = -activeRadiusSectors; dx <= activeRadiusSectors; dx++) {
       for (let dz = -activeRadiusSectors; dz <= activeRadiusSectors; dz++) {
@@ -593,42 +938,67 @@ export class WorldStreamer {
 
         const dist = Math.hypot(cx - playerX, cz - playerZ);
         const desiredLod: SectorLod =
-          dist <= NEAR_RADIUS + SECTOR_SIZE * 0.48
+          dist <= nearRadius + SECTOR_SIZE * 0.48
             ? 'near'
             : dist <= MID_RADIUS + SECTOR_SIZE * 0.5
               ? 'mid'
               : 'far';
 
         const existing = this.sectors.get(key);
-        if (!existing || existing.lod !== desiredLod) {
-          if (existing) this.disposeSector(existing);
-          const built = this.buildSector(sx, sz, desiredLod);
-          this.sectors.set(key, built);
-          this.root.add(built.group);
-          if (desiredLod === 'near' && built.colliders.length > 0) {
-            this.onSyncColliders(`sector_${key}`, built.colliders);
-            built.colliderSynced = true;
+        const needsRebuild = this.pendingRebuildKeys.has(key);
+        if (!existing || existing.lod !== desiredLod || needsRebuild) {
+          if (!queuedKeys.has(key)) {
+            queuedKeys.add(key);
+            nextQueue.push({ key, sx, sz, lod: desiredLod, dist });
           }
-        }
-
-        const active = this.sectors.get(key)!;
-        if (active.lod === 'near') {
-          nearCount++;
-          activeColliders += active.colliders.length;
-        } else if (active.lod === 'mid') {
-          midCount++;
-        } else {
-          farCount++;
         }
       }
     }
 
+    // Build AT MOST ONE sector per frame (closest first), keeping old sector live until replacement finishes.
+    if (nextQueue.length > 0) {
+      nextQueue.sort((a, b) => a.dist - b.dist);
+      this.buildQueue = nextQueue;
+      const item = this.buildQueue.shift()!;
+      const old = this.sectors.get(item.key);
+      const built = this.buildSector(item.sx, item.sz, item.lod);
+      this.sectors.set(item.key, built);
+      this.root.add(built.group);
+      if (item.lod === 'near' && built.colliders.length > 0) {
+        this.onSyncColliders(`sector_${item.key}`, built.colliders);
+        built.colliderSynced = true;
+      } else if (old?.colliderSynced) {
+        this.onRemoveColliders(`sector_${item.key}`);
+      }
+      if (old) {
+        // Never remove colliders for the same key after syncing the replacement sector
+        this.disposeSector(old, false);
+      }
+      this.pendingRebuildKeys.delete(item.key);
+    } else {
+      this.buildQueue = [];
+    }
+
+    let nearCount = 0;
+    let midCount = 0;
+    let farCount = 0;
+    let activeColliders = 0;
     for (const [key, sector] of this.sectors.entries()) {
       const dist = Math.hypot(sector.sx * SECTOR_SIZE - playerX, sector.sz * SECTOR_SIZE - playerZ);
       if (dist > UNLOAD_RADIUS) {
         this.disposeSector(sector);
         this.sectors.delete(key);
+        this.pendingRebuildKeys.delete(key);
         this.unloadedTotal++;
+        continue;
+      }
+      if (sector.lod === 'near') {
+        nearCount++;
+        activeColliders += sector.colliders.length;
+      } else if (sector.lod === 'mid') {
+        midCount++;
+      } else {
+        farCount++;
       }
     }
 
@@ -656,26 +1026,78 @@ export class WorldStreamer {
     geometries: THREE.BufferGeometry[]
   ): void {
     const renderedJunctions = new Set<string>();
+    const maxRoads = lod === 'near' ? (this.lowQuality ? 160 : 240) : lod === 'mid' ? 140 : 85;
+    const priorityOf = (hw: OsmRoadEdge['highway']) =>
+      hw === 'motorway' || hw === 'trunk'
+        ? 0
+        : hw === 'primary'
+          ? 1
+          : hw === 'secondary'
+            ? 2
+            : hw === 'tertiary'
+              ? 3
+              : hw === 'residential'
+                ? 4
+                : hw === 'service'
+                  ? 5
+                  : 6;
 
-    for (const road of roads) {
-      if (lod === 'far' && (road.highway === 'residential' || road.highway === 'service')) continue;
+    const sortedRoads = roads
+      .filter((road) => {
+        if (lod === 'far' && (road.highway === 'residential' || road.highway === 'service' || road.highway === 'footway')) {
+          return false;
+        }
+        if (lod === 'mid' && (road.highway === 'service' || road.highway === 'footway')) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => priorityOf(a.highway) - priorityOf(b.highway));
 
-      let ownsAny = false;
-      for (let i = 0; i < road.points.length - 1; i++) {
-        if (isSegmentInBounds(road.points[i], road.points[i + 1], minX, maxX, minZ, maxZ)) {
-          ownsAny = true;
-          break;
+    let renderedCount = 0;
+    for (const road of sortedRoads) {
+      if (renderedCount >= maxRoads) break;
+
+      const ownedRuns = sliceOwnedPolylines(road.points, minX, maxX, minZ, maxZ);
+      if (ownedRuns.length === 0) continue;
+      renderedCount++;
+
+      const isFootway = road.highway === 'footway';
+      const roadY = road.bridge ? 0.22 : isFootway ? 0.05 : 0.068;
+      const uvAcross = Math.max(1, road.width / 7.5);
+
+      // 1. Sub-layer pedestrian sidewalks (y=0.032) & granite curbs (y=0.048) placed BELOW asphalt (y=0.068)
+      //    so crossing streets seamlessly interrupt curbs/sidewalks at every intersection with zero z-fighting.
+      if (lod === 'near' && !isFootway && !road.bridge && road.width >= 7.5) {
+        for (const pts of ownedRuns) {
+          const swBedGeo = buildRibbonGeometry(pts, road.width + 6.0, 0.032, 0, 8, Math.max(2, (road.width + 6.0) / 3.0));
+          if (swBedGeo) {
+            const sm = new THREE.Mesh(swBedGeo, this.sharedSidewalkMat);
+            sm.receiveShadow = true;
+            group.add(sm);
+            geometries.push(swBedGeo);
+          }
+          const curbBedGeo = buildRibbonGeometry(pts, road.width + 0.85, 0.048, 0, 8, 1);
+          if (curbBedGeo) {
+            const cm = new THREE.Mesh(curbBedGeo, this.sharedCurbMat);
+            cm.receiveShadow = true;
+            group.add(cm);
+            geometries.push(curbBedGeo);
+          }
         }
       }
-      if (!ownsAny) continue;
 
-      const roadGeo = buildRibbonGeometry(road.points, road.width, 0.03, 0, 14);
-      if (roadGeo) {
-        const roadMesh = new THREE.Mesh(roadGeo, this.sharedRoadMat);
-        roadMesh.receiveShadow = lod === 'near';
-        group.add(roadMesh);
-        geometries.push(roadGeo);
+      // 2. Asphalt carriageway ribbon + smooth circular corner/junction aprons
+      for (const pts of ownedRuns) {
+        const roadGeo = buildRibbonGeometry(pts, road.width, roadY, 0, isFootway ? 8 : 10, isFootway ? 1 : uvAcross);
+        if (roadGeo) {
+          const roadMesh = new THREE.Mesh(roadGeo, isFootway ? this.sharedSidewalkMat : this.sharedRoadMat);
+          roadMesh.receiveShadow = lod === 'near';
+          group.add(roadMesh);
+          geometries.push(roadGeo);
+        }
       }
+      if (isFootway) continue;
 
       if (lod !== 'far') {
         for (const p of road.points) {
@@ -683,38 +1105,72 @@ export class WorldStreamer {
           const jKey = `${Math.round(p.x / 2)},${Math.round(p.z / 2)}`;
           if (renderedJunctions.has(jKey)) continue;
           renderedJunctions.add(jKey);
-          const capGeo = new THREE.CircleGeometry(road.width * 0.56, 12);
+          const capGeo = new THREE.CircleGeometry(road.width * 0.51, 14);
           capGeo.rotateX(-Math.PI / 2);
           const cap = new THREE.Mesh(capGeo, this.sharedApronMat);
-          cap.position.set(p.x, 0.025, p.z);
+          cap.position.set(p.x, roadY - 0.002, p.z);
+          cap.receiveShadow = lod === 'near';
           group.add(cap);
           geometries.push(capGeo);
         }
       }
 
+      // 3. Crisp lane markings, double-yellow boulevard dividers, and raised expressway medians
       if (lod === 'near' && road.width >= 7.5) {
-        if (road.width >= 10) {
-          const markGeo = buildRibbonGeometry(road.points, 0.42, 0.055, 0, 12);
-          if (markGeo) {
-            group.add(new THREE.Mesh(markGeo, this.sharedRoadMarkingMat));
-            geometries.push(markGeo);
-          }
-        }
+        const isExpressway = road.width >= 17.5;
+        const isBoulevard = road.width >= 14.5 && road.width < 17.5;
 
-        const curbOffset = road.width * 0.5 + 1.5;
-        const leftCurb = buildRibbonGeometry(road.points, 3.0, 0.09, -curbOffset, 10);
-        const rightCurb = buildRibbonGeometry(road.points, 3.0, 0.09, curbOffset, 10);
-        if (leftCurb) {
-          const lm = new THREE.Mesh(leftCurb, this.sharedSidewalkMat);
-          lm.receiveShadow = true;
-          group.add(lm);
-          geometries.push(leftCurb);
-        }
-        if (rightCurb) {
-          const rm = new THREE.Mesh(rightCurb, this.sharedSidewalkMat);
-          rm.receiveShadow = true;
-          group.add(rm);
-          geometries.push(rightCurb);
+        for (const pts of ownedRuns) {
+          if (isExpressway) {
+            const medianGeo = buildRibbonGeometry(pts, 0.84, roadY + 0.075, 0, 6, 1);
+            if (medianGeo) {
+              const mm = new THREE.Mesh(medianGeo, this.sharedCurbMat);
+              mm.receiveShadow = true;
+              group.add(mm);
+              geometries.push(medianGeo);
+            }
+            const laneOffset = road.width * 0.24;
+            for (const s of [-1, 1]) {
+              const laneDash = buildDashedRibbonGeometry(pts, 0.2, roadY + 0.015, laneOffset * s, 4.0, 4.6);
+              if (laneDash) {
+                group.add(new THREE.Mesh(laneDash, this.sharedLaneWhiteMat));
+                geometries.push(laneDash);
+              }
+            }
+          } else if (isBoulevard) {
+            for (const s of [-1, 1]) {
+              const centerDouble = buildRibbonGeometry(pts, 0.16, roadY + 0.015, 0.22 * s, 10, 1);
+              if (centerDouble) {
+                group.add(new THREE.Mesh(centerDouble, this.sharedCenterYellowMat));
+                geometries.push(centerDouble);
+              }
+            }
+            const laneOffset = road.width * 0.25;
+            for (const s of [-1, 1]) {
+              const laneDash = buildDashedRibbonGeometry(pts, 0.18, roadY + 0.014, laneOffset * s, 3.6, 4.4);
+              if (laneDash) {
+                group.add(new THREE.Mesh(laneDash, this.sharedLaneWhiteMat));
+                geometries.push(laneDash);
+              }
+            }
+          } else if (road.width >= 8.0) {
+            const centerDash = buildDashedRibbonGeometry(pts, 0.22, roadY + 0.014, 0, 3.6, 4.2);
+            if (centerDash) {
+              group.add(new THREE.Mesh(centerDash, this.sharedCenterYellowMat));
+              geometries.push(centerDash);
+            }
+          }
+
+          if (road.width >= 11.5) {
+            const edgeOffset = road.width * 0.5 - 0.35;
+            for (const s of [-1, 1]) {
+              const edgeLine = buildRibbonGeometry(pts, 0.15, roadY + 0.013, edgeOffset * s, 10, 1);
+              if (edgeLine) {
+                group.add(new THREE.Mesh(edgeLine, this.sharedLaneWhiteMat));
+                geometries.push(edgeLine);
+              }
+            }
+          }
         }
       }
     }
@@ -736,20 +1192,53 @@ export class WorldStreamer {
     const textures: THREE.Texture[] = [];
     const colliders: CityCollider[] = [];
 
-    // Ground slab north of real coastline
-    const coastZ = getCoastlineZ(cx);
-    const landMaxZ = Math.min(maxZ, coastZ + 8);
-    if (landMaxZ > minZ) {
-      const landD = landMaxZ - minZ;
-      const gGeo = new THREE.PlaneGeometry(SECTOR_SIZE, landD);
-      gGeo.rotateX(-Math.PI / 2);
-      const ground = new THREE.Mesh(gGeo, this.sharedGroundMat);
-      ground.position.set(cx, -0.05, minZ + landD * 0.5);
-      ground.receiveShadow = lod === 'near';
-      group.add(ground);
-      geometries.push(gGeo);
-    }
+    // Fetch real OSM parks/water first so sector terrain carves realistic coastal & creek basins
+    const osmParks = this.osmStore.getParksInBounds(minX, maxX, minZ, maxZ);
+    const osmWater = this.osmStore.getWaterInBounds(minX, maxX, minZ, maxZ);
+    const pointInPoly = (px: number, pz: number, poly: Array<{ x: number; z: number }>) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i].x, zi = poly[i].z;
+        const xj = poly[j].x, zj = poly[j].z;
+        if ((zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-6) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
 
+    // Subdivided ground terrain carved cleanly below sea/harbor/creek water levels
+    const gGeo = new THREE.PlaneGeometry(SECTOR_SIZE, SECTOR_SIZE, 14, 14);
+    gGeo.rotateX(-Math.PI / 2);
+    const gPos = gGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < gPos.count; i++) {
+      const vx = cx + gPos.getX(i);
+      const vz = cz + gPos.getZ(i);
+      let depth = getWaterDepthAt(vx, vz);
+      if (depth <= 0 && osmWater.length > 0) {
+        for (const wt of osmWater) {
+          if (pointInPoly(vx, vz, wt.polygon)) {
+            depth = 1.25;
+            break;
+          }
+        }
+      }
+      if (depth > 0) {
+        gPos.setY(i, -Math.max(0.45, depth));
+      } else {
+        gPos.setY(i, -0.05);
+      }
+    }
+    gGeo.computeVertexNormals();
+    gGeo.computeBoundingSphere();
+    const ground = new THREE.Mesh(gGeo, this.sharedGroundMat);
+    ground.position.set(cx, 0, cz);
+    ground.receiveShadow = lod === 'near';
+    group.add(ground);
+    geometries.push(gGeo);
+
+    // Ensure sparse pockets & outer neighborhoods have cohesive local connecting streets before rendering
+    this.osmStore.synthesizeSectorLocalGrid(sx, sz, SECTOR_SIZE);
     const roads = this.osmStore.getRoadsInBounds(minX - 60, maxX + 60, minZ - 60, maxZ + 60);
     this.renderRoadList(roads, minX, maxX, minZ, maxZ, lod, group, geometries);
 
@@ -776,20 +1265,160 @@ export class WorldStreamer {
     const parks: Array<{ x: number; z: number; w: number; d: number }> = [];
     const walls: Array<{ x: number; z: number; w: number; d: number; rotY: number }> = [];
 
-    const isProtectedPlaza = (x: number, z: number, pad = 0) =>
-      Math.hypot(x - EMPRESS_POS.x, z - EMPRESS_POS.z) < 28 + pad ||
-      Math.hypot(x - MAZAR_POS.x, z - MAZAR_POS.z) < 42 + pad;
+    const isProtectedPlaza = (x: number, z: number, pad = 0) => {
+      if (
+        Math.hypot(x - EMPRESS_POS.x, z - EMPRESS_POS.z) < 28 + pad ||
+        Math.hypot(x - MAZAR_POS.x, z - MAZAR_POS.z) < 42 + pad ||
+        isPointInRoundaboutArea(x, z, 3 + pad) !== null ||
+        isPointInFlyoverFootprint(x, z, 3.5 + pad * 0.4, 3 + pad * 0.4) !== null
+      ) {
+        return true;
+      }
+      for (const cp of PORT_CRANE_POSITIONS) {
+        if (Math.hypot(x - cp.x, z - cp.z) < 15 + pad) return true;
+      }
+      // Sea View Promenade (rotated -0.22 rad, 320m x 12m boardwalk)
+      const dxp = x - SEA_VIEW_PROM_POS.x;
+      const dzp = z - SEA_VIEW_PROM_POS.z;
+      if (Math.abs(dxp) < 175 && Math.abs(dzp) < 45) {
+        const cosP = Math.cos(0.22);
+        const sinP = Math.sin(0.22);
+        const lx = dxp * cosP + dzp * sinP;
+        const lz = -dxp * sinP + dzp * cosP;
+        if (Math.abs(lx) < 164 + pad && Math.abs(lz) < 8 + pad) return true;
+      }
+      return false;
+    };
 
-    // 1. Real OSM / GeoJSON footprints
-    const realFootprints = this.osmStore.getBuildingsInBounds(minX, maxX, minZ, maxZ);
-    for (const fp of realFootprints) {
-      if (isProtectedPlaza(fp.x, fp.z)) continue;
-      if (fp.z > getCoastlineZ(fp.x) - 10) continue;
-      bldgs.push({
-        x: fp.x,
-        z: fp.z,
-        w: fp.w,
-        d: fp.d,
+    // 0. Real OSM parks & water polygons (respect green spaces & ponds/harbours)
+    const isProtectedOpenSpace = (x: number, z: number) => {
+      if (isPointInCoastalWater(x, z, 6)) return true;
+      for (const pk of osmParks) {
+        if (pointInPoly(x, z, pk.polygon)) return true;
+      }
+      for (const wt of osmWater) {
+        if (pointInPoly(x, z, wt.polygon)) return true;
+      }
+      return false;
+    };
+
+    if (lod !== 'far' && (osmParks.length > 0 || osmWater.length > 0)) {
+      const addPolyPatch = (poly: Array<{ x: number; z: number }>, mat: THREE.Material, y: number) => {
+        if (poly.length < 3) return;
+        const shape = new THREE.Shape();
+        shape.moveTo(poly[0].x, -poly[0].z);
+        for (let i = 1; i < poly.length; i++) shape.lineTo(poly[i].x, -poly[i].z);
+        shape.closePath();
+        const geo = new THREE.ShapeGeometry(shape);
+        geo.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.y = y;
+        mesh.receiveShadow = lod === 'near';
+        group.add(mesh);
+        geometries.push(geo);
+      };
+      if (osmParks.length > 0) {
+        const parkMat = new THREE.MeshStandardMaterial({ color: 0x38663b, roughness: 0.96, metalness: 0.0 });
+        materials.push(parkMat);
+        for (const pk of osmParks.slice(0, lod === 'near' ? 45 : 18)) {
+          addPolyPatch(pk.polygon, parkMat, 0.015);
+        }
+      }
+      if (osmWater.length > 0) {
+        const waterMat = new THREE.MeshStandardMaterial({ color: 0x11637a, roughness: 0.16, metalness: 0.42 });
+        materials.push(waterMat);
+        for (const wt of osmWater.slice(0, 14)) {
+          addPolyPatch(wt.polygon, waterMat, -0.04);
+        }
+      }
+    }
+
+    // Spatial deduplication helpers so buildings and roadside props NEVER duplicate/stack
+    const bldgCells = new Map<string, Array<{ x: number; z: number; hw: number; hd: number }>>();
+    const bldgOverlapFree = (x: number, z: number, w: number, d: number, pad = -0.35): boolean => {
+      const hw = w * 0.5;
+      const hd = d * 0.5;
+      const span = Math.max(hw, hd);
+      const cell = 32;
+      const cx0 = Math.floor((x - span - 20) / cell);
+      const cx1 = Math.floor((x + span + 20) / cell);
+      const cz0 = Math.floor((z - span - 20) / cell);
+      const cz1 = Math.floor((z + span + 20) / cell);
+      for (let gx = cx0; gx <= cx1; gx++) {
+        for (let gz = cz0; gz <= cz1; gz++) {
+          const list = bldgCells.get(`${gx},${gz}`);
+          if (!list) continue;
+          for (const o of list) {
+            // Fast bounding separation check (prevents duplicate/overlapping boxes)
+            if (Math.abs(x - o.x) < (hw + o.hw) * 0.72 + pad && Math.abs(z - o.z) < (hd + o.hd) * 0.72 + pad) {
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    };
+    const registerBuilding = (b: SectorBuildingData) => {
+      bldgs.push(b);
+      const cell = 32;
+      const gx = Math.floor(b.x / cell);
+      const gz = Math.floor(b.z / cell);
+      const key2 = `${gx},${gz}`;
+      const list = bldgCells.get(key2) ?? [];
+      list.push({ x: b.x, z: b.z, hw: b.w * 0.5, hd: b.d * 0.5 });
+      bldgCells.set(key2, list);
+    };
+
+    const propCells = new Map<string, Array<{ x: number; z: number }>>();
+    const isPropSpotFree = (x: number, z: number, minSep = 3.2): boolean => {
+      const cell = 12;
+      const gx = Math.floor(x / cell);
+      const gz = Math.floor(z / cell);
+      const minSq = minSep * minSep;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = propCells.get(`${gx + dx},${gz + dz}`);
+          if (!list) continue;
+          for (const p of list) {
+            const ddx = x - p.x;
+            const ddz = z - p.z;
+            if (ddx * ddx + ddz * ddz < minSq) return false;
+          }
+        }
+      }
+      return true;
+    };
+    const markPropSpot = (x: number, z: number) => {
+      const cell = 12;
+      const key2 = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+      const list = propCells.get(key2) ?? [];
+      list.push({ x, z });
+      propCells.set(key2, list);
+    };
+
+    // 1. Real OSM / GeoJSON footprints: trim overhanging edges cleanly off roads instead of deleting blocks!
+    const allRealFootprints = this.osmStore.getBuildingsInBounds(minX, maxX, minZ, maxZ);
+    const maxReal = lod === 'near' ? (this.lowQuality ? 170 : 280) : lod === 'mid' ? 120 : 60;
+    const seenRealIds = new Set<string>();
+    const sortedReal = [...allRealFootprints].sort((a, b) => b.w * b.d - a.w * a.d);
+    let realPlacedCount = 0;
+    for (const fp of sortedReal) {
+      if (realPlacedCount >= maxReal) break;
+      if (seenRealIds.has(fp.id)) continue;
+      seenRealIds.add(fp.id);
+      if (isProtectedPlaza(fp.x, fp.z, 4)) continue;
+      if (isPointInCoastalWater(fp.x, fp.z, 8)) continue;
+      const fitted = this.osmStore.fitOrientedBoxClearOfRoads(fp.x, fp.z, fp.w, fp.d, fp.rotationY, 0.35, 4.0);
+      if (!fitted) continue;
+      if (isProtectedPlaza(fitted.x, fitted.z, 4)) continue;
+      if (isPointInCoastalWater(fitted.x, fitted.z, 6)) continue;
+      if (!bldgOverlapFree(fitted.x, fitted.z, fitted.w, fitted.d, -0.5)) continue;
+      realPlacedCount++;
+      registerBuilding({
+        x: fitted.x,
+        z: fitted.z,
+        w: fitted.w,
+        d: fitted.d,
         h: fp.h,
         rotationY: fp.rotationY,
         styleIdx: pickStyleForNeighborhood(nb, rng, facadeCount),
@@ -803,69 +1432,102 @@ export class WorldStreamer {
     }
 
     // 2. ROAD-HUGGING buildings, streetlights, trees, awnings, billboards & Urdu signs!
-    // Spawns tightly oriented along BOTH sides of every real OpenStreetMap road in NEAR sectors
+    // Accumulates arc-length across the ENTIRE road polyline so short curved segments
+    // never get skipped and spacing stays continuous across segment vertices.
     if (lod === 'near' || lod === 'mid') {
       const roadSampleStep = lod === 'near' ? 20 : 38;
       for (const road of roads) {
+        if (road.points.length < 2) continue;
+        if (road.highway === 'footway' || road.highway === 'service') continue;
         const isMajor = road.highway === 'motorway' || road.highway === 'trunk' || road.highway === 'primary';
+        let accumDist = 0;
+        let nextSampleDist = roadSampleStep * 0.5;
+        let sampleIdx = 0;
+        const lastPoleBySide: Record<1 | -1, { x: number; z: number } | null> = { 1: null, [-1]: null };
+        const roadFrontsBySide: Record<1 | -1, Array<SectorBuildingData & { roadDist: number }>> = { 1: [], [-1]: [] };
+
         for (let i = 0; i < road.points.length - 1; i++) {
           const a = road.points[i];
           const b = road.points[i + 1];
           const dx = b.x - a.x;
           const dz = b.z - a.z;
           const len = Math.hypot(dx, dz);
-          if (len < 12) continue;
+          if (len < 0.01) continue;
+
+          const segStart = accumDist;
+          const segEnd = accumDist + len;
+          accumDist = segEnd;
+
           const tx = dx / len;
           const tz = dz / len;
           const nx = -tz;
           const nz = tx;
           const roadRotY = Math.atan2(dx, dz);
 
-          const steps = Math.floor(len / roadSampleStep);
-          for (let s = 1; s < steps; s++) {
-            const distAlong = s * roadSampleStep;
-            const px = a.x + tx * distAlong;
-            const pz = a.z + tz * distAlong;
-            if (px < minX || px >= maxX || pz < minZ || pz >= maxZ) continue;
-            if (pz > getCoastlineZ(px) - 10) continue;
+          while (nextSampleDist <= segEnd) {
+            const localDist = nextSampleDist - segStart;
+            const s = sampleIdx++;
+            nextSampleDist += roadSampleStep;
 
-            // Concrete median dividers on wide trunk/motorway boulevards
-            if (lod === 'near' && (road.highway === 'trunk' || road.highway === 'motorway') && s % 1 === 0) {
-              dividers.push({ x: px, z: pz, rotY: roadRotY });
-            }
+            const px = a.x + tx * localDist;
+            const pz = a.z + tz * localDist;
+            if (px < minX || px >= maxX || pz < minZ || pz >= maxZ) continue;
+            if (isPointInCoastalWater(px, pz, 8)) continue;
 
             // Streetlights, overhead power wires, bus stops, carts, chai tables, zebras & boulevard trees
+            // Every roadside prop checks clearance against ALL intersecting/parallel roads AND deduplicates overlaps.
             if (lod === 'near') {
-              const side = s % 2 === 0 ? 1 : -1;
-              const curbD = road.width * 0.5 + 2.4;
+              const side: 1 | -1 = s % 2 === 0 ? 1 : -1;
+              const curbD = road.width * 0.5 + 2.8;
               const lx = px + nx * curbD * side;
               const lz = pz + nz * curbD * side;
-              const prevPole = poles.length > 0 ? poles[poles.length - 1] : null;
-              if (!isProtectedPlaza(lx, lz, 4) && lz < getCoastlineZ(lx) - 6) {
+              const prevPole = lastPoleBySide[side];
+              if (
+                !isProtectedPlaza(lx, lz, 4) &&
+                !isPointInCoastalWater(lx, lz, 5) &&
+                !this.osmStore.isNearAnyRoad(lx, lz, 1.6) &&
+                isPropSpotFree(lx, lz, 4.0)
+              ) {
+                markPropSpot(lx, lz);
                 poles.push({
                   x: lx,
                   z: lz,
                   rotY: roadRotY + (side > 0 ? Math.PI : 0),
                 });
-                // Tangled Karachi overhead power wires linking adjacent same-side street poles
-                if (this.densityScale >= 0.9 && prevPole && Math.hypot(lx - prevPole.x, lz - prevPole.z) < 46 && wireSpans.length < 48) {
+                // Tangled Karachi overhead power wires linking consecutive same-side poles (near LOD only, skipped on low preset)
+                if (!this.lowQuality && prevPole && Math.hypot(lx - prevPole.x, lz - prevPole.z) < 42 && wireSpans.length < 48) {
                   wireSpans.push({ ax: prevPole.x, az: prevPole.z, bx: lx, bz: lz });
                 }
+                lastPoleBySide[side] = { x: lx, z: lz };
               }
 
-              if (rng() < (isMajor ? 0.68 : 0.45) * Math.min(1.25, this.densityScale)) {
-                const txPos = px - nx * (curbD + 0.6) * side;
-                const tzPos = pz - nz * (curbD + 0.6) * side;
-                if (!isProtectedPlaza(txPos, tzPos, 4) && tzPos < getCoastlineZ(txPos) - 5) {
+              if (rng() < (isMajor ? 0.58 : 0.36) * Math.min(1.25, this.densityScale)) {
+                const txPos = px - nx * (curbD + 0.8) * side;
+                const tzPos = pz - nz * (curbD + 0.8) * side;
+                if (
+                  !isProtectedPlaza(txPos, tzPos, 4) &&
+                  !isPointInCoastalWater(txPos, tzPos, 5) &&
+                  !this.osmStore.isNearAnyRoad(txPos, tzPos, 1.8) &&
+                  isPropSpotFree(txPos, tzPos, 4.5) &&
+                  bldgOverlapFree(txPos, tzPos, 2.0, 2.0, 0.5)
+                ) {
+                  markPropSpot(txPos, tzPos);
                   trees.push({ x: txPos, z: tzPos, rotY: rng() * Math.PI * 2, scale: 0.8 + rng() * 0.6 });
                 }
               }
 
               // Vendor umbrellas near bustling bazaars & coastal promenades
-              if ((nb.style === 'colonial' || nb.style === 'coastal') && rng() < 0.25 * this.densityScale) {
-                const ux = px + nx * (curbD + 1.2) * side;
-                const uz = pz + nz * (curbD + 1.2) * side;
-                if (!isProtectedPlaza(ux, uz, 4) && uz < getCoastlineZ(ux) - 5) {
+              if ((nb.style === 'colonial' || nb.style === 'coastal') && rng() < 0.2 * this.densityScale) {
+                const ux = px + nx * (curbD + 1.4) * side;
+                const uz = pz + nz * (curbD + 1.4) * side;
+                if (
+                  !isProtectedPlaza(ux, uz, 4) &&
+                  !isPointInCoastalWater(ux, uz, 5) &&
+                  !this.osmStore.isNearAnyRoad(ux, uz, 2.2) &&
+                  isPropSpotFree(ux, uz, 3.8) &&
+                  bldgOverlapFree(ux, uz, 2.0, 2.0, 0.5)
+                ) {
+                  markPropSpot(ux, uz);
                   umbrellas.push({
                     x: ux,
                     z: uz,
@@ -875,11 +1537,18 @@ export class WorldStreamer {
                 }
               }
 
-              // Fruit / sabzi pushcarts (thelas) along bazaar curbs
-              if (nb.style !== 'industrial' && rng() < 0.16 * this.densityScale && carts.length < 18) {
-                const cx2 = px + nx * (road.width * 0.5 + 1.65) * side;
-                const cz2 = pz + nz * (road.width * 0.5 + 1.65) * side;
-                if (!isProtectedPlaza(cx2, cz2, 3) && cz2 < getCoastlineZ(cx2) - 6) {
+              // Fruit / sabzi pushcarts (thelas) tucked off the carriageway
+              if (nb.style !== 'industrial' && rng() < 0.14 * this.densityScale && carts.length < 14) {
+                const cx2 = px + nx * (road.width * 0.5 + 2.6) * side;
+                const cz2 = pz + nz * (road.width * 0.5 + 2.6) * side;
+                if (
+                  !isProtectedPlaza(cx2, cz2, 3) &&
+                  !isPointInCoastalWater(cx2, cz2, 6) &&
+                  !this.osmStore.isNearAnyRoad(cx2, cz2, 2.0) &&
+                  isPropSpotFree(cx2, cz2, 3.5) &&
+                  bldgOverlapFree(cx2, cz2, 2.2, 2.2, 0.5)
+                ) {
+                  markPropSpot(cx2, cz2);
                   carts.push({
                     x: cx2,
                     z: cz2,
@@ -890,72 +1559,125 @@ export class WorldStreamer {
               }
 
               // Roadside chai dhaba seating clusters
-              if ((nb.style === 'colonial' || nb.style === 'dense_residential' || nb.style === 'coastal') && rng() < 0.14 * this.densityScale && chaiSets.length < 16) {
-                const dx2 = px - nx * (road.width * 0.5 + 2.8) * side;
-                const dz2 = pz - nz * (road.width * 0.5 + 2.8) * side;
-                if (!isProtectedPlaza(dx2, dz2, 4) && dz2 < getCoastlineZ(dx2) - 6) {
+              if ((nb.style === 'colonial' || nb.style === 'dense_residential' || nb.style === 'coastal') && rng() < 0.12 * this.densityScale && chaiSets.length < 12) {
+                const dx2 = px - nx * (road.width * 0.5 + 3.2) * side;
+                const dz2 = pz - nz * (road.width * 0.5 + 3.2) * side;
+                if (
+                  !isProtectedPlaza(dx2, dz2, 4) &&
+                  !isPointInCoastalWater(dx2, dz2, 6) &&
+                  !this.osmStore.isNearAnyRoad(dx2, dz2, 2.4) &&
+                  isPropSpotFree(dx2, dz2, 3.6) &&
+                  bldgOverlapFree(dx2, dz2, 2.0, 2.0, 0.5)
+                ) {
+                  markPropSpot(dx2, dz2);
                   chaiSets.push({ x: dx2, z: dz2, rotY: roadRotY });
                 }
               }
 
-              // Bus stop shelters on primary/secondary corridors
-              if ((road.highway === 'primary' || road.highway === 'secondary') && s % 6 === 2 && shelters.length < 8) {
-                const sx2 = px + nx * (road.width * 0.5 + 2.4) * side;
-                const sz2 = pz + nz * (road.width * 0.5 + 2.4) * side;
-                if (!isProtectedPlaza(sx2, sz2, 6) && sz2 < getCoastlineZ(sz2) - 6) {
+              // Bus stop shelters on primary/secondary corridors (well clear of cross-streets)
+              if ((road.highway === 'primary' || road.highway === 'secondary') && s % 6 === 2 && shelters.length < 6) {
+                const sx2 = px + nx * (road.width * 0.5 + 3.4) * side;
+                const sz2 = pz + nz * (road.width * 0.5 + 3.4) * side;
+                if (
+                  !isProtectedPlaza(sx2, sz2, 6) &&
+                  !isPointInCoastalWater(sx2, sz2, 6) &&
+                  !this.osmStore.isNearAnyRoad(sx2, sz2, 2.8) &&
+                  isPropSpotFree(sx2, sz2, 6.0) &&
+                  bldgOverlapFree(sx2, sz2, 4.0, 1.5, 0.5)
+                ) {
+                  markPropSpot(sx2, sz2);
                   shelters.push({ x: sx2, z: sz2, rotY: roadRotY });
                 }
               }
 
-              // Dumpsters tucked beside sidewalks
-              if (rng() < 0.12 * this.densityScale && dumpsters.length < 20) {
-                const bx2 = px + nx * (road.width * 0.5 + 3.0) * side;
-                const bz2 = pz + nz * (road.width * 0.5 + 3.0) * side;
-                if (!isProtectedPlaza(bx2, bz2, 3)) {
+              // Dumpsters tucked well behind sidewalks
+              if (rng() < 0.1 * this.densityScale && dumpsters.length < 14) {
+                const bx2 = px + nx * (road.width * 0.5 + 3.2) * side;
+                const bz2 = pz + nz * (road.width * 0.5 + 3.2) * side;
+                if (
+                  !isProtectedPlaza(bx2, bz2, 3) &&
+                  !isPointInCoastalWater(bx2, bz2, 5) &&
+                  !this.osmStore.isNearAnyRoad(bx2, bz2, 2.2) &&
+                  isPropSpotFree(bx2, bz2, 3.4) &&
+                  bldgOverlapFree(bx2, bz2, 2.0, 2.0, 0.5)
+                ) {
+                  markPropSpot(bx2, bz2);
                   dumpsters.push({ x: bx2, z: bz2, rotY: roadRotY });
                 }
               }
 
-              // Speed breakers on residential / tertiary roads
-              if ((road.highway === 'residential' || road.highway === 'tertiary') && s % 4 === 2 && bumps.length < 14) {
+              // Subtle speed breakers on residential streets away from intersections, flyovers & roundabouts
+              if (
+                road.highway === 'residential' &&
+                s > 0 &&
+                s % 5 === 2 &&
+                !road.bridge &&
+                bumps.length < 10 &&
+                !isPointInRoundaboutArea(px, pz, 4) &&
+                !isPointInFlyoverFootprint(px, pz, 3, 4)
+              ) {
                 bumps.push({ x: px, z: pz, rotY: roadRotY, w: road.width * 0.88 });
               }
 
-              // Zebra crosswalk stripes near road ends / major spacing
-              if (s === 1 && road.width >= 9 && zebras.length < 24) {
-                zebras.push({ x: px, z: pz, rotY: roadRotY, w: road.width * 0.82 });
+              // Zebra crosswalk stripes cleanly set back from road approaches, roundabouts & flyovers
+              if (s === 0 && road.width >= 9 && !road.bridge && zebras.length < 24) {
+                const zOff = localDist < len - 6 ? 4.5 : 0;
+                const zx = px + tx * zOff;
+                const zz = pz + tz * zOff;
+                if (
+                  !isPointInCoastalWater(zx, zz, 4) &&
+                  !isPointInRoundaboutArea(zx, zz, 3) &&
+                  !isPointInFlyoverFootprint(zx, zz, 2, 2)
+                ) {
+                  zebras.push({ x: zx, z: zz, rotY: roadRotY, w: road.width * 0.82 });
+                }
               }
 
-              // Overhead green highway gantry signs on Shahrah / trunk expressways
-              if ((road.highway === 'trunk' || road.highway === 'motorway') && s % 7 === 3 && gantries.length < 3) {
-                gantries.push({ x: px, z: pz, rotY: roadRotY });
-              }
-
-              // Occasional tall Karachi billboard on major roads
-              if (isMajor && s % 5 === 0 && billboardSpots.length < 5 && !isProtectedPlaza(px, pz, 8)) {
-                billboardSpots.push({
-                  x: px + nx * (road.width * 0.5 + 4.8) * side,
-                  z: pz + nz * (road.width * 0.5 + 4.8) * side,
-                  rotY: roadRotY + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
-                });
+              // Occasional tall Karachi billboard on major roads (checked at actual offset position)
+              if (isMajor && s % 5 === 0 && billboardSpots.length < 5) {
+                const bbx = px + nx * (road.width * 0.5 + 5.2) * side;
+                const bbz = pz + nz * (road.width * 0.5 + 5.2) * side;
+                if (
+                  !isProtectedPlaza(bbx, bbz, 8) &&
+                  !isPointInCoastalWater(bbx, bbz, 6) &&
+                  !this.osmStore.isNearAnyRoad(bbx, bbz, 3.2) &&
+                  isPropSpotFree(bbx, bbz, 12.0) &&
+                  bldgOverlapFree(bbx, bbz, 3.0, 3.0, 0.8)
+                ) {
+                  markPropSpot(bbx, bbz);
+                  billboardSpots.push({
+                    x: bbx,
+                    z: bbz,
+                    rotY: roadRotY + (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
+                  });
+                }
               }
             }
 
-            // Spawn aligned streetfront buildings facing BOTH sides of the road!
+            // Spawn aligned streetfront buildings facing BOTH sides of the road (without deleting real OSM footprints)!
+            // Local X (w) runs along the street frontage; local Z (d) runs back from the street.
+            // Local +Z ALWAYS points directly toward the road centerline.
             for (const side of [-1, 1]) {
-              if (bldgs.length >= (lod === 'near' ? 185 : 95)) break;
-              if (rng() > (lod === 'near' ? 0.78 * nb.buildingDensity + 0.14 : 0.45)) continue;
+              if (bldgs.length >= (lod === 'near' ? 240 : 120)) break;
+              if (rng() > (lod === 'near' ? 0.85 * nb.buildingDensity + 0.12 : 0.55)) continue;
 
-              const w = 10 + rng() * 9; // frontage depth along perpendicular
-              const d = 12 + rng() * 6; // frontage length along road
-              const setback = road.width * 0.5 + 4.0 + w * 0.5;
+              const w = 11.5 + rng() * 6.5; // frontage width along road (local X)
+              const d = 10 + rng() * 9; // depth perpendicular to road (local Z)
+              const setback = road.width * 0.5 + 4.1 + d * 0.5;
               const bx = px + nx * setback * side;
               const bz = pz + nz * setback * side;
 
               if (bx < minX + 4 || bx >= maxX - 4 || bz < minZ + 4 || bz >= maxZ - 4) continue;
-              if (bz > getCoastlineZ(bx) - 14) continue;
+              if (isPointInCoastalWater(bx, bz, 10)) continue;
               if (isProtectedPlaza(bx, bz, 6)) continue;
-              if (this.osmStore.isNearAnyRoad(bx, bz, Math.min(w, d) * 0.42)) continue;
+              if (isProtectedOpenSpace(bx, bz)) continue;
+              const faceRotY = side > 0 ? roadRotY + Math.PI * 0.5 : roadRotY - Math.PI * 0.5;
+              const fitted = this.osmStore.fitOrientedBoxClearOfRoads(bx, bz, w, d, faceRotY, 0.75, 4.8);
+              if (!fitted) continue;
+              if (isPointInCoastalWater(fitted.x, fitted.z, 8)) continue;
+              if (!bldgOverlapFree(fitted.x, fitted.z, fitted.w, fitted.d, -0.15)) continue;
+              const fx = Math.sin(faceRotY);
+              const fz = Math.cos(faceRotY);
 
               const h = THREE.MathUtils.clamp(
                 nb.avgHeight * (0.45 + rng() * 1.35) + (isMajor && rng() > 0.65 ? 10 : 0),
@@ -963,110 +1685,224 @@ export class WorldStreamer {
                 nb.maxHeight
               );
               const isCommercialFront = nb.style === 'colonial' || nb.style === 'commercial' || rng() > 0.45;
-              bldgs.push({
-                x: bx,
-                z: bz,
-                w,
-                d,
+              const frontData: SectorBuildingData = {
+                x: fitted.x,
+                z: fitted.z,
+                w: fitted.w,
+                d: fitted.d,
                 h,
-                rotationY: roadRotY,
-                styleIdx: pickStyleForNeighborhood(nb, rng, facadeCount),
+                rotationY: faceRotY,
+                styleIdx: pickStyleForNeighborhood(nb, rng, this.windowBayMats.length),
                 isRealFootprint: false,
                 isStreetfront: true,
                 tintHex: pickTintForNeighborhood(nb, rng),
                 hasAwning: lod === 'near' && isCommercialFront && rng() > 0.3,
                 awningColor: AWNING_PALETTE[Math.floor(rng() * AWNING_PALETTE.length)],
                 hasTank: rng() > 0.4,
-              });
+              };
+              registerBuilding(frontData);
+              roadFrontsBySide[side as 1 | -1].push({ ...frontData, roadDist: segStart + localDist });
 
-              // Mount glowing Urdu/English Pakistani shop sign facing the street!
-              if (lod === 'near' && isCommercialFront && shopSignSpots.length < 28 && rng() < 0.42) {
-                const faceOffset = w * 0.5 + 0.18;
+              // Mount glowing Urdu/English Pakistani shop sign protruding straight over the sidewalk!
+              if (lod === 'near' && isCommercialFront && shopSignSpots.length < 32 && rng() < 0.48) {
+                const faceOffset = fitted.d * 0.5 + 0.24;
                 shopSignSpots.push({
-                  x: bx - nx * faceOffset * side,
-                  y: 3.9 + rng() * 0.7,
-                  z: bz - nz * faceOffset * side,
-                  rotY: roadRotY + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5),
+                  x: fitted.x + fx * faceOffset,
+                  y: 3.9 + rng() * 0.45,
+                  z: fitted.z + fz * faceOffset,
+                  rotY: faceRotY,
                   matIdx: Math.floor(rng() * this.shopSignMats.length),
                 });
               }
             }
           }
         }
+
+        // Close gaps between neighboring streetfront buildings on the same side of this road (> 1.2 m and < 14 m)
+        for (const side of [-1, 1] as const) {
+          const list = roadFrontsBySide[side];
+          if (list.length < 2) continue;
+          list.sort((u, v) => u.roadDist - v.roadDist);
+          for (let g = 0; g < list.length - 1; g++) {
+            const prev = list[g];
+            const curr = list[g + 1];
+            const pfx = Math.sin(prev.rotationY);
+            const pfz = Math.cos(prev.rotationY);
+            const cfx = Math.sin(curr.rotationY);
+            const cfz = Math.cos(curr.rotationY);
+            // Skip sharp turns / different street angles
+            if (pfx * cfx + pfz * cfz < 0.85) continue;
+            const centerSep = Math.hypot(curr.x - prev.x, curr.z - prev.z);
+            const gap = centerSep - (prev.w + curr.w) * 0.5;
+            if (gap <= 1.2 || gap >= 14.0) continue;
+
+            const infillW = gap + 0.3;
+            const infillD = Math.min(prev.d, curr.d);
+            // Align infill front edge flush with average neighbor front face along the sidewalk
+            const frontMidX = (prev.x + pfx * (prev.d * 0.5) + curr.x + cfx * (curr.d * 0.5)) * 0.5;
+            const frontMidZ = (prev.z + pfz * (prev.d * 0.5) + curr.z + cfz * (curr.d * 0.5)) * 0.5;
+            const ix = frontMidX - pfx * (infillD * 0.5);
+            const iz = frontMidZ - pfz * (infillD * 0.5);
+
+            if (ix < minX + 4 || ix >= maxX - 4 || iz < minZ + 4 || iz >= maxZ - 4) continue;
+            if (isPointInCoastalWater(ix, iz, 10)) continue;
+            if (isProtectedPlaza(ix, iz, 5)) continue;
+            if (!this.osmStore.isOrientedBoxClearOfRoads(ix, iz, infillW, infillD, prev.rotationY, 0.75)) continue;
+            if (!bldgOverlapFree(ix, iz, infillW, infillD, -0.2)) continue;
+
+            registerBuilding({
+              x: ix,
+              z: iz,
+              w: infillW,
+              d: infillD,
+              h: Math.min(prev.h, curr.h),
+              rotationY: prev.rotationY,
+              styleIdx: prev.styleIdx,
+              isRealFootprint: false,
+              isStreetfront: true,
+              tintHex: prev.tintHex,
+              hasAwning: lod === 'near' && (prev.hasAwning || curr.hasAwning),
+              awningColor: prev.awningColor,
+              hasTank: false,
+            });
+          }
+        }
       }
     }
 
-    // 3. Dense Inner-Block Infill (fills background blocks with varied Karachi mid-rises, parks & compound walls!)
-    const targetTotal = Math.round(
-      (lod === 'near' ? 195 * nb.buildingDensity : lod === 'mid' ? 90 * nb.buildingDensity : 32 * nb.buildingDensity) *
-        (lod === 'near' ? Math.max(0.55, Math.min(1.25, this.densityScale)) : 1.0)
-    );
-    let attempts = 0;
-    while (bldgs.length < targetTotal && attempts < targetTotal * 3) {
-      attempts++;
-      const bx = minX + 14 + rng() * (SECTOR_SIZE - 28);
-      const bz = minZ + 14 + rng() * (SECTOR_SIZE - 28);
-      if (bz > getCoastlineZ(bx) - 18) continue;
-      if (isProtectedPlaza(bx, bz, 6)) continue;
+    // 3. Deterministic Empty-Space Block Sweep: fills EVERY buildable pocket north of coastal water
+    // with street-aligned structures, courtyards, container stacks, or pocket green parks.
+    const maxBldgsBudget =
+      lod === 'near'
+        ? Math.round(380 * Math.max(0.65, Math.min(1.25, this.densityScale)))
+        : lod === 'mid'
+          ? 170
+          : 72;
+    const sweepStep = lod === 'near' ? 20 : lod === 'mid' ? 32 : 48;
+    const candidatePlots: Array<[number, number]> = [
+      [16.5, 14.5],
+      [12.5, 11.0],
+      [9.0, 8.2],
+      [6.2, 6.0],
+    ];
 
-      const w = 11 + rng() * 20;
-      const d = 11 + rng() * 20;
-      if (this.osmStore.isNearAnyRoad(bx, bz, Math.max(w, d) * 0.52 + 3.0)) continue;
+    for (let gz = minZ + 12; gz <= maxZ - 12 && bldgs.length < maxBldgsBudget; gz += sweepStep) {
+      for (let gx = minX + 12; gx <= maxX - 12 && bldgs.length < maxBldgsBudget; gx += sweepStep) {
+        const bx = gx + (rng() - 0.5) * 4.5;
+        const bz = gz + (rng() - 0.5) * 4.5;
+        if (isPointInCoastalWater(bx, bz, 10)) continue;
+        if (isProtectedPlaza(bx, bz, 6)) continue;
+        if (isProtectedOpenSpace(bx, bz)) continue;
+        if (!bldgOverlapFree(bx, bz, 6.0, 6.0, -0.3)) continue;
 
-      // Occasional neighborhood green park patch with trees instead of flat tan void
-      if (lod === 'near' && parks.length < 6 && rng() < 0.08) {
-        const pw = 24 + rng() * 26;
-        const pd = 24 + rng() * 26;
-        if (!this.osmStore.isNearAnyRoad(bx, bz, Math.max(pw, pd) * 0.5)) {
-          parks.push({ x: bx, z: bz, w: pw, d: pd });
-          for (let pt = 0; pt < 5; pt++) {
-            trees.push({
-              x: bx + (rng() - 0.5) * (pw - 6),
-              z: bz + (rng() - 0.5) * (pd - 6),
-              rotY: rng() * Math.PI * 2,
-              scale: 0.9 + rng() * 0.5,
-            });
+        const nearestRd = this.osmStore.findNearestRoadPoint(bx, bz);
+        const baseRotY = Number.isFinite(nearestRd.heading) ? nearestRd.heading : (rng() - 0.5) * 0.25;
+
+        // Occasional neighborhood green park + shade tree grove instead of monotonous concrete
+        if (lod === 'near' && parks.length < 9 && rng() < 0.08) {
+          const pw = 20 + rng() * 18;
+          const pd = 20 + rng() * 18;
+          if (
+            !isPointInCoastalWater(bx, bz, 14) &&
+            this.osmStore.isOrientedBoxClearOfRoads(bx, bz, pw, pd, 0, 1.5) &&
+            bldgOverlapFree(bx, bz, pw, pd, 0.8)
+          ) {
+            parks.push({ x: bx, z: bz, w: pw, d: pd });
+            for (let pt = 0; pt < 5; pt++) {
+              const ptx = bx + (rng() - 0.5) * (pw - 5);
+              const ptz = bz + (rng() - 0.5) * (pd - 5);
+              if (!this.osmStore.isNearAnyRoad(ptx, ptz, 1.8) && isPropSpotFree(ptx, ptz, 3.6)) {
+                markPropSpot(ptx, ptz);
+                trees.push({
+                  x: ptx,
+                  z: ptz,
+                  rotY: rng() * Math.PI * 2,
+                  scale: 0.9 + rng() * 0.5,
+                });
+              }
+            }
+            continue;
+          }
+        }
+
+        let fitted: { x: number; z: number; w: number; d: number } | null = null;
+        for (let ci = 0; ci < candidatePlots.length; ci++) {
+          const [cw0, cd0] = candidatePlots[ci];
+          const cw = cw0 + (rng() - 0.5) * 2.4;
+          const cd = cd0 + (rng() - 0.5) * 2.4;
+          const cand = this.osmStore.fitOrientedBoxClearOfRoads(bx, bz, cw, cd, baseRotY, 0.75, 4.5);
+          if (!cand) continue;
+          if (isPointInCoastalWater(cand.x, cand.z, 8)) continue;
+          if (!bldgOverlapFree(cand.x, cand.z, cand.w, cand.d, -0.25)) continue;
+          fitted = cand;
+          break;
+        }
+
+        if (!fitted) {
+          // Fill leftover narrow wedges beside streets with urban shade trees so zero dead land remains
+          if (
+            lod === 'near' &&
+            trees.length < 130 &&
+            !this.osmStore.isNearAnyRoad(bx, bz, 2.2) &&
+            isPropSpotFree(bx, bz, 5.2) &&
+            bldgOverlapFree(bx, bz, 2.4, 2.4, 0.4)
+          ) {
+            markPropSpot(bx, bz);
+            trees.push({ x: bx, z: bz, rotY: rng() * Math.PI * 2, scale: 0.85 + rng() * 0.45 });
           }
           continue;
         }
-      }
 
-      // Compound perimeter wall around occasional residential plots
-      if (lod === 'near' && nb.style === 'dense_residential' && walls.length < 22 && rng() < 0.16) {
-        walls.push({ x: bx, z: bz, w: w + 4, d: d + 4, rotY: 0 });
-      }
-
-      // Industrial port zones get colorful stacked shipping container clusters too!
-      if (lod === 'near' && nb.style === 'industrial' && rng() < 0.35 && containerSpots.length < 26) {
-        const stacks = 1 + Math.floor(rng() * 3);
-        for (let st = 0; st < stacks; st++) {
-          containerSpots.push({
-            x: bx,
-            z: bz + st * 0.01,
-            rotY: (Math.floor(rng() * 2) * Math.PI) / 2,
-            scale: st, // used as vertical stack index
-            colorHex: CONTAINER_COLORS[Math.floor(rng() * CONTAINER_COLORS.length)],
-          });
+        // Compound perimeter walls in dense residential neighborhoods
+        if (
+          lod === 'near' &&
+          nb.style === 'dense_residential' &&
+          walls.length < 24 &&
+          rng() < 0.14 &&
+          this.osmStore.isOrientedBoxClearOfRoads(fitted.x, fitted.z, fitted.w + 3.6, fitted.d + 3.6, baseRotY, 1.0)
+        ) {
+          walls.push({ x: fitted.x, z: fitted.z, w: fitted.w + 3.6, d: fitted.d + 3.6, rotY: baseRotY });
         }
-        continue;
-      }
 
-      const h = THREE.MathUtils.clamp(nb.avgHeight * (0.5 + rng() * 1.3), 7, nb.maxHeight);
-      bldgs.push({
-        x: bx,
-        z: bz,
-        w,
-        d,
-        h,
-        rotationY: (rng() - 0.5) * 0.18,
-        styleIdx: pickStyleForNeighborhood(nb, rng, facadeCount),
-        isRealFootprint: false,
-        isStreetfront: false,
-        tintHex: pickTintForNeighborhood(nb, rng),
-        hasAwning: false,
-        awningColor: 0x155d47,
-        hasTank: rng() > 0.35,
-      });
+        // Industrial port/Korangi plots also receive stacked shipping containers
+        if (lod === 'near' && nb.style === 'industrial' && rng() < 0.28 && containerSpots.length < 32) {
+          const cRotY = baseRotY;
+          if (
+            this.osmStore.isOrientedBoxClearOfRoads(fitted.x, fitted.z, 6.2, 2.5, cRotY, 1.4) &&
+            isPropSpotFree(fitted.x, fitted.z, 6.8)
+          ) {
+            markPropSpot(fitted.x, fitted.z);
+            const stacks = 1 + Math.floor(rng() * 3);
+            for (let st = 0; st < stacks; st++) {
+              containerSpots.push({
+                x: fitted.x,
+                z: fitted.z + st * 0.01,
+                rotY: cRotY,
+                scale: st,
+                colorHex: CONTAINER_COLORS[Math.floor(rng() * CONTAINER_COLORS.length)],
+              });
+            }
+            continue;
+          }
+        }
+
+        const h = THREE.MathUtils.clamp(nb.avgHeight * (0.48 + rng() * 1.25), 6.5, nb.maxHeight);
+        registerBuilding({
+          x: fitted.x,
+          z: fitted.z,
+          w: fitted.w,
+          d: fitted.d,
+          h,
+          rotationY: baseRotY,
+          styleIdx: pickStyleForNeighborhood(nb, rng, facadeCount),
+          isRealFootprint: false,
+          isStreetfront: false,
+          tintHex: pickTintForNeighborhood(nb, rng),
+          hasAwning: false,
+          awningColor: 0x155d47,
+          hasTank: rng() > 0.35,
+        });
+      }
     }
 
     // 4. Render Multi-Style Buildings (separate InstancedMesh per facade material!)
@@ -1091,16 +1927,17 @@ export class WorldStreamer {
         inst.computeBoundingSphere();
         group.add(inst);
       } else {
-        // Bucket by facade style index so neighboring buildings look genuinely diverse!
-        const buckets = new Map<number, SectorBuildingData[]>();
+        // Wall masses bucketed ONLY across seamless plaster / concrete / stone (never perspective photos!)
+        const wallBuckets = new Map<number, SectorBuildingData[]>();
         for (const b of bldgs) {
-          const list = buckets.get(b.styleIdx) ?? [];
+          const wallIdx = b.styleIdx % this.facadeMats.length;
+          const list = wallBuckets.get(wallIdx) ?? [];
           list.push(b);
-          buckets.set(b.styleIdx, list);
+          wallBuckets.set(wallIdx, list);
         }
 
-        for (const [styleIdx, list] of buckets.entries()) {
-          const mat = this.facadeMats[styleIdx % this.facadeMats.length];
+        for (const [wallIdx, list] of wallBuckets.entries()) {
+          const mat = this.facadeMats[wallIdx];
           const inst = new THREE.InstancedMesh(this.sharedBoxGeo, mat, list.length);
           inst.castShadow = true;
           inst.receiveShadow = true;
@@ -1110,7 +1947,7 @@ export class WorldStreamer {
             dummy.scale.set(b.w, b.h, b.d);
             dummy.updateMatrix();
             inst.setMatrixAt(idx, dummy.matrix);
-            tint.setHex(b.tintHex).offsetHSL(0, 0, (rng() - 0.5) * 0.14);
+            tint.setHex(b.tintHex).lerp(new THREE.Color(0xc8c0b4), 0.42).offsetHSL(0, 0, (rng() - 0.5) * 0.08);
             inst.setColorAt(idx, tint);
 
             const cosR = Math.abs(Math.cos(b.rotationY));
@@ -1140,23 +1977,291 @@ export class WorldStreamer {
           group.add(inst);
         }
 
-        // Rooftop stairwell/parapet caps
+        const streetList = bldgs.filter((b) => b.isStreetfront);
+
+        // Front-only upper-floor window facade planes (+ corner side-street window plane on exposed corners)
+        if (streetList.length > 0) {
+          type WinPlaneEntry = { x: number; y: number; z: number; rotY: number; w: number; h: number; tintHex: number };
+          const winBuckets = new Map<number, WinPlaneEntry[]>();
+          const pushWin = (wIdx: number, entry: WinPlaneEntry) => {
+            const list = winBuckets.get(wIdx) ?? [];
+            list.push(entry);
+            winBuckets.set(wIdx, list);
+          };
+
+          for (const b of streetList) {
+            if (b.h <= 4.4) continue;
+            const wIdx = b.styleIdx % this.windowBayMats.length;
+            const fx = Math.sin(b.rotationY);
+            const fz = Math.cos(b.rotationY);
+            const rx = Math.cos(b.rotationY);
+            const rz = -Math.sin(b.rotationY);
+            const upperH = Math.max(0.8, b.h - 3.6);
+            const dist = b.d * 0.5 + 0.05;
+            pushWin(wIdx, {
+              x: b.x + fx * dist,
+              y: 3.6 + upperH * 0.5,
+              z: b.z + fz * dist,
+              rotY: b.rotationY,
+              w: b.w,
+              h: upperH,
+              tintHex: b.tintHex,
+            });
+
+            // Corner buildings: add a second window plane facing the exposed side street
+            for (const side of [-1, 1] as const) {
+              const probeX = b.x + side * rx * (b.w * 0.5 + 5.0);
+              const probeZ = b.z + side * rz * (b.w * 0.5 + 5.0);
+              if (!this.osmStore.isNearAnyRoad(probeX, probeZ, 4.5)) continue;
+              const blocked = streetList.some(
+                (other) => other !== b && Math.hypot(other.x - probeX, other.z - probeZ) < Math.max(other.w, other.d) * 0.5 + 1.5
+              );
+              if (blocked) continue;
+              const sideDist = b.w * 0.5 + 0.05;
+              pushWin(wIdx, {
+                x: b.x + side * rx * sideDist,
+                y: 3.6 + upperH * 0.5,
+                z: b.z + side * rz * sideDist,
+                rotY: b.rotationY + side * Math.PI * 0.5,
+                w: b.d,
+                h: upperH,
+                tintHex: b.tintHex,
+              });
+              break; // one exposed side-street corner plane per corner building
+            }
+          }
+          for (const [wIdx, list] of winBuckets.entries()) {
+            const winInst = new THREE.InstancedMesh(this.sharedPlaneGeo, this.windowBayMats[wIdx], list.length);
+            winInst.castShadow = false;
+            winInst.receiveShadow = true;
+            list.forEach((wp, idx) => {
+              dummy.position.set(wp.x, wp.y, wp.z);
+              dummy.rotation.set(0, wp.rotY, 0);
+              dummy.scale.set(wp.w, wp.h, 1);
+              dummy.updateMatrix();
+              winInst.setMatrixAt(idx, dummy.matrix);
+              tint.setHex(wp.tintHex).lerp(new THREE.Color(0xffffff), 0.55);
+              winInst.setColorAt(idx, tint);
+            });
+            winInst.instanceMatrix.needsUpdate = true;
+            if (winInst.instanceColor) winInst.instanceColor.needsUpdate = true;
+            winInst.computeBoundingSphere();
+            group.add(winInst);
+          }
+
+          // Front-only ground-floor shop planes: repeating clean procedural single-bay shutters (4.5 m x 3.6 m)
+          const shopBuckets = new Map<number, SectorBuildingData[]>();
+          streetList.forEach((b, idx) => {
+            const sIdx = idx % this.shopCellMats.length;
+            const list = shopBuckets.get(sIdx) ?? [];
+            list.push(b);
+            shopBuckets.set(sIdx, list);
+          });
+          for (const [sIdx, list] of shopBuckets.entries()) {
+            const shopInst = new THREE.InstancedMesh(this.sharedPlaneGeo, this.shopCellMats[sIdx], list.length);
+            shopInst.castShadow = false;
+            shopInst.receiveShadow = true;
+            list.forEach((b, idx) => {
+              const fx = Math.sin(b.rotationY);
+              const fz = Math.cos(b.rotationY);
+              const dist = b.d * 0.5 + 0.08;
+              dummy.position.set(b.x + fx * dist, 1.8, b.z + fz * dist);
+              dummy.rotation.set(0, b.rotationY, 0);
+              dummy.scale.set(b.w, 3.6, 1);
+              dummy.updateMatrix();
+              shopInst.setMatrixAt(idx, dummy.matrix);
+            });
+            shopInst.instanceMatrix.needsUpdate = true;
+            shopInst.computeBoundingSphere();
+            group.add(shopInst);
+          }
+        }
+
+        // Flat concrete roof caps + protruding top cornice overhangs + grounded base plinth skirts + 4-bar parapets
+        const parapetInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedRooftopMat, bldgs.length * 4);
         const capInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedRooftopMat, bldgs.length);
+        const roofCapInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedRooftopMat, bldgs.length);
+        const plinthInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedRooftopMat, bldgs.length);
+        parapetInst.castShadow = true;
+        parapetInst.receiveShadow = true;
+        capInst.castShadow = !this.lowQuality;
+        capInst.receiveShadow = true;
+        roofCapInst.castShadow = !this.lowQuality;
+        roofCapInst.receiveShadow = true;
+        plinthInst.castShadow = false;
+        plinthInst.receiveShadow = true;
+        const acTargets = streetList.length > 0 ? streetList : [];
+        const acInst = acTargets.length > 0
+          ? new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedAcMat, acTargets.length)
+          : null;
+
+        let pIdx = 0;
+        const parapetT = 0.28;
+        const parapetH = 0.72;
         bldgs.forEach((b, idx) => {
-          dummy.position.set(b.x, b.h + 0.7, b.z);
+          const fx = Math.sin(b.rotationY);
+          const fz = Math.cos(b.rotationY);
+          const rx = Math.cos(b.rotationY);
+          const rz = -Math.sin(b.rotationY);
+
+          // Ground-floor dark concrete plinth skirt anchors every building solidly into sidewalk (eliminates floating box look)
+          dummy.position.set(b.x, 0.34, b.z);
           dummy.rotation.set(0, b.rotationY, 0);
-          dummy.scale.set(b.w * 0.56, 1.4, b.d * 0.52);
+          dummy.scale.set(b.w + 0.32, 0.68, b.d + 0.32);
+          dummy.updateMatrix();
+          plinthInst.setMatrixAt(idx, dummy.matrix);
+
+          // Protruding stepped concrete cornice overhang cap for strong sunlit roof shadow relief
+          dummy.position.set(b.x, b.h + 0.14, b.z);
+          dummy.rotation.set(0, b.rotationY, 0);
+          dummy.scale.set(b.w + 0.48, 0.32, b.d + 0.48);
+          dummy.updateMatrix();
+          roofCapInst.setMatrixAt(idx, dummy.matrix);
+
+          // 4 thin perimeter parapet edge walls (~0.28 m thick, 0.72 m tall)
+          const py = b.h + parapetH * 0.5 + 0.22;
+          const fbOff = b.d * 0.5 - parapetT * 0.5;
+          const lrOff = b.w * 0.5 - parapetT * 0.5;
+          const lrSpan = Math.max(0.2, b.d - parapetT * 2);
+
+          // Front edge
+          dummy.position.set(b.x + fx * fbOff, py, b.z + fz * fbOff);
+          dummy.scale.set(b.w, parapetH, parapetT);
+          dummy.updateMatrix();
+          parapetInst.setMatrixAt(pIdx++, dummy.matrix);
+          // Back edge
+          dummy.position.set(b.x - fx * fbOff, py, b.z - fz * fbOff);
+          dummy.updateMatrix();
+          parapetInst.setMatrixAt(pIdx++, dummy.matrix);
+          // Left edge
+          dummy.position.set(b.x - rx * lrOff, py, b.z - rz * lrOff);
+          dummy.scale.set(parapetT, parapetH, lrSpan);
+          dummy.updateMatrix();
+          parapetInst.setMatrixAt(pIdx++, dummy.matrix);
+          // Right edge
+          dummy.position.set(b.x + rx * lrOff, py, b.z + rz * lrOff);
+          dummy.updateMatrix();
+          parapetInst.setMatrixAt(pIdx++, dummy.matrix);
+
+          // Rooftop stairwell / mumty block offset slightly backward
+          dummy.position.set(b.x - fx * (b.d * 0.16) - rx * (b.w * 0.12), b.h + 1.18, b.z - fz * (b.d * 0.16) - rz * (b.w * 0.12));
+          dummy.scale.set(b.w * 0.44, 1.48, b.d * 0.40);
           dummy.updateMatrix();
           capInst.setMatrixAt(idx, dummy.matrix);
         });
-        capInst.instanceMatrix.needsUpdate = true;
-        capInst.computeBoundingSphere();
-        group.add(capInst);
 
-        // Stepped upper crown tiers on tall Karachi high-rises (>24m) for varied skylines
+        if (acInst) {
+          acInst.castShadow = false;
+          acTargets.forEach((b, idx) => {
+            const fx = Math.sin(b.rotationY);
+            const fz = Math.cos(b.rotationY);
+            const rx = Math.cos(b.rotationY);
+            const rz = -Math.sin(b.rotationY);
+            const lateral = ((idx % 2 === 0 ? -1 : 1) * b.w) * 0.24;
+            const outDist = b.d * 0.5 + 0.28;
+            dummy.position.set(
+              b.x + fx * outDist + rx * lateral,
+              Math.min(b.h - 1.1, 5.2 + (idx % 3) * 3.1),
+              b.z + fz * outDist + rz * lateral
+            );
+            dummy.rotation.set(0, b.rotationY, 0);
+            dummy.scale.set(1.05, 0.72, 0.52);
+            dummy.updateMatrix();
+            acInst.setMatrixAt(idx, dummy.matrix);
+          });
+          acInst.instanceMatrix.needsUpdate = true;
+          acInst.computeBoundingSphere();
+          group.add(acInst);
+        }
+
+        plinthInst.instanceMatrix.needsUpdate = true;
+        roofCapInst.instanceMatrix.needsUpdate = true;
+        parapetInst.instanceMatrix.needsUpdate = true;
+        capInst.instanceMatrix.needsUpdate = true;
+        plinthInst.computeBoundingSphere();
+        roofCapInst.computeBoundingSphere();
+        parapetInst.computeBoundingSphere();
+        capInst.computeBoundingSphere();
+        group.add(plinthInst, roofCapInst, parapetInst, capInst);
+
+        // Near-LOD (non-low) balconies on every second floor of streetfronts > 7 m + optional laundry lines
+        if (!this.lowQuality && streetList.length > 0) {
+          const balconyPlacements: Array<{ x: number; y: number; z: number; rotY: number; w: number; hasLaundry: boolean }> = [];
+          for (const b of streetList) {
+            if (b.h <= 7.0) continue;
+            const fx = Math.sin(b.rotationY);
+            const fz = Math.cos(b.rotationY);
+            const bw = Math.min(b.w * 0.62, 6.4);
+            const outDist = b.d * 0.5 + 0.55;
+            for (let by = 6.8; by < b.h - 1.2; by += 6.4) {
+              balconyPlacements.push({
+                x: b.x + fx * outDist,
+                y: by,
+                z: b.z + fz * outDist,
+                rotY: b.rotationY,
+                w: bw,
+                hasLaundry: rng() < 0.35,
+              });
+            }
+          }
+          if (balconyPlacements.length > 0) {
+            const balconyInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedBalconyMat, balconyPlacements.length);
+            balconyInst.castShadow = false;
+            balconyInst.receiveShadow = true;
+            balconyPlacements.forEach((bp, idx) => {
+              dummy.position.set(bp.x, bp.y, bp.z);
+              dummy.rotation.set(0, bp.rotY, 0);
+              dummy.scale.set(bp.w, 0.22, 1.1);
+              dummy.updateMatrix();
+              balconyInst.setMatrixAt(idx, dummy.matrix);
+            });
+            balconyInst.instanceMatrix.needsUpdate = true;
+            balconyInst.computeBoundingSphere();
+            group.add(balconyInst);
+
+            const laundryList = balconyPlacements.filter((bp) => bp.hasLaundry);
+            if (laundryList.length > 0) {
+              const LAUNDRY_COLORS = [0xc94a38, 0x3b6e8c, 0xd8c99b, 0x4f7a5e, 0x8f5670, 0xdedad0];
+              const laundryInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedLaundryMat, laundryList.length * 2);
+              laundryInst.castShadow = false;
+              laundryInst.receiveShadow = false;
+              let li = 0;
+              laundryList.forEach((lp, idx) => {
+                const fx = Math.sin(lp.rotY);
+                const fz = Math.cos(lp.rotY);
+                // Box 1: thin clothesline rail
+                dummy.position.set(lp.x + fx * 0.38, lp.y + 1.05, lp.z + fz * 0.38);
+                dummy.rotation.set(0, lp.rotY, 0);
+                dummy.scale.set(lp.w * 0.72, 0.04, 0.04);
+                dummy.updateMatrix();
+                laundryInst.setMatrixAt(li, dummy.matrix);
+                tint.setHex(0x2a2c30);
+                laundryInst.setColorAt(li, tint);
+                li++;
+
+                // Box 2: hanging cloth sheet
+                dummy.position.set(lp.x + fx * 0.38, lp.y + 0.72, lp.z + fz * 0.38);
+                dummy.scale.set(lp.w * 0.42, 0.62, 0.05);
+                dummy.updateMatrix();
+                laundryInst.setMatrixAt(li, dummy.matrix);
+                tint.setHex(LAUNDRY_COLORS[idx % LAUNDRY_COLORS.length]);
+                laundryInst.setColorAt(li, tint);
+                li++;
+              });
+              laundryInst.instanceMatrix.needsUpdate = true;
+              if (laundryInst.instanceColor) laundryInst.instanceColor.needsUpdate = true;
+              laundryInst.computeBoundingSphere();
+              group.add(laundryInst);
+            }
+          }
+        }
+
+        // Stepped upper crown tiers on tall Karachi high-rises (>24m) using seamless concrete wall material
         const towerList = bldgs.filter((b) => b.h > 24);
         if (towerList.length > 0) {
-          const crownInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.facadeMats[2 % this.facadeMats.length], towerList.length);
+          const crownInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.facadeMats[1 % this.facadeMats.length], towerList.length);
+          crownInst.castShadow = true;
+          crownInst.receiveShadow = true;
           towerList.forEach((b, idx) => {
             const extraH = 3.2 + (b.h - 24) * 0.16;
             dummy.position.set(b.x, b.h + extraH * 0.5, b.z);
@@ -1173,13 +2278,23 @@ export class WorldStreamer {
           group.add(crownInst);
         }
 
-        // Cylindrical rooftop water tanks (signature Karachi skyline detail!)
+        // Cylindrical rooftop water tanks rotated in building local frame (signature Karachi skyline detail!)
         const tankList = bldgs.filter((b) => b.hasTank);
         if (tankList.length > 0) {
           const tankInst = new THREE.InstancedMesh(this.sharedTankGeo, this.sharedTankMat, tankList.length);
+          tankInst.castShadow = true;
+          tankInst.receiveShadow = true;
           tankList.forEach((b, idx) => {
+            const fx = Math.sin(b.rotationY);
+            const fz = Math.cos(b.rotationY);
+            const rx = Math.cos(b.rotationY);
+            const rz = -Math.sin(b.rotationY);
             const extraOffset = b.h > 24 ? 3.2 + (b.h - 24) * 0.16 : 0;
-            dummy.position.set(b.x + b.w * 0.22, b.h + 0.7 + extraOffset, b.z - b.d * 0.18);
+            dummy.position.set(
+              b.x + rx * (b.w * 0.22) - fx * (b.d * 0.18),
+              b.h + 0.8 + extraOffset,
+              b.z + rz * (b.w * 0.22) - fz * (b.d * 0.18)
+            );
             dummy.rotation.set(0, 0, 0);
             dummy.scale.setScalar(0.85 + rng() * 0.3);
             dummy.updateMatrix();
@@ -1190,14 +2305,20 @@ export class WorldStreamer {
           group.add(tankInst);
         }
 
-        // Colorful Pakistani ground-floor storefront awnings
-        const awningList = bldgs.filter((b) => b.hasAwning);
+        // Ground-floor storefront awnings protruding strictly forward along building facing direction (+Z) over the sidewalk
+        const awningList = bldgs.filter((b) => b.hasAwning && b.isStreetfront);
         if (awningList.length > 0) {
           const awnInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedAwningMat, awningList.length);
+          awnInst.castShadow = false;
+          awnInst.receiveShadow = true;
           awningList.forEach((b, idx) => {
-            dummy.position.set(b.x, 3.05, b.z);
+            const fx = Math.sin(b.rotationY);
+            const fz = Math.cos(b.rotationY);
+            const overhangDepth = 1.65;
+            const outDist = b.d * 0.5 + overhangDepth * 0.5;
+            dummy.position.set(b.x + fx * outDist, 3.42, b.z + fz * outDist);
             dummy.rotation.set(0, b.rotationY, 0);
-            dummy.scale.set(b.w + 1.9, 0.32, b.d + 1.6);
+            dummy.scale.set(b.w * 0.92, 0.22, overhangDepth);
             dummy.updateMatrix();
             awnInst.setMatrixAt(idx, dummy.matrix);
             tint.setHex(b.awningColor);
@@ -1213,7 +2334,7 @@ export class WorldStreamer {
 
     // 5. Street furniture instancing on NEAR tier
     if (lod === 'near') {
-      // Streetlights + glowing bulbs
+      // Streetlights + glowing bulbs (solid pole colliders!)
       if (poles.length > 0) {
         const poleInst = new THREE.InstancedMesh(this.sharedPoleGeo, this.sharedPoleMat, poles.length);
         const armInst = new THREE.InstancedMesh(this.sharedArmGeo, this.sharedPoleMat, poles.length);
@@ -1232,6 +2353,21 @@ export class WorldStreamer {
           dummy.position.set(p.x + Math.cos(p.rotY) * 1.45, 5.95, p.z - Math.sin(p.rotY) * 1.45);
           dummy.updateMatrix();
           bulbInst.setMatrixAt(idx, dummy.matrix);
+
+          colliders.push({
+            minX: p.x - 0.24,
+            maxX: p.x + 0.24,
+            minZ: p.z - 0.24,
+            maxZ: p.z + 0.24,
+            cx: p.x,
+            cz: p.z,
+            halfW: 0.24,
+            halfD: 0.24,
+            rotationY: 0,
+            height: 6.2,
+            isSolid: true,
+            tag: 'pole',
+          });
         });
         poleInst.instanceMatrix.needsUpdate = true;
         armInst.instanceMatrix.needsUpdate = true;
@@ -1242,7 +2378,7 @@ export class WorldStreamer {
         group.add(poleInst, armInst, bulbInst);
       }
 
-      // Boulevard trees & coastal palms
+      // Boulevard trees & coastal palms (solid trunk colliders!)
       if (trees.length > 0) {
         const trunkInst = new THREE.InstancedMesh(this.sharedTrunkGeo, this.sharedTrunkMat, trees.length);
         const crownInst = new THREE.InstancedMesh(this.sharedCrownGeo, this.sharedLeafMat, trees.length);
@@ -1254,12 +2390,29 @@ export class WorldStreamer {
           dummy.updateMatrix();
           trunkInst.setMatrixAt(idx, dummy.matrix);
 
-          dummy.position.set(t.x, 7.6 * sc, t.z);
-          dummy.scale.set(sc * 1.05, sc * 1.1, sc * 1.05);
+          dummy.position.set(t.x, 7.1 * sc, t.z);
+          dummy.rotation.set(0, t.rotY + idx * 0.9, 0);
+          dummy.scale.set(sc * 1.15, sc * 1.15, sc * 1.15);
           dummy.updateMatrix();
           crownInst.setMatrixAt(idx, dummy.matrix);
-          tint.setHex(0x2f6b3a).offsetHSL((rng() - 0.5) * 0.05, 0, (rng() - 0.5) * 0.14);
+          tint.setHex(0x889978).offsetHSL((rng() - 0.5) * 0.04, 0, (rng() - 0.5) * 0.12);
           crownInst.setColorAt(idx, tint);
+
+          const tr = 0.42 * sc;
+          colliders.push({
+            minX: t.x - tr,
+            maxX: t.x + tr,
+            minZ: t.z - tr,
+            maxZ: t.z + tr,
+            cx: t.x,
+            cz: t.z,
+            halfW: tr,
+            halfD: tr,
+            rotationY: 0,
+            height: 6.5 * sc,
+            isSolid: true,
+            tag: 'tree',
+          });
         });
         trunkInst.instanceMatrix.needsUpdate = true;
         crownInst.instanceMatrix.needsUpdate = true;
@@ -1269,7 +2422,7 @@ export class WorldStreamer {
         group.add(trunkInst, crownInst);
       }
 
-      // Colorful bazaar / coastal vendor umbrellas
+      // Colorful bazaar / coastal vendor umbrellas (solid stand colliders!)
       if (umbrellas.length > 0) {
         const uPoleInst = new THREE.InstancedMesh(this.sharedUmbrellaPoleGeo, this.sharedPoleMat, umbrellas.length);
         const uTopInst = new THREE.InstancedMesh(this.sharedUmbrellaGeo, this.sharedUmbrellaMat, umbrellas.length);
@@ -1285,6 +2438,21 @@ export class WorldStreamer {
           uTopInst.setMatrixAt(idx, dummy.matrix);
           tint.setHex(u.colorHex ?? 0xd9480f);
           uTopInst.setColorAt(idx, tint);
+
+          colliders.push({
+            minX: u.x - 0.35,
+            maxX: u.x + 0.35,
+            minZ: u.z - 0.35,
+            maxZ: u.z + 0.35,
+            cx: u.x,
+            cz: u.z,
+            halfW: 0.35,
+            halfD: 0.35,
+            rotationY: 0,
+            height: 2.8,
+            isSolid: true,
+            tag: 'umbrella',
+          });
         });
         uPoleInst.instanceMatrix.needsUpdate = true;
         uTopInst.instanceMatrix.needsUpdate = true;
@@ -1312,6 +2480,11 @@ export class WorldStreamer {
       // Stacked shipping containers for Karachi Port / Keamari / Korangi
       if (containerSpots.length > 0) {
         const cInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedContainerMat, containerSpots.length);
+        const maxStackAtPos = new Map<string, number>();
+        for (const c of containerSpots) {
+          const k = `${c.x.toFixed(1)},${c.z.toFixed(1)}`;
+          maxStackAtPos.set(k, Math.max(maxStackAtPos.get(k) ?? 0, (c.scale ?? 0) + 1));
+        }
         containerSpots.forEach((c, idx) => {
           const stackIdx = c.scale ?? 0;
           dummy.position.set(c.x, 1.3 + stackIdx * 2.65, c.z);
@@ -1321,6 +2494,29 @@ export class WorldStreamer {
           cInst.setMatrixAt(idx, dummy.matrix);
           tint.setHex(c.colorHex ?? 0x1d4e89);
           cInst.setColorAt(idx, tint);
+          if (stackIdx === 0) {
+            const cosR = Math.abs(Math.cos(c.rotY));
+            const sinR = Math.abs(Math.sin(c.rotY));
+            const hw = 3.1;
+            const hd = 1.25;
+            const hx = hw * cosR + hd * sinR;
+            const hz = hw * sinR + hd * cosR;
+            const stacks = maxStackAtPos.get(`${c.x.toFixed(1)},${c.z.toFixed(1)}`) ?? 1;
+            colliders.push({
+              minX: c.x - hx,
+              maxX: c.x + hx,
+              minZ: c.z - hz,
+              maxZ: c.z + hz,
+              cx: c.x,
+              cz: c.z,
+              halfW: hw,
+              halfD: hd,
+              rotationY: c.rotY,
+              height: stacks * 2.65,
+              isSolid: true,
+              tag: 'container',
+            });
+          }
         });
         cInst.instanceMatrix.needsUpdate = true;
         if (cInst.instanceColor) cInst.instanceColor.needsUpdate = true;
@@ -1328,9 +2524,10 @@ export class WorldStreamer {
         group.add(cInst);
       }
 
-      // Overhead tangled Karachi power cables linking poles
-      if (wireSpans.length > 0) {
+      // Overhead tangled Karachi power cables linking poles (near LOD only, skipped on low preset)
+      if (!this.lowQuality && wireSpans.length > 0) {
         const wireInst = new THREE.InstancedMesh(this.sharedWireGeo, this.sharedWireMat, wireSpans.length);
+        wireInst.castShadow = false;
         const up = new THREE.Vector3(0, 1, 0);
         const dir = new THREE.Vector3();
         const quat = new THREE.Quaternion();
@@ -1368,26 +2565,49 @@ export class WorldStreamer {
         group.add(parkInst);
       }
 
-      // Low residential compound perimeter walls
+      // Low residential compound perimeter walls aligned with plot heading
       if (walls.length > 0) {
         const wallInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedWallMat, walls.length * 2);
         let wi = 0;
         walls.forEach((wl) => {
-          dummy.position.set(wl.x, 0.9, wl.z - wl.d * 0.5);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(wl.w, 1.8, 0.42);
-          dummy.updateMatrix();
-          wallInst.setMatrixAt(wi++, dummy.matrix);
-          dummy.position.set(wl.x, 0.9, wl.z + wl.d * 0.5);
-          dummy.updateMatrix();
-          wallInst.setMatrixAt(wi++, dummy.matrix);
+          const hw = wl.w * 0.5;
+          const hd = wl.d * 0.5;
+          const fx = Math.sin(wl.rotY);
+          const fz = Math.cos(wl.rotY);
+          const cosR = Math.abs(fz);
+          const sinR = Math.abs(fx);
+          const hx = hw * cosR + 0.21 * sinR;
+          const hz = hw * sinR + 0.21 * cosR;
+          for (const dirSign of [-1, 1] as const) {
+            const wx = wl.x + fx * hd * dirSign;
+            const wz = wl.z + fz * hd * dirSign;
+            dummy.position.set(wx, 0.9, wz);
+            dummy.rotation.set(0, wl.rotY, 0);
+            dummy.scale.set(wl.w, 1.8, 0.42);
+            dummy.updateMatrix();
+            wallInst.setMatrixAt(wi++, dummy.matrix);
+            colliders.push({
+              minX: wx - hx,
+              maxX: wx + hx,
+              minZ: wz - hz,
+              maxZ: wz + hz,
+              cx: wx,
+              cz: wz,
+              halfW: hw,
+              halfD: 0.21,
+              rotationY: wl.rotY,
+              height: 1.8,
+              isSolid: true,
+              tag: 'compound_wall',
+            });
+          }
         });
         wallInst.instanceMatrix.needsUpdate = true;
         wallInst.computeBoundingSphere();
         group.add(wallInst);
       }
 
-      // Bus stop shelters
+      // Bus stop shelters (solid OBB colliders!)
       if (shelters.length > 0) {
         const sRoof = new THREE.InstancedMesh(this.sharedShelterRoofGeo, this.sharedShelterMat, shelters.length);
         const sBack = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedPoleMat, shelters.length);
@@ -1402,6 +2622,27 @@ export class WorldStreamer {
           dummy.scale.set(4.1, 2.6, 0.16);
           dummy.updateMatrix();
           sBack.setMatrixAt(idx, dummy.matrix);
+
+          const cosR = Math.abs(Math.cos(sh.rotY));
+          const sinR = Math.abs(Math.sin(sh.rotY));
+          const hw = 2.05;
+          const hd = 0.45;
+          const hx = hw * cosR + hd * sinR;
+          const hz = hw * sinR + hd * cosR;
+          colliders.push({
+            minX: sh.x - hx,
+            maxX: sh.x + hx,
+            minZ: sh.z - hz,
+            maxZ: sh.z + hz,
+            cx: sh.x,
+            cz: sh.z,
+            halfW: hw,
+            halfD: hd,
+            rotationY: sh.rotY,
+            height: 2.8,
+            isSolid: true,
+            tag: 'bus_shelter',
+          });
         });
         sRoof.instanceMatrix.needsUpdate = true;
         sBack.instanceMatrix.needsUpdate = true;
@@ -1410,7 +2651,7 @@ export class WorldStreamer {
         group.add(sRoof, sBack);
       }
 
-      // Fruit / sabzi pushcarts (thelas)
+      // Fruit / sabzi pushcarts (thelas — solid OBB colliders!)
       if (carts.length > 0) {
         const cartBase = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedCartMat, carts.length);
         const cartPile = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedCartMat, carts.length);
@@ -1429,6 +2670,27 @@ export class WorldStreamer {
           cartPile.setMatrixAt(idx, dummy.matrix);
           tint.setHex(c.colorHex ?? 0xd97706);
           cartPile.setColorAt(idx, tint);
+
+          const cosR = Math.abs(Math.cos(c.rotY));
+          const sinR = Math.abs(Math.sin(c.rotY));
+          const hw = 0.65;
+          const hd = 1.1;
+          const hx = hw * cosR + hd * sinR;
+          const hz = hw * sinR + hd * cosR;
+          colliders.push({
+            minX: c.x - hx,
+            maxX: c.x + hx,
+            minZ: c.z - hz,
+            maxZ: c.z + hz,
+            cx: c.x,
+            cz: c.z,
+            halfW: hw,
+            halfD: hd,
+            rotationY: c.rotY,
+            height: 1.45,
+            isSolid: true,
+            tag: 'cart',
+          });
         });
         cartBase.instanceMatrix.needsUpdate = true;
         cartPile.instanceMatrix.needsUpdate = true;
@@ -1439,7 +2701,7 @@ export class WorldStreamer {
         group.add(cartBase, cartPile);
       }
 
-      // Roadside chai dhaba tables + overhead warm glow bulbs
+      // Roadside chai dhaba tables + overhead warm glow bulbs (solid OBB colliders!)
       if (chaiSets.length > 0) {
         const tblInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedCartMat, chaiSets.length);
         const bulbInst = new THREE.InstancedMesh(this.sharedBulbGeo, this.sharedBulbMat, chaiSets.length);
@@ -1456,6 +2718,27 @@ export class WorldStreamer {
           dummy.scale.setScalar(1.15);
           dummy.updateMatrix();
           bulbInst.setMatrixAt(idx, dummy.matrix);
+
+          const cosR = Math.abs(Math.cos(cs.rotY));
+          const sinR = Math.abs(Math.sin(cs.rotY));
+          const hw = 0.75;
+          const hd = 0.55;
+          const hx = hw * cosR + hd * sinR;
+          const hz = hw * sinR + hd * cosR;
+          colliders.push({
+            minX: cs.x - hx,
+            maxX: cs.x + hx,
+            minZ: cs.z - hz,
+            maxZ: cs.z + hz,
+            cx: cs.x,
+            cz: cs.z,
+            halfW: hw,
+            halfD: hd,
+            rotationY: cs.rotY,
+            height: 0.92,
+            isSolid: true,
+            tag: 'chai_table',
+          });
         });
         tblInst.instanceMatrix.needsUpdate = true;
         bulbInst.instanceMatrix.needsUpdate = true;
@@ -1465,7 +2748,7 @@ export class WorldStreamer {
         group.add(tblInst, bulbInst);
       }
 
-      // Curbside metal dumpsters
+      // Curbside metal dumpsters (solid OBB colliders!)
       if (dumpsters.length > 0) {
         const dInst = new THREE.InstancedMesh(this.sharedBoxGeo, this.sharedDumpsterMat, dumpsters.length);
         dumpsters.forEach((dp, idx) => {
@@ -1474,6 +2757,27 @@ export class WorldStreamer {
           dummy.scale.set(1.25, 1.25, 1.85);
           dummy.updateMatrix();
           dInst.setMatrixAt(idx, dummy.matrix);
+
+          const cosR = Math.abs(Math.cos(dp.rotY));
+          const sinR = Math.abs(Math.sin(dp.rotY));
+          const hw = 0.625;
+          const hd = 0.925;
+          const hx = hw * cosR + hd * sinR;
+          const hz = hw * sinR + hd * cosR;
+          colliders.push({
+            minX: dp.x - hx,
+            maxX: dp.x + hx,
+            minZ: dp.z - hz,
+            maxZ: dp.z + hz,
+            cx: dp.x,
+            cz: dp.z,
+            halfW: hw,
+            halfD: hd,
+            rotationY: dp.rotY,
+            height: 1.3,
+            isSolid: true,
+            tag: 'dumpster',
+          });
         });
         dInst.instanceMatrix.needsUpdate = true;
         dInst.computeBoundingSphere();
@@ -1484,7 +2788,7 @@ export class WorldStreamer {
       if (bumps.length > 0) {
         const bInst = new THREE.InstancedMesh(this.sharedSpeedBumpGeo, this.sharedBumpMat, bumps.length);
         bumps.forEach((bp, idx) => {
-          dummy.position.set(bp.x, 0.08, bp.z);
+          dummy.position.set(bp.x, 0.11, bp.z);
           dummy.rotation.set(0, bp.rotY, 0);
           dummy.scale.set(bp.w, 1, 1);
           dummy.updateMatrix();
@@ -1504,7 +2808,7 @@ export class WorldStreamer {
           const rightZ = -Math.sin(zb.rotY);
           for (let k = -1.5; k <= 1.5; k += 1) {
             const off = k * (zb.w * 0.22);
-            dummy.position.set(zb.x + rightX * off, 0.058, zb.z + rightZ * off);
+            dummy.position.set(zb.x + rightX * off, 0.084, zb.z + rightZ * off);
             dummy.rotation.set(-Math.PI / 2, 0, -zb.rotY + Math.PI * 0.5);
             dummy.scale.set(1, 1, 1);
             dummy.updateMatrix();
@@ -1553,7 +2857,7 @@ export class WorldStreamer {
         group.add(m);
       }
 
-      // Tall overhead Karachi billboards
+      // Tall overhead Karachi billboards (solid support pole colliders!)
       billboardSpots.forEach((bb, idx) => {
         const bGroup = new THREE.Group();
         bGroup.position.set(bb.x, 0, bb.z);
@@ -1571,6 +2875,21 @@ export class WorldStreamer {
         faceBack.rotation.y = Math.PI;
         bGroup.add(pole, frame, faceFront, faceBack);
         group.add(bGroup);
+
+        colliders.push({
+          minX: bb.x - 0.45,
+          maxX: bb.x + 0.45,
+          minZ: bb.z - 0.45,
+          maxZ: bb.z + 0.45,
+          cx: bb.x,
+          cz: bb.z,
+          halfW: 0.45,
+          halfD: 0.45,
+          rotationY: 0,
+          height: 9.5,
+          isSolid: true,
+          tag: 'billboard',
+        });
       });
 
       // District name signboards
@@ -1613,6 +2932,12 @@ export class WorldStreamer {
       }
     }
 
+    const chaiSpots: ChaiSpot[] = [];
+    if (lod === 'near') {
+      carts.forEach((c, idx) => chaiSpots.push({ id: `${key}_cart_${idx}`, x: c.x, z: c.z }));
+      chaiSets.forEach((cs, idx) => chaiSpots.push({ id: `${key}_chai_${idx}`, x: cs.x, z: cs.z }));
+    }
+
     return {
       key,
       sx,
@@ -1620,6 +2945,7 @@ export class WorldStreamer {
       lod,
       group,
       colliders,
+      chaiSpots,
       colliderSynced: false,
       geometries,
       materials,
@@ -1627,15 +2953,29 @@ export class WorldStreamer {
     };
   }
 
-  private disposeSector(sector: SectorHandle): void {
+  private disposeSector(sector: SectorHandle, removeColliders = true): void {
     this.root.remove(sector.group);
-    if (sector.colliderSynced) {
+    if (removeColliders && sector.colliderSynced) {
       this.onRemoveColliders(`sector_${sector.key}`);
       sector.colliderSynced = false;
     }
     sector.geometries.forEach((g) => g.dispose());
     sector.materials.forEach((m) => m.dispose());
     sector.textures.forEach((t) => t.dispose());
+  }
+
+  /**
+   * Re-registers all currently loaded near-LOD sector colliders into Rapier.
+   * Needed right after async Rapier WASM initialization finishes, because initial
+   * sectors are built synchronously while the physics world is not yet ready.
+   */
+  public resyncAllNearColliders(): void {
+    for (const s of this.sectors.values()) {
+      if (s.lod === 'near' && s.colliders.length > 0) {
+        this.onSyncColliders(`sector_${s.key}`, s.colliders);
+        s.colliderSynced = true;
+      }
+    }
   }
 
   public getStats(): SectorStats {
@@ -1648,6 +2988,18 @@ export class WorldStreamer {
       if (s.lod !== 'near') continue;
       if (Math.hypot(s.sx * SECTOR_SIZE - x, s.sz * SECTOR_SIZE - z) > SECTOR_SIZE + radius) continue;
       for (const c of s.colliders) out.push(c);
+    }
+    return out;
+  }
+
+  public getChaiSpotsNear(x: number, z: number, radius: number): ChaiSpot[] {
+    const out: ChaiSpot[] = [];
+    for (const s of this.sectors.values()) {
+      if (s.lod !== 'near') continue;
+      if (Math.hypot(s.sx * SECTOR_SIZE - x, s.sz * SECTOR_SIZE - z) > SECTOR_SIZE + radius) continue;
+      for (const cs of s.chaiSpots) {
+        if (Math.hypot(cs.x - x, cs.z - z) <= radius) out.push(cs);
+      }
     }
     return out;
   }
@@ -1678,9 +3030,13 @@ export class WorldStreamer {
     this.sharedGantryGeo.dispose();
     this.sharedShelterRoofGeo.dispose();
     this.sharedParkGeo.dispose();
+    this.sharedPlaneGeo.dispose();
     this.sharedRoadMat.dispose();
     this.sharedApronMat.dispose();
     this.sharedRoadMarkingMat.dispose();
+    this.sharedCenterYellowMat.dispose();
+    this.sharedLaneWhiteMat.dispose();
+    this.sharedCurbMat.dispose();
     this.sharedSidewalkMat.dispose();
     this.sharedGroundMat.dispose();
     this.sharedMidMat.dispose();
@@ -1704,7 +3060,13 @@ export class WorldStreamer {
     this.sharedParkMat.dispose();
     this.sharedCartMat.dispose();
     this.sharedDumpsterMat.dispose();
+    this.sharedShopfrontMat.dispose();
+    this.sharedAcMat.dispose();
+    this.sharedBalconyMat.dispose();
+    this.sharedLaundryMat.dispose();
     this.facadeMats.forEach((m) => m.dispose());
+    this.windowBayMats.forEach((m) => m.dispose());
+    this.shopCellMats.forEach((m) => m.dispose());
     this.shopSignMats.forEach((m) => m.dispose());
     this.billboardMats.forEach((m) => m.dispose());
   }

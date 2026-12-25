@@ -1,0 +1,498 @@
+#!/usr/bin/env node
+/**
+ * Reproducible OpenStreetMap Extractor & 500m Sector Partitioner for Karachi Streets.
+ *
+ * Uses the exact same projection as src/game/geoCoords.ts:
+ *   Origin: Empress Market (24.8615° N, 67.0289° E)
+ *   WORLD_GEO_SCALE = 0.20 (+X = East, -Z = North, +Z = South)
+ *   SECTOR_SIZE = 500m (center at sx * 500, sz * 500)
+ *
+ * Data source:
+ *   Official OpenStreetMap API v0.6 JSON (https://api.openstreetmap.org/api/0.6/map.json)
+ *   (or --input <file.osm.json> for offline Overpass/OSM JSON extracts).
+ *
+ * Usage:
+ *   node scripts/build-karachi-osm.mjs --fetch
+ *   node scripts/build-karachi-osm.mjs --input raw-karachi.osm.json
+ *
+ * License: © OpenStreetMap contributors, available under ODbL 1.0.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const KARACHI_ORIGIN = { lat: 24.8615, lng: 67.0289 };
+const METRES_PER_DEG_LAT = 110766;
+const METRES_PER_DEG_LNG = Math.cos((KARACHI_ORIGIN.lat * Math.PI) / 180) * 111320;
+const WORLD_GEO_SCALE = 0.20;
+const SECTOR_SIZE = 500;
+
+// Focused, authentic Karachi district tiles (~0.011° x 0.011° each)
+// Covers Saddar / Empress Market / Burns Rd, M.A. Jinnah, Tower/Chundrigar,
+// Mazar-e-Quaid/Numaish, Lyari, Clifton/Teen Talwar, Sea View, and Karachi Port.
+const CORE_TILES = [
+  // Saddar & Empress Market core (sector 0,0)
+  { name: 'empress_market_core', s: 24.856, w: 67.022, n: 24.867, e: 67.035 },
+  { name: 'saddar_west_burns_rd', s: 24.852, w: 67.011, n: 24.864, e: 67.022 },
+  { name: 'saddar_east_lines_area', s: 24.856, w: 67.035, n: 24.867, e: 67.046 },
+  { name: 'saddar_south_frere_hall', s: 24.844, w: 67.022, n: 24.856, e: 67.035 },
+  // M.A. Jinnah / Numaish / Mazar-e-Quaid
+  { name: 'mazar_e_quaid_numaish', s: 24.868, w: 67.034, n: 24.880, e: 67.047 },
+  { name: 'ma_jinnah_central', s: 24.864, w: 67.015, n: 24.873, e: 67.027 },
+  // I.I. Chundrigar / Merewether Tower / Kharadar
+  { name: 'merewether_tower_chundrigar', s: 24.845, w: 66.994, n: 24.856, e: 67.011 },
+  { name: 'kharadar_mithadar', s: 24.854, w: 66.998, n: 24.864, e: 67.011 },
+  // Lyari
+  { name: 'lyari_central', s: 24.867, w: 66.990, n: 24.878, e: 67.004 },
+  // Karachi Port / Keamari
+  { name: 'karachi_port_west', s: 24.824, w: 66.980, n: 24.835, e: 66.995 },
+  // Clifton / Teen Talwar
+  { name: 'clifton_teen_talwar', s: 24.822, w: 67.026, n: 24.834, e: 67.039 },
+  { name: 'clifton_block_4', s: 24.808, w: 67.024, n: 24.820, e: 67.037 },
+  // Sea View Coastline
+  { name: 'sea_view_promenade', s: 24.790, w: 67.031, n: 24.802, e: 67.045 },
+];
+
+const OUT_DIR = path.resolve(process.cwd(), 'public/assets/osm');
+const SECTORS_DIR = path.join(OUT_DIR, 'sectors');
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function wgs84ToLocal(lat, lng) {
+  return {
+    x: round1((lng - KARACHI_ORIGIN.lng) * METRES_PER_DEG_LNG * WORLD_GEO_SCALE),
+    z: round1(-(lat - KARACHI_ORIGIN.lat) * METRES_PER_DEG_LAT * WORLD_GEO_SCALE),
+  };
+}
+
+function normalizeHighway(raw) {
+  const s = String(raw ?? '').toLowerCase();
+  if (s === 'motorway' || s === 'motorway_link') return 'motorway';
+  if (s === 'trunk' || s === 'trunk_link') return 'trunk';
+  if (s === 'primary' || s === 'primary_link') return 'primary';
+  if (s === 'secondary' || s === 'secondary_link') return 'secondary';
+  if (s === 'tertiary' || s === 'tertiary_link') return 'tertiary';
+  if (s === 'residential' || s === 'unclassified' || s === 'living_street') return 'residential';
+  if (s === 'service') return 'service';
+  if (s === 'footway' || s === 'pedestrian' || s === 'path') return 'footway';
+  return null;
+}
+
+function widthForClass(hw) {
+  switch (hw) {
+    case 'motorway':
+    case 'trunk':
+      return 20;
+    case 'primary':
+      return 16;
+    case 'secondary':
+      return 13;
+    case 'tertiary':
+      return 10.5;
+    case 'residential':
+      return 8.5;
+    case 'service':
+      return 6.5;
+    case 'footway':
+      return 3.0;
+    default:
+      return 8.5;
+  }
+}
+
+function lanesForClass(hw, rawLanes) {
+  const parsed = Number(rawLanes);
+  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 10) return Math.round(parsed);
+  if (hw === 'motorway' || hw === 'trunk') return 4;
+  if (hw === 'footway') return 1;
+  return 2;
+}
+
+function parseOneway(raw, junction) {
+  const s = String(raw ?? '').toLowerCase();
+  if (s === 'yes' || s === 'true' || s === '1') return { oneway: true, onewayDir: 1 };
+  if (s === '-1' || s === 'reverse') return { oneway: true, onewayDir: -1 };
+  if (junction === 'roundabout' || junction === 'circular') return { oneway: true, onewayDir: 1 };
+  return { oneway: false, onewayDir: 0 };
+}
+
+function simplifyPolyline(pts, maxPts = 18) {
+  if (pts.length <= maxPts) return pts;
+  const out = [pts[0]];
+  const step = (pts.length - 1) / (maxPts - 1);
+  for (let i = 1; i < maxPts - 1; i++) {
+    out.push(pts[Math.round(i * step)]);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+function polygonBounds(pts) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function computeOrientedBox(pts) {
+  let longest = 0;
+  let angle = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x;
+    const dz = pts[i + 1].z - pts[i].z;
+    const len = Math.hypot(dx, dz);
+    if (len > longest) {
+      longest = len;
+      angle = Math.atan2(dx, dz);
+    }
+  }
+  const cos = Math.cos(-angle);
+  const sin = Math.sin(-angle);
+  const b = polygonBounds(pts);
+  const cx = (b.minX + b.maxX) * 0.5;
+  const cz = (b.minZ + b.maxZ) * 0.5;
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const p of pts) {
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    const u = dx * cos - dz * sin;
+    const v = dx * sin + dz * cos;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  return {
+    x: round1(cx),
+    z: round1(cz),
+    w: round1(Math.max(2.5, Math.min(110, maxU - minU))),
+    d: round1(Math.max(2.5, Math.min(110, maxV - minV))),
+    rotationY: Math.round(angle * 1000) / 1000,
+  };
+}
+
+function styleHintForBuilding(tags, cx, cz) {
+  const bType = String(tags.building ?? '').toLowerCase();
+  if (['commercial', 'office', 'retail', 'hotel', 'bank'].includes(bType)) return 'commercial';
+  if (['industrial', 'warehouse', 'factory'].includes(bType)) return 'industrial';
+  if (['mosque', 'school', 'hospital', 'university', 'civic'].includes(bType)) return 'colonial';
+  if (cz > 500) return 'coastal';
+  if (Math.hypot(cx, cz) < 420) return 'colonial';
+  return 'residential';
+}
+
+function parseElements(elements) {
+  // Build node lookup table for OSM API v0.6 JSON (where ways reference node IDs)
+  const nodes = new Map();
+  for (const el of elements) {
+    if (el && el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number') {
+      nodes.set(el.id, { lat: el.lat, lon: el.lon });
+    }
+  }
+
+  const roads = [];
+  const buildings = [];
+  const parks = [];
+  const water = [];
+  const pois = [];
+  const seenIds = new Set();
+
+  for (const el of elements) {
+    if (!el || !el.tags) continue;
+    const uid = `${el.type}_${el.id}`;
+    if (seenIds.has(uid)) continue;
+    seenIds.add(uid);
+
+    if (el.type === 'node') {
+      const name = el.tags.name || el.tags['name:en'];
+      const kind = el.tags.amenity || el.tags.historic || el.tags.tourism || el.tags.shop;
+      if (name && kind && typeof el.lat === 'number' && typeof el.lon === 'number') {
+        const pt = wgs84ToLocal(el.lat, el.lon);
+        pois.push({ id: `osm_p_${el.id}`, name: String(name), kind: String(kind), x: pt.x, z: pt.z });
+      }
+      continue;
+    }
+
+    if (el.type !== 'way') continue;
+
+    // Support both Overpass `geometry` and OSM v0.6 `nodes`
+    let rawPts = null;
+    if (Array.isArray(el.geometry) && el.geometry.length >= 2) {
+      rawPts = el.geometry;
+    } else if (Array.isArray(el.nodes) && el.nodes.length >= 2) {
+      const resolved = [];
+      for (const nid of el.nodes) {
+        const n = nodes.get(nid);
+        if (n) resolved.push(n);
+      }
+      if (resolved.length >= 2) rawPts = resolved;
+    }
+    if (!rawPts) continue;
+
+    const pts = rawPts.map((g) => wgs84ToLocal(g.lat, g.lon));
+    const tags = el.tags;
+
+    if (tags.highway) {
+      const hw = normalizeHighway(tags.highway);
+      if (!hw) continue;
+      const b = polygonBounds(pts);
+      if (Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) < 2.5) continue;
+      const junction = tags.junction ? String(tags.junction).toLowerCase() : undefined;
+      const { oneway, onewayDir } = parseOneway(tags.oneway, junction);
+      const rawWidth = Number(tags.width);
+      const width = Number.isFinite(rawWidth) && rawWidth >= 2 && rawWidth <= 40
+        ? round1(Math.max(3, rawWidth * WORLD_GEO_SCALE * 2.2))
+        : widthForClass(hw);
+      const layerNum = Number(tags.layer);
+      const layer = Number.isFinite(layerNum) ? Math.max(-2, Math.min(3, Math.round(layerNum))) : 0;
+      const simp = simplifyPolyline(pts, 20);
+      roads.push({
+        id: `osm_r_${el.id}`,
+        name: String(tags.name || tags['name:en'] || hw),
+        highway: hw,
+        width,
+        lanes: lanesForClass(hw, tags.lanes),
+        oneway,
+        onewayDir,
+        ...(tags.surface ? { surface: String(tags.surface) } : {}),
+        ...(tags.bridge && tags.bridge !== 'no' ? { bridge: true } : {}),
+        ...(tags.tunnel && tags.tunnel !== 'no' ? { tunnel: true } : {}),
+        ...(layer !== 0 ? { layer } : {}),
+        ...(junction ? { junction } : {}),
+        points: simp,
+        minX: b.minX,
+        maxX: b.maxX,
+        minZ: b.minZ,
+        maxZ: b.maxZ,
+        source: 'overpass',
+      });
+    } else if (tags.building && pts.length >= 4) {
+      const b = polygonBounds(pts);
+      const spanW = b.maxX - b.minX;
+      const spanD = b.maxZ - b.minZ;
+      if (spanW < 2.2 || spanD < 2.2 || spanW > 130 || spanD > 130) continue;
+      const obb = computeOrientedBox(pts);
+      const levels = Number(tags['building:levels'] ?? 0);
+      const rawH = Number(tags.height ?? 0);
+      const h = Number.isFinite(rawH) && rawH >= 3
+        ? round1(Math.min(95, rawH))
+        : Number.isFinite(levels) && levels >= 1
+          ? round1(Math.min(95, levels * 3.5))
+          : round1(7.5 + ((Math.abs(el.id) * 7) % 14));
+      const ring = simplifyPolyline(pts, 14);
+      if (ring.length >= 2 && ring[0].x === ring[ring.length - 1].x && ring[0].z === ring[ring.length - 1].z) {
+        ring.pop();
+      }
+      buildings.push({
+        id: `osm_b_${el.id}`,
+        ...obb,
+        h,
+        ...(ring.length >= 3 ? { polygon: ring } : {}),
+        ...(tags.building !== 'yes' ? { buildingType: String(tags.building) } : {}),
+        styleHint: styleHintForBuilding(tags, obb.x, obb.z),
+        source: 'overpass',
+      });
+    } else if (
+      (tags.leisure === 'park' || tags.leisure === 'garden' || tags.landuse === 'grass' || tags.landuse === 'recreation_ground') &&
+      pts.length >= 4
+    ) {
+      const ring = simplifyPolyline(pts, 16);
+      if (ring.length >= 3) {
+        parks.push({ id: `osm_pk_${el.id}`, name: tags.name ? String(tags.name) : undefined, polygon: ring });
+      }
+    } else if (
+      (tags.natural === 'water' || tags.waterway === 'riverbank' || tags.landuse === 'basin') &&
+      pts.length >= 4
+    ) {
+      const ring = simplifyPolyline(pts, 16);
+      if (ring.length >= 3) {
+        water.push({ id: `osm_wt_${el.id}`, name: tags.name ? String(tags.name) : undefined, polygon: ring });
+      }
+    }
+  }
+
+  return { roads, buildings, parks, water, pois };
+}
+
+async function fetchOsmApiTile(tile) {
+  const url = `https://api.openstreetmap.org/api/0.6/map.json?bbox=${tile.w},${tile.s},${tile.e},${tile.n}`;
+  const resp = await fetch(url, {
+    headers: {
+      'User-Agent': 'KarachiStreetsBuilder/1.0 (https://www.openstreetmap.org/copyright)',
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status} for ${tile.name}`);
+  }
+  const json = await resp.json();
+  if (!json || !Array.isArray(json.elements)) {
+    throw new Error(`Invalid OSM JSON for ${tile.name}`);
+  }
+  return json;
+}
+
+function getSectorKey(x, z) {
+  const sx = Math.round(x / SECTOR_SIZE);
+  const sz = Math.round(z / SECTOR_SIZE);
+  return { sx, sz, key: `${sx}_${sz}` };
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const inputIdx = args.indexOf('--input');
+  const shouldFetch = args.includes('--fetch') || inputIdx === -1;
+
+  const allElements = [];
+  let timestampOsmBase = null;
+  const fetchedRegions = [];
+
+  if (inputIdx !== -1 && args[inputIdx + 1]) {
+    const raw = JSON.parse(fs.readFileSync(path.resolve(args[inputIdx + 1]), 'utf8'));
+    if (Array.isArray(raw.elements)) allElements.push(...raw.elements);
+    timestampOsmBase = raw.osm3s?.timestamp_osm_base ?? null;
+    fetchedRegions.push(path.basename(args[inputIdx + 1]));
+  } else if (shouldFetch) {
+    for (const tile of CORE_TILES) {
+      let ok = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          console.log(`[osm] fetching ${tile.name}...`);
+          const data = await fetchOsmApiTile(tile);
+          allElements.push(...data.elements);
+          fetchedRegions.push(tile.name);
+          console.log(`[osm]   got ${data.elements.length} elements`);
+          ok = true;
+          break;
+        } catch (err) {
+          console.warn(`[osm]   warn (${attempt + 1}): ${err.message}`);
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+      if (!ok) console.warn(`[osm]   skipped ${tile.name}`);
+      await new Promise((r) => setTimeout(r, 350));
+    }
+    timestampOsmBase = new Date().toISOString();
+  }
+
+  if (allElements.length === 0) {
+    console.error('[osm] No OSM elements fetched/loaded. Aborting without writing fake data.');
+    process.exit(1);
+  }
+
+  const parsed = parseElements(allElements);
+  console.log(
+    `[osm] parsed: ${parsed.roads.length} roads, ${parsed.buildings.length} buildings, ` +
+      `${parsed.parks.length} parks, ${parsed.water.length} water, ${parsed.pois.length} POIs`
+  );
+
+  // Partition into 500m sectors matching worldStreamer.ts
+  const sectorMap = new Map();
+  const ensure = (x, z) => {
+    const { sx, sz, key } = getSectorKey(x, z);
+    let rec = sectorMap.get(key);
+    if (!rec) {
+      rec = { sx, sz, key, roads: [], buildings: [], parks: [], water: [], pois: [] };
+      sectorMap.set(key, rec);
+    }
+    return rec;
+  };
+
+  for (const r of parsed.roads) {
+    const minSx = Math.round(r.minX / SECTOR_SIZE);
+    const maxSx = Math.round(r.maxX / SECTOR_SIZE);
+    const minSz = Math.round(r.minZ / SECTOR_SIZE);
+    const maxSz = Math.round(r.maxZ / SECTOR_SIZE);
+    for (let sx = minSx; sx <= maxSx; sx++) {
+      for (let sz = minSz; sz <= maxSz; sz++) {
+        const key = `${sx}_${sz}`;
+        let rec = sectorMap.get(key);
+        if (!rec) {
+          rec = { sx, sz, key, roads: [], buildings: [], parks: [], water: [], pois: [] };
+          sectorMap.set(key, rec);
+        }
+        rec.roads.push(r);
+      }
+    }
+  }
+  for (const b of parsed.buildings) ensure(b.x, b.z).buildings.push(b);
+  for (const pk of parsed.parks) {
+    const b = polygonBounds(pk.polygon);
+    ensure((b.minX + b.maxX) * 0.5, (b.minZ + b.maxZ) * 0.5).parks.push(pk);
+  }
+  for (const wt of parsed.water) {
+    const b = polygonBounds(wt.polygon);
+    ensure((b.minX + b.maxX) * 0.5, (b.minZ + b.maxZ) * 0.5).water.push(wt);
+  }
+  for (const p of parsed.pois) ensure(p.x, p.z).pois.push(p);
+
+  fs.mkdirSync(SECTORS_DIR, { recursive: true });
+  const manifestSectors = [];
+  for (const rec of sectorMap.values()) {
+    // Keep sectors lean & mobile-friendly (prioritize roads + larger footprints if dense)
+    const buildings = rec.buildings.length > 900
+      ? rec.buildings
+          .sort((a, b) => b.w * b.d - a.w * a.d)
+          .slice(0, 900)
+      : rec.buildings;
+
+    const payload = {
+      sx: rec.sx,
+      sz: rec.sz,
+      roads: rec.roads,
+      buildings,
+      parks: rec.parks,
+      water: rec.water,
+      pois: rec.pois,
+    };
+    const fileName = `${rec.sx}_${rec.sz}.json`;
+    fs.writeFileSync(path.join(SECTORS_DIR, fileName), JSON.stringify(payload));
+    manifestSectors.push({
+      key: `${rec.sx},${rec.sz}`,
+      sx: rec.sx,
+      sz: rec.sz,
+      path: `/assets/osm/sectors/${fileName}`,
+      roads: rec.roads.length,
+      buildings: buildings.length,
+      parks: rec.parks.length,
+      water: rec.water.length,
+      pois: rec.pois.length,
+    });
+  }
+
+  const manifest = {
+    version: 1,
+    source: 'OpenStreetMap contributors via api.openstreetmap.org v0.6 JSON API',
+    license: 'ODbL 1.0 (https://www.openstreetmap.org/copyright)',
+    extractedAt: new Date().toISOString(),
+    osmBaseTimestamp: timestampOsmBase,
+    origin: KARACHI_ORIGIN,
+    worldGeoScale: WORLD_GEO_SCALE,
+    sectorSize: SECTOR_SIZE,
+    regions: fetchedRegions,
+    totals: {
+      roads: parsed.roads.length,
+      buildings: parsed.buildings.length,
+      parks: parsed.parks.length,
+      water: parsed.water.length,
+      pois: parsed.pois.length,
+      sectors: manifestSectors.length,
+    },
+    sectors: manifestSectors.sort((a, b) => a.sx - b.sx || a.sz - b.sz),
+  };
+
+  fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  console.log(`[osm] wrote ${manifestSectors.length} sectors + manifest.json to public/assets/osm/`);
+}
+
+main().catch((err) => {
+  console.error('[osm] fatal:', err);
+  process.exit(1);
+});

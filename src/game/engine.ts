@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { AssetPipeline } from './assetPipeline';
-import { KarachiAudio, RADIO_STATION_LABELS, RADIO_STATION_ORDER } from './audio';
+import { KarachiAudio, LyriaTrackMeta, RADIO_STATION_LABELS, RADIO_STATION_ORDER } from './audio';
+import { KarachiMultiplayerClient, MpClientSnapshot } from './multiplayer';
 import {
   CASH_PICKUPS,
   DISTRICTS,
@@ -18,6 +21,7 @@ import {
   WORLD_LIMIT,
 } from './cityConfig';
 import { OsmKarachiStore, OsmRoadEdge } from './osmRoadData';
+import { applyLeftHandOffset, getAllowedDirs, getLeftHandLaneOffset } from './roadGraph';
 import { buildOsmKarachiEnvironment, BuiltCity } from './osmWorldEnv';
 import { CharacterHandle, createCharacter } from './characterFactory';
 import { evaluateCityLife, DriverPersonality, getDriverSpeedMult } from './cityLife';
@@ -25,14 +29,31 @@ import {
   findNearestNeighborhood,
   getCoastlineZ,
   importKarachiGeoJson,
+  isPointInCoastalWater,
   localToWgs84,
   WORLD_GEO_SCALE,
 } from './geoCoords';
+import {
+  ALL_KARACHI_BRIDGES,
+  sampleFlyoverSurfaceY,
+  worldToFlyoverLocal,
+} from './karachiStructures';
 import { MISSIONS } from './missions';
 import { KarachiPhysicsWorld, VehicleTelemetry } from './physicsWorld';
+import {
+  canObserverSpotPlayer,
+  computePolicePursuitTarget,
+  describeVehicleApb,
+  getNearestPoliceStation,
+  getPoliceTierConfig,
+  hasLineOfSight,
+  KARACHI_POLICE_RADIO_CALLS,
+  shouldOfficersDismount,
+} from './policeAi';
 import { createKarachiSky, SkySystem } from './skySystem';
 import { clearSave, loadSave, persistSave } from './storage';
 import { buildProceduralTextures, ProceduralTexturePack } from './textures';
+import { getPresetScalability, sanitizeScalabilitySettings } from './graphicsConfig';
 import {
   AssetStatusSnapshot,
   CameraPreset,
@@ -40,6 +61,7 @@ import {
   DistrictId,
   GameMode,
   GraphicsQuality,
+  GraphicsScalabilitySettings,
   HeadlightMode,
   HudSnapshot,
   LifeState,
@@ -60,10 +82,10 @@ import {
   WeaponId,
   WeatherMode,
 } from './types';
-import { pickPedestrianLine } from './npcDialogue';
+import { pickAmbientStreetLine, pickPedestrianLine, voiceRoleForNpc } from './npcDialogue';
 import { computeAvoidanceTurn, resolveCapsuleSeparation, resolvePointAgainstVehicleOBB } from './sandboxCollision';
 import { VEHICLE_SPECS } from './vehicleData';
-import { attachPoliceLightbar, createVehicleModel, PoliceLightbarHandle, VehicleModelHandle } from './vehicleFactory';
+import { attachPoliceLightbar, createVehicleModel, PoliceLightbarHandle, PoliceUnitClass, VehicleModelHandle } from './vehicleFactory';
 import { WeaponSystem } from './weaponSystem';
 import { WorldStreamer } from './worldStreamer';
 
@@ -129,6 +151,7 @@ interface Pedestrian {
   hitTimer: number;
   attackCooldown: number;
   reportedCrime: boolean;
+  pendingHeat?: number;
   fleeDirX: number;
   fleeDirZ: number;
   knockVx: number;
@@ -136,10 +159,25 @@ interface Pedestrian {
   droppedCash: boolean;
 }
 
+interface PoliceOfficerUnit {
+  handle: CharacterHandle;
+  x: number;
+  z: number;
+  heading: number;
+  hp: number;
+  maxHp: number;
+  dismountState: 'in_car' | 'dismounting' | 'tactical_cover' | 'firing' | 'remounting';
+  role: 'driver' | 'passenger';
+  attackCooldown: number;
+  shoutTimer: number;
+}
+
 interface PoliceUnit {
   id: string;
   handle: VehicleModelHandle;
   lightbar: PoliceLightbarHandle;
+  unitClass: PoliceUnitClass;
+  vehicleType: VehicleId;
   x: number;
   z: number;
   heading: number;
@@ -154,6 +192,13 @@ interface PoliceUnit {
   lastX: number;
   lastZ: number;
   reverseTimer: number;
+  isRoadblock?: boolean;
+  navWaypoints: Array<{ x: number; z: number }>;
+  navWaypointIndex: number;
+  navTimer: number;
+  officers: PoliceOfficerUnit[];
+  tacticalRole: 'box_lead' | 'pit_left' | 'pit_right' | 'flank' | 'search' | 'intercept';
+  radioCooldown: number;
 }
 
 interface StuntRampEntity {
@@ -230,6 +275,7 @@ const _quatA = new THREE.Quaternion();
 const _skyColor = new THREE.Color();
 const _horizonColor = new THREE.Color();
 const _sunColor = new THREE.Color();
+const _envTmp = new THREE.Color();
 
 const TIME_PRESET_HOURS: Record<TimePreset, number> = {
   morning: 7.4,
@@ -238,19 +284,35 @@ const TIME_PRESET_HOURS: Record<TimePreset, number> = {
   night: 21.6,
 };
 
-function detectSoftwareGl(): boolean {
+function isSoftwareGlContext(gl: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
+  if (!gl) return true;
   try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const gpu = String(gl.getParameter(param) ?? '');
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;
   }
+}
+
+function createWebGLRenderer(): THREE.WebGLRenderer {
+  const attempts: THREE.WebGLRendererParameters[] = [
+    { antialias: true, powerPreference: 'high-performance' },
+    { antialias: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false },
+    { antialias: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: false },
+  ];
+  let lastError: unknown;
+  for (const opts of attempts) {
+    try {
+      return new THREE.WebGLRenderer(opts);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Unable to create WebGL rendering context.');
 }
 
 export class GtaKarachiEngine {
@@ -271,6 +333,8 @@ export class GtaKarachiEngine {
   private hasExternalHdr = false;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private gradePass: ShaderPass | null = null;
+  private fxaaPass: ShaderPass | null = null;
   private audio = new KarachiAudio();
   private physics = new KarachiPhysicsWorld();
   private osmStore = new OsmKarachiStore();
@@ -298,6 +362,7 @@ export class GtaKarachiEngine {
   private autoCycle = true;
   private weather: WeatherMode = 'clear';
   private graphicsQuality: GraphicsQuality = 'medium';
+  private graphicsSettings: GraphicsScalabilitySettings = getPresetScalability('medium');
   private cameraPreset: CameraPreset = 'chase';
   private headlightMode: HeadlightMode = 'auto';
   private surfaceType: SurfaceType = 'asphalt';
@@ -345,6 +410,15 @@ export class GtaKarachiEngine {
   private wantedEvading = false;
   private bustAccum = 0;
   private maxPoliceAtStar = 4;
+  private policeLastKnownX = 0;
+  private policeLastKnownZ = 0;
+  private policeSearchRadius = 62;
+  private policeDispatchTimer = 0;
+  private policeHotVehicleId: string | null = null;
+  private policeHotVehicleLabel: string | null = null;
+  private policeSuspectUnknown = false;
+  private policeCommotionTimer = 0;
+  private policeHadVisual = false;
   private radioStation: RadioStationId = 'synthwave';
   private actionBanner: HudSnapshot['actionBanner'] = null;
   private actionBannerTimer = 0;
@@ -354,6 +428,42 @@ export class GtaKarachiEngine {
   private activeStuntId: string | null = null;
   private hijackCounter = 0;
   private curbRecycleTimer = 0;
+  private chaiCooldowns = new Map<string, number>();
+  private bikeLean = 0;
+  private carPitch = 0;
+  private carRoll = 0;
+  private prevCarSpeed = 0;
+  private ambientTalkTimer = 14;
+  private mp = new KarachiMultiplayerClient();
+  private mpHornActive = false;
+  private waterWarnCooldown = 0;
+  private lastSafeLandX = 0;
+  private lastSafeLandY = 0;
+  private lastSafeLandZ = 0;
+  private lastSafeLandHeading = 0;
+  private remoteAvatars = new Map<
+    string,
+    {
+      group: THREE.Group;
+      char: CharacterHandle;
+      carHandle: VehicleModelHandle | null;
+      carType: string | null;
+      carColor: string;
+      nameSprite: THREE.Sprite;
+      lastName: string;
+      rx: number;
+      ry: number;
+      rz: number;
+      rHeading: number;
+    }
+  >();
+  private roadblockActive = false;
+  private spikestrip: { x: number; z: number; heading: number; active: boolean; mesh: THREE.Group } | null = null;
+  private pausedByHidden = false;
+  private contextLost = false;
+  private envUpdateTimer = 0;
+  private minimapCacheKey = '';
+  private cachedMinimapRoads: MinimapRoad[] = [];
 
   // Rain system
   private rainLines: THREE.LineSegments | null = null;
@@ -411,8 +521,11 @@ export class GtaKarachiEngine {
     sprint: false,
     jump: false,
     horn: false,
+    boost: false,
     attack: false,
     aim: false,
+    throttleAmount: 0,
+    brakeAmount: 0,
   };
 
   // Loop & timing
@@ -437,29 +550,30 @@ export class GtaKarachiEngine {
     this.autoCycle = this.save.autoCycle;
     this.weather = this.save.weather;
     this.graphicsQuality = this.save.graphicsQuality ?? 'medium';
+    this.graphicsSettings = sanitizeScalabilitySettings(this.save.graphicsSettings, this.graphicsQuality);
     this.mobileSteerMode = this.save.mobileSteerMode ?? 'buttons';
     this.mouseSensitivity = this.save.mouseSensitivity ?? 1.0;
     this.invertMouseY = Boolean(this.save.invertMouseY);
     this.timeOfDay = TIME_PRESET_HOURS[this.save.timePreset] ?? TIME_PRESET_HOURS.golden;
     this.audio.setMuted(this.save.muted);
 
-    this.isSoftwareGl = detectSoftwareGl();
-
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    this.renderer = createWebGLRenderer();
+    this.isSoftwareGl = isSoftwareGlContext(this.renderer.getContext());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    const initW = Math.max(1, container.clientWidth || window.innerWidth || 1);
+    const initH = Math.max(1, container.clientHeight || window.innerHeight || 1);
+    this.renderer.setSize(initW, initH);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.cursor = 'grab';
+    this.renderer.domElement.style.outline = 'none';
+    this.renderer.domElement.tabIndex = -1;
     container.appendChild(this.renderer.domElement);
 
     // Scene & Fog
@@ -477,7 +591,7 @@ export class GtaKarachiEngine {
     void this.loadAvailableExternalAssets();
 
     // Camera
-    const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    const aspect = initW / initH;
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.4, 520);
 
     // 3-point warm/cool outdoor Karachi lighting rig
@@ -487,16 +601,16 @@ export class GtaKarachiEngine {
     this.sunLight = new THREE.DirectionalLight(0xffdca0, 2.2);
     this.sunLight.position.set(60, 80, 40);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
-    const d = 75;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    const d = 58;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 260;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.camera.far = 240;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -527,7 +641,7 @@ export class GtaKarachiEngine {
       (bucketKey) => this.physics.removeStaticColliders(bucketKey)
     );
     this.scene.add(this.streamer.root);
-    this.streamer.update(this.px, this.pz);
+    this.streamer.update(this.px, this.pz, false);
 
     // Player character
     this.player = createCharacter({
@@ -545,6 +659,15 @@ export class GtaKarachiEngine {
     // Spawn iconic Karachi vehicles, dense traffic, curb-parked stealable pool, police, stunt ramps & speed traps
     this.radioStation = this.save.radioStation;
     this.audio.setRadioStation(this.radioStation);
+    this.audio.setVoiceErrorCallback((msg) => {
+      if (!this.disposed) this.showToast('Voice Audio', msg, 'warn', 3.4);
+    });
+    this.mp.onRemoteHorn((evt) => {
+      const dist = Math.hypot(evt.x - this.px, evt.z - this.pz);
+      if (dist < 140) {
+        this.audio.playDistantHorn(evt.vehicleType === 'bus' ? 0.65 : evt.vehicleType === 'cd70' ? 1.35 : 1.0);
+      }
+    });
     this.spawnInitialVehicles();
     this.spawnCurbParkedPool();
     this.spawnTraffic();
@@ -586,6 +709,7 @@ export class GtaKarachiEngine {
     this.beaconGroup.visible = false;
     this.scene.add(this.beaconGroup);
 
+    this.streamer.setLowQuality(this.graphicsQuality === 'low');
     this.applyGraphicsQuality(this.graphicsQuality, false);
     this.applyEnvironment();
     this.updateSignals(0);
@@ -649,6 +773,32 @@ export class GtaKarachiEngine {
         isPlayerOwned: s.owned,
       });
     });
+
+    // Spawn 4 drivable Harbour Speedboats floating cleanly on water at iconic Karachi jetties
+    const boatSpots: Array<{ id: string; x: number; z: number; heading: number; color: string }> = [
+      { id: 'boat_basin', x: -215, z: 955, heading: Math.PI * 0.2, color: '#f1f5f9' },
+      { id: 'boat_clifton', x: 200, z: getCoastlineZ(200) + 28, heading: Math.PI * 0.5, color: '#0284c7' },
+      { id: 'boat_keamari', x: -1000, z: 750, heading: -Math.PI * 0.35, color: '#dc2626' },
+      { id: 'boat_gizri', x: 1020, z: 1450, heading: Math.PI, color: '#0f766e' },
+    ];
+    boatSpots.forEach((b) => {
+      const handle = createVehicleModel('boat', this.textures, b.color);
+      handle.group.position.set(b.x, 0.08, b.z);
+      handle.group.rotation.y = b.heading;
+      this.scene.add(handle.group);
+      this.vehicles.push({
+        id: b.id,
+        type: 'boat',
+        x: b.x,
+        z: b.z,
+        heading: b.heading,
+        speed: 0,
+        steerAngle: 0,
+        wheelSpin: 0,
+        color: b.color,
+        handle,
+      });
+    });
   }
 
   private getDensityBudgets(q: GraphicsQuality) {
@@ -674,7 +824,9 @@ export class GtaKarachiEngine {
       const px = THREE.MathUtils.lerp(a.x, b.x, frac) + Math.cos(h) * side;
       const pz = THREE.MathUtils.lerp(a.z, b.z, frac) - Math.sin(h) * side;
       if (Math.hypot(px - this.px, pz - this.pz) < 18) continue;
-      if (pz > getCoastlineZ(px) - 8) continue;
+      if (isPointInCoastalWater(px, pz, 6)) continue;
+      if (this.resolveCircleColliders(px, pz, 1.9).hit) continue;
+      if (this.vehicles.some((v) => Math.hypot(v.x - px, v.z - pz) < 5.2)) continue;
       const type = poolTypes[i % poolTypes.length];
       const color = type === 'qingqi' ? '#f5b31a' : palette[i % palette.length];
       const handle = createVehicleModel(type, this.textures, color);
@@ -698,19 +850,79 @@ export class GtaKarachiEngine {
     }
   }
 
+  private ensureSpikestripMesh(): THREE.Group {
+    if (this.spikestrip?.mesh) return this.spikestrip.mesh;
+    const g = new THREE.Group();
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const spikeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.06, 0.38), baseMat);
+    strip.position.y = 0.03;
+    g.add(strip);
+    for (let k = -3.0; k <= 3.0; k += 0.35) {
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.14, 5), spikeMat);
+      sp.position.set(k, 0.1, ((k * 7) % 0.12) - 0.06);
+      g.add(sp);
+    }
+    g.visible = false;
+    this.scene.add(g);
+    this.spikestrip = { x: 0, z: 0, heading: 0, active: false, mesh: g };
+    return g;
+  }
+
   private spawnPolicePool(): void {
     const budget = this.getDensityBudgets(this.graphicsQuality).police;
     this.maxPoliceAtStar = budget;
+    this.ensureSpikestripMesh();
+
     for (let i = 0; i < 6; i++) {
-      const handle = createVehicleModel('corolla', this.textures, '#f4f5f7');
+      // 0, 1: Sindh Police Patrol Sedan (Corolla)
+      // 2, 3: Eagle Squad Highway Interceptor (Civic Clifton RS)
+      // 4, 5: Tactical Unit / SWAT Pursuit (Reinforced Corolla)
+      const unitClass: PoliceUnitClass = i < 2 ? 'patrol' : i < 4 ? 'interceptor' : 'tactical';
+      const vehType: VehicleId = i === 2 || i === 3 ? 'civic' : 'corolla';
+      const paintColor = unitClass === 'patrol' ? '#f4f5f8' : unitClass === 'interceptor' ? '#d8e2ec' : '#1e293b';
+      const handle = createVehicleModel(vehType, this.textures, paintColor);
       handle.setDriverVisible?.(true);
-      const lightbar = attachPoliceLightbar(handle, 1.52);
+      const roofY = vehType === 'civic' ? 1.44 : 1.52;
+      const sp = VEHICLE_SPECS[vehType];
+      const lightbar = attachPoliceLightbar(handle, roofY, unitClass, sp.width, sp.length);
       handle.group.visible = false;
       this.scene.add(handle.group);
+
+      // Spawn 2 tactical officers per cruiser (driver and passenger)
+      const officers: PoliceOfficerUnit[] = [];
+      for (const role of ['driver', 'passenger'] as const) {
+        const offHandle = createCharacter({
+          shirtColor: unitClass === 'tactical' ? '#111827' : '#1e293b',
+          pantsColor: '#0f172a',
+          skinIndex: i * 2 + (role === 'driver' ? 0 : 1),
+          hasCap: true,
+          isPolice: true,
+          capColor: unitClass === 'tactical' ? '#111827' : '#0f172a',
+          shadowTex: this.textures.contactShadow,
+        });
+        offHandle.group.visible = false;
+        this.scene.add(offHandle.group);
+        officers.push({
+          handle: offHandle,
+          x: 0,
+          z: 0,
+          heading: 0,
+          hp: 120,
+          maxHp: 120,
+          dismountState: 'in_car',
+          role,
+          attackCooldown: 0,
+          shoutTimer: 0,
+        });
+      }
+
       this.police.push({
         id: `cop_${i}`,
         handle,
         lightbar,
+        unitClass,
+        vehicleType: vehType,
         x: 0,
         z: 0,
         heading: 0,
@@ -718,13 +930,19 @@ export class GtaKarachiEngine {
         wheelSpin: 0,
         active: false,
         ramCooldown: 0,
-        hp: 120,
-        maxHp: 120,
+        hp: unitClass === 'tactical' ? 180 : 130,
+        maxHp: unitClass === 'tactical' ? 180 : 130,
         disabledTimer: 0,
         stuckTimer: 0,
         lastX: 0,
         lastZ: 0,
         reverseTimer: 0,
+        navWaypoints: [],
+        navWaypointIndex: 0,
+        navTimer: 0,
+        officers,
+        tacticalRole: 'intercept',
+        radioCooldown: 0,
       });
     }
   }
@@ -776,6 +994,20 @@ export class GtaKarachiEngine {
       g.position.set(rx, 0, rz);
       g.rotation.y = nearest.heading;
       this.scene.add(g);
+      this.city.colliders.push({
+        minX: rx - 0.24,
+        maxX: rx + 0.24,
+        minZ: rz - 0.24,
+        maxZ: rz + 0.24,
+        cx: rx,
+        cz: rz,
+        halfW: 0.24,
+        halfD: 0.24,
+        rotationY: 0,
+        height: 5.2,
+        isSolid: true,
+        tag: 'speed_trap',
+      });
       this.speedTraps.push({ ...def, x: nearest.x, z: nearest.z, cooldown: 0, flashMat, mesh: g });
     }
   }
@@ -791,7 +1023,8 @@ export class GtaKarachiEngine {
     for (let i = 0; i < budget; i++) {
       const road = edges[i % edges.length];
       const segIdx = Math.min(road.points.length - 2, i % Math.max(1, road.points.length - 1));
-      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const allowedDirs = getAllowedDirs(road);
+      const dir: 1 | -1 = allowedDirs.length === 1 ? allowedDirs[0] : (i % 2 === 0 ? 1 : -1);
       const a = road.points[segIdx];
       const b = road.points[segIdx + 1];
       const t = (i * 0.27) % 0.85;
@@ -799,9 +1032,11 @@ export class GtaKarachiEngine {
       const cz = THREE.MathUtils.lerp(a.z, b.z, t);
       const baseHeading = dir === 1 ? Math.atan2(b.x - a.x, b.z - a.z) : Math.atan2(a.x - b.x, a.z - b.z);
       const type = types[i % types.length];
-      const laneOffset = Math.min(road.width * 0.28, 3.2);
-      const lx = cx - Math.cos(baseHeading) * laneOffset;
-      const lz = cz + Math.sin(baseHeading) * laneOffset;
+      const vClass = type === 'bus' ? 'bus' : type === 'qingqi' ? 'rickshaw' : (type === 'cd70' || type === 'yamaha') ? 'bike' : 'car';
+      const laneOffset = getLeftHandLaneOffset(road.width, road.oneway, vClass);
+      const lanePt = applyLeftHandOffset(cx, cz, baseHeading, laneOffset);
+      const lx = lanePt.x;
+      const lz = lanePt.z;
       const color = type === 'bus' ? '#e9eef2' : type === 'qingqi' ? '#f5b31a' : trafficColors[i % trafficColors.length];
       const handle = createVehicleModel(type, this.textures, color);
       handle.setDriverVisible?.(true);
@@ -889,8 +1124,12 @@ export class GtaKarachiEngine {
       this.physics.addStaticRamp(r.id, r.x, 1.15, r.z, r.heading, 0.29, 4.6, 9.0, 0.45);
     });
 
-    // Re-sync currently streamed near sectors into Rapier
+    // Register all 27 Greater Karachi Flyovers & Water Bridges (decks, ramps, barriers & piers)
+    this.physics.registerFlyovers(ALL_KARACHI_BRIDGES);
+
+    // Re-sync ALL currently streamed near sectors into Rapier (initial sectors built before WASM init)
     this.streamer.setDensityScale(this.getDensityBudgets(this.graphicsQuality).worldScale);
+    this.streamer.resyncAllNearColliders();
     this.streamer.update(this.px, this.pz);
     this.emitHud();
   }
@@ -1188,6 +1427,8 @@ export class GtaKarachiEngine {
   }
 
   private spawnBurst(x: number, y: number, z: number, colorHex: number, count = 8, speed = 5): void {
+    const fxScale = this.graphicsSettings.effects === 'low' ? 0.45 : this.graphicsSettings.effects === 'medium' ? 0.75 : 1.0;
+    const scaledCount = Math.max(1, Math.round(count * fxScale));
     let spawned = 0;
     for (const p of this.particles) {
       if (p.life > 0) continue;
@@ -1202,7 +1443,7 @@ export class GtaKarachiEngine {
       p.maxLife = 0.28 + Math.random() * 0.26;
       p.life = p.maxLife;
       spawned++;
-      if (spawned >= count) break;
+      if (spawned >= scaledCount) break;
     }
   }
 
@@ -1231,11 +1472,32 @@ export class GtaKarachiEngine {
 
   // ===== PUBLIC API FOR REACT SHELL =====
 
+  private focusCanvas(): void {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== this.renderer.domElement &&
+      active.tagName !== 'INPUT' &&
+      active.tagName !== 'TEXTAREA' &&
+      active.tagName !== 'SELECT' &&
+      !active.isContentEditable
+    ) {
+      active.blur();
+    }
+    try {
+      this.renderer.domElement.focus({ preventScroll: true });
+    } catch {
+      // Ignore focus errors in restricted frames
+    }
+  }
+
   public startGame(): void {
     this.audio.unlock();
     this.mode = 'playing';
     this.activeDialogue = null;
     this.camYaw = 0;
+    this.keys.clear();
+    this.focusCanvas();
     this.showToast('Welcome to Saddar', 'Press F near the Suzuki Mehran to drive', 'gold', 4);
     this.emitHud();
   }
@@ -1243,8 +1505,12 @@ export class GtaKarachiEngine {
   public setPaused(paused: boolean): void {
     if (this.mode === 'title') return;
     this.mode = paused ? 'paused' : 'playing';
+    this.keys.clear();
+    this.mouseLeftDown = false;
+    this.mouseRightDown = false;
+    this.pointerJustLocked = false;
     if (paused) {
-      this.keys.clear();
+      this.resetVirtualInput();
       this.boosting = false;
       this.isDraggingCam = false;
       this.activeCamPointerId = null;
@@ -1252,6 +1518,9 @@ export class GtaKarachiEngine {
       this.audio.updateEngine(false, 0, false);
       this.audio.updateWindAndSurface(0, false);
       this.audio.setHorn(false);
+    } else {
+      this.lastTime = performance.now();
+      this.focusCanvas();
     }
     this.emitHud();
   }
@@ -1260,6 +1529,7 @@ export class GtaKarachiEngine {
     this.mode = 'title';
     this.activeDialogue = null;
     this.keys.clear();
+    this.resetVirtualInput();
     this.boosting = false;
     this.exitPointerLock();
     this.audio.updateEngine(false, 0, false);
@@ -1326,6 +1596,7 @@ export class GtaKarachiEngine {
       this.showToast('Mouse Unlocked', 'Click canvas or press L to lock again', 'info', 2.0);
       this.emitHud();
     } else if (this.mode === 'playing') {
+      this.pointerLockFailed = false;
       this.requestPointerLockSafe(true);
     }
   }
@@ -1335,16 +1606,22 @@ export class GtaKarachiEngine {
     try {
       const fn = this.renderer.domElement.requestPointerLock;
       if (!fn) {
+        this.pointerLockFailed = true;
+        this.pointerJustLocked = false;
         if (notifyOnError) this.showToast('Drag to Look', 'Pointer lock unavailable in this browser', 'info', 2.4);
         return;
       }
       const res = fn.call(this.renderer.domElement) as unknown as Promise<void> | undefined;
       if (res && typeof res.catch === 'function') {
         res.catch(() => {
+          this.pointerLockFailed = true;
+          this.pointerJustLocked = false;
           if (notifyOnError) this.showToast('Drag to Look', 'Browser blocked mouse lock — drag mouse to orbit', 'info', 2.6);
         });
       }
     } catch {
+      this.pointerLockFailed = true;
+      this.pointerJustLocked = false;
       if (notifyOnError) this.showToast('Drag to Look', 'Browser blocked mouse lock — drag mouse to orbit', 'info', 2.6);
     }
   }
@@ -1357,36 +1634,60 @@ export class GtaKarachiEngine {
 
   private bakeOutdoorEnvironment(zenithHex: number, horizonHex: number, groundHex: number, sunHex: number): void {
     const envScene = new THREE.Scene();
-    const skySphere = new THREE.Mesh(
-      new THREE.SphereGeometry(20, 16, 12),
-      new THREE.MeshBasicMaterial({ color: horizonHex, side: THREE.BackSide })
-    );
-    envScene.add(skySphere);
 
-    const upperCap = new THREE.Mesh(
-      new THREE.SphereGeometry(19.6, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.48),
-      new THREE.MeshBasicMaterial({ color: zenithHex, side: THREE.BackSide })
-    );
-    envScene.add(upperCap);
+    // Smooth atmospheric vertical gradient dome for realistic car paint & windshield reflections
+    const gradGeo = new THREE.SphereGeometry(20, 24, 16);
+    const gradMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uZenith: { value: new THREE.Color(zenithHex) },
+        uHorizon: { value: new THREE.Color(horizonHex) },
+        uGround: { value: new THREE.Color(groundHex) },
+        uSun: { value: new THREE.Color(sunHex) },
+        uSunDir: { value: new THREE.Vector3(0.55, 0.45, -0.7).normalize() },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uGround;
+        uniform vec3 uSun;
+        uniform vec3 uSunDir;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 sky = mix(uHorizon, uZenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
+          vec3 gnd = mix(uHorizon * 0.72, uGround, pow(clamp(-d.y, 0.0, 1.0), 0.6));
+          vec3 col = d.y >= 0.0 ? sky : gnd;
+          float sunDot = max(dot(d, uSunDir), 0.0);
+          col += uSun * (pow(sunDot, 16.0) * 0.65 + pow(sunDot, 96.0) * 2.8);
+          float hBand = exp(-abs(d.y) * 8.0) * 0.25;
+          col += mix(uHorizon, uSun, 0.35) * hBand;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(gradGeo, gradMat));
 
-    const groundBounce = new THREE.Mesh(
-      new THREE.CircleGeometry(18, 16),
-      new THREE.MeshBasicMaterial({ color: groundHex, side: THREE.DoubleSide })
+    // Bright softbox reflection panels mimicking sunlit white buildings along a boulevard
+    const bouncePanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 4.5),
+      new THREE.MeshBasicMaterial({ color: horizonHex, side: THREE.DoubleSide })
     );
-    groundBounce.rotation.x = Math.PI / 2;
-    groundBounce.position.y = -3.5;
-    envScene.add(groundBounce);
-
-    const sunDisc = new THREE.Mesh(
-      new THREE.SphereGeometry(2.6, 10, 8),
-      new THREE.MeshBasicMaterial({ color: sunHex })
-    );
-    sunDisc.position.set(10, 9, -8);
-    envScene.add(sunDisc);
+    bouncePanel.position.set(-12, 3.2, 6);
+    bouncePanel.lookAt(0, 0, 0);
+    envScene.add(bouncePanel);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const prev = this.envRenderTarget;
-    this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
+    this.envRenderTarget = pmrem.fromScene(envScene, 0.03);
     this.scene.environment = this.envRenderTarget.texture;
     prev?.dispose();
     pmrem.dispose();
@@ -1453,6 +1754,7 @@ export class GtaKarachiEngine {
       civic: 'veh_civic',
       alto: 'veh_alto',
       yamaha: 'veh_yamaha',
+      boat: 'veh_boat',
     };
     for (const [vid, assetId] of Object.entries(vehMap) as Array<[VehicleId, string]>) {
       const gltf = await this.assets.loadGltfById(assetId);
@@ -1500,19 +1802,46 @@ export class GtaKarachiEngine {
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.graphicsQuality = quality;
+    this.graphicsSettings = getPresetScalability(quality);
     this.save.graphicsQuality = quality;
+    this.save.graphicsSettings = { ...this.graphicsSettings };
     persistSave(this.save);
     const budgets = this.getDensityBudgets(quality);
     this.maxPoliceAtStar = budgets.police;
+    this.streamer.setLowQuality(quality === 'low' || this.graphicsSettings.viewDistance === 'near');
     this.streamer.setDensityScale(budgets.worldScale);
     this.applyGraphicsQuality(quality, true);
     this.applyEnvironment();
     this.emitHud();
   }
 
+  public setGraphicsSetting<K extends keyof GraphicsScalabilitySettings>(
+    key: K,
+    value: GraphicsScalabilitySettings[K]
+  ): void {
+    this.graphicsSettings = {
+      ...this.graphicsSettings,
+      [key]: value,
+    };
+    this.save.graphicsSettings = { ...this.graphicsSettings };
+    persistSave(this.save);
+    this.streamer.setLowQuality(this.graphicsQuality === 'low' || this.graphicsSettings.viewDistance === 'near');
+    this.applyGraphicsQuality(this.graphicsQuality, false);
+    this.applyEnvironment();
+    this.emitHud();
+  }
+
   private applyGraphicsQuality(quality: GraphicsQuality, notify: boolean): void {
-    const w = this.container.clientWidth || window.innerWidth;
+    const w = Math.max(1, this.container.clientWidth || window.innerWidth);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    const gs = this.graphicsSettings;
+
+    this.streamer.setLowQuality(quality === 'low' || gs.viewDistance === 'near');
+
+    if (this.rainLines) {
+      const rainVerts = gs.effects === 'low' ? 280 : gs.effects === 'medium' ? 560 : 840;
+      this.rainLines.geometry.setDrawRange(0, rainVerts);
+    }
 
     if (this.isSoftwareGl) {
       this.renderer.setPixelRatio(1);
@@ -1531,14 +1860,22 @@ export class GtaKarachiEngine {
       return;
     }
 
-    const dprCap = quality === 'low' ? 1.0 : quality === 'medium' ? 1.5 : 2.0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+    const baseDpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    const dpr = Math.max(0.5, Math.min(2.0, baseDpr * gs.resolutionScale));
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
 
-    const shadowsOn = quality !== 'low';
+    const shadowsOn = gs.shadows !== 'off';
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
-    const shadowRes = quality === 'ultra' ? 2048 : 1024;
+    const shadowRes =
+      gs.shadows === 'high' ? (quality === 'ultra' ? 4096 : 2048) : gs.shadows === 'medium' ? 1024 : 512;
+    const shadowExtent = gs.shadows === 'high' ? 124 : gs.shadows === 'medium' ? 86 : 54;
+    this.sunLight.shadow.camera.left = -shadowExtent;
+    this.sunLight.shadow.camera.right = shadowExtent;
+    this.sunLight.shadow.camera.top = shadowExtent;
+    this.sunLight.shadow.camera.bottom = -shadowExtent;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
     if (this.sunLight.shadow.mapSize.x !== shadowRes) {
       this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
       if (this.sunLight.shadow.map) {
@@ -1547,28 +1884,93 @@ export class GtaKarachiEngine {
       }
     }
 
-    this.camera.far = quality === 'low' ? 320 : quality === 'medium' ? 480 : 560;
+    this.camera.far =
+      gs.viewDistance === 'near' ? 280 : gs.viewDistance === 'medium' ? 420 : gs.viewDistance === 'far' ? 560 : 700;
     this.camera.updateProjectionMatrix();
 
-    if (quality === 'ultra') {
+    const needsComposer = gs.postProcessing || gs.antiAliasing;
+    if (needsComposer) {
       if (!this.composer) {
         this.composer = new EffectComposer(this.renderer);
         this.composer.addPass(new RenderPass(this.scene, this.camera));
-        this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.35, 0.92);
+
+        const bloomStrength = quality === 'ultra' ? 0.14 : 0.08;
+        this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), bloomStrength, 0.32, 1.05);
         this.composer.addPass(this.bloomPass);
+
         this.composer.addPass(new OutputPass());
+
+        const CinematicGradeShader = {
+          uniforms: {
+            tDiffuse: { value: null },
+            uContrast: { value: 1.07 },
+            uSaturation: { value: 1.11 },
+            uVignette: { value: 0.22 },
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D tDiffuse;
+            uniform float uContrast;
+            uniform float uSaturation;
+            uniform float uVignette;
+            varying vec2 vUv;
+            void main() {
+              vec4 tex = texture2D(tDiffuse, vUv);
+              vec3 c = tex.rgb;
+              c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 1.0);
+              float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+              c = clamp(mix(vec3(luma), c, uSaturation), 0.0, 1.0);
+              vec3 shadowTint = vec3(0.96, 0.99, 1.03);
+              vec3 highTint = vec3(1.03, 1.01, 0.97);
+              c *= mix(shadowTint, highTint, smoothstep(0.18, 0.85, luma));
+              vec2 d = vUv - 0.5;
+              float vig = 1.0 - smoothstep(0.44, 0.94, length(d)) * uVignette;
+              gl_FragColor = vec4(c * vig, tex.a);
+            }
+          `,
+        };
+        this.gradePass = new ShaderPass(CinematicGradeShader);
+        this.composer.addPass(this.gradePass);
+
+        this.fxaaPass = new ShaderPass(FXAAShader);
+        this.fxaaPass.material.uniforms['resolution'].value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr));
+        this.composer.addPass(this.fxaaPass);
       } else {
         this.composer.setSize(w, h);
         this.bloomPass?.resolution.set(w, h);
+        if (this.fxaaPass) {
+          this.fxaaPass.material.uniforms['resolution'].value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr));
+        }
       }
+      if (this.bloomPass) {
+        this.bloomPass.enabled = gs.postProcessing;
+        this.bloomPass.strength = quality === 'ultra' ? 0.14 : 0.08;
+      }
+      if (this.gradePass) this.gradePass.enabled = gs.postProcessing;
+      if (this.fxaaPass) this.fxaaPass.enabled = gs.antiAliasing;
     } else if (this.composer) {
       this.composer.dispose();
       this.composer = null;
       this.bloomPass = null;
+      this.gradePass = null;
+      this.fxaaPass = null;
     }
 
     if (notify) {
-      const label = quality === 'low' ? 'Low (Battery Saver)' : quality === 'medium' ? 'Medium (Balanced)' : 'Ultra (Bloom + HD Shadows)';
+      const label =
+        quality === 'low'
+          ? 'Low (Battery Saver)'
+          : quality === 'medium'
+            ? 'Medium (Balanced)'
+            : quality === 'high'
+              ? 'High (Wide Shadows + FXAA + Grade)'
+              : 'Ultra (4K Shadows + Bloom + Grade)';
       this.showToast(`Graphics: ${label}`, undefined, 'info', 2.2);
     }
   }
@@ -1635,11 +2037,14 @@ export class GtaKarachiEngine {
   }
 
   public getFullMapRoads(): MinimapRoad[] {
-    return this.osmStore.getRoadsInBounds(-6000, 6000, -6000, 6000).map((r) => ({
-      highway: r.highway,
-      width: r.width,
-      points: r.points,
-    }));
+    return this.osmStore
+      .getRoadsInBounds(-6000, 6000, -6000, 6000)
+      .filter((r): r is OsmRoadEdge & { highway: MinimapRoad['highway'] } => r.highway !== 'footway')
+      .map((r) => ({
+        highway: r.highway,
+        width: r.width,
+        points: r.points,
+      }));
   }
 
   public teleportToCoords(worldX: number, worldZ: number, label?: string): void {
@@ -1714,11 +2119,36 @@ export class GtaKarachiEngine {
     this.emitHud();
   }
 
+  private findNearestWaterPoint(x: number, z: number): { x: number; z: number } {
+    if (isPointInCoastalWater(x, z, -3)) return { x, z };
+    // Fast radial search out to nearest creek/harbour/sea
+    for (let r = 20; r <= 1200; r += 25) {
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2;
+        const cx = THREE.MathUtils.clamp(x + Math.cos(ang) * r, -2400, 2400);
+        const cz = THREE.MathUtils.clamp(z + Math.sin(ang) * r, -2400, 2400);
+        if (isPointInCoastalWater(cx, cz, -4)) return { x: cx, z: cz };
+      }
+    }
+    return { x: -215, z: 955 }; // Boat Basin Marina fallback
+  }
+
   private spawnSelectedVehicleNearPlayer(id: VehicleId, color: string): void {
-    const targetX = this.px + Math.sin(this.pHeading + 0.9) * 4.5;
-    const targetZ = this.pz + Math.cos(this.pHeading + 0.9) * 4.5;
-    const safeX = THREE.MathUtils.clamp(targetX, -WORLD_LIMIT + 10, WORLD_LIMIT - 10);
-    const safeZ = THREE.MathUtils.clamp(targetZ, -WORLD_LIMIT + 10, getCoastlineZ(targetX) - 8);
+    let safeX: number;
+    let safeZ: number;
+    let spawnY = 0;
+    if (id === 'boat') {
+      const wp = this.findNearestWaterPoint(this.px, this.pz);
+      safeX = wp.x;
+      safeZ = wp.z;
+      spawnY = 0.08;
+      this.showToast('Boat Docked in Water', 'Speedboat placed at the nearest Karachi jetty/creek', 'info', 3.0);
+    } else {
+      const targetX = this.px + Math.sin(this.pHeading + 0.9) * 4.5;
+      const targetZ = this.pz + Math.cos(this.pHeading + 0.9) * 4.5;
+      safeX = THREE.MathUtils.clamp(targetX, -WORLD_LIMIT + 10, WORLD_LIMIT - 10);
+      safeZ = THREE.MathUtils.clamp(targetZ, -WORLD_LIMIT + 10, getCoastlineZ(targetX) - 8);
+    }
 
     const existingOwned = this.vehicles.find((v) => v.isPlayerOwned);
     if (existingOwned) {
@@ -1733,7 +2163,7 @@ export class GtaKarachiEngine {
     }
     const vid = `owned_${id}`;
     const handle = createVehicleModel(id, this.textures, color);
-    handle.group.position.set(safeX, 0, safeZ);
+    handle.group.position.set(safeX, spawnY, safeZ);
     handle.group.rotation.y = this.pHeading;
     this.scene.add(handle.group);
     this.vehicles.push({
@@ -1749,7 +2179,7 @@ export class GtaKarachiEngine {
       handle,
       isPlayerOwned: true,
     });
-    if (this.physics.ready) {
+    if (this.physics.ready && id !== 'boat') {
       this.physics.ensureVehicle(vid, id, safeX, safeZ, this.pHeading);
     }
   }
@@ -1815,22 +2245,25 @@ export class GtaKarachiEngine {
       this.physics.ensureVehicle(pv.id, pv.type, pv.x, pv.z, pv.heading);
     }
 
-    // Eject panicked driver nearby
+    // Eject panicked driver nearby who tries to call 15 unless stopped
     if (this.peds.length > 0) {
       const p = this.peds[0];
       p.x = t.x + Math.cos(t.heading) * 2.1;
       p.z = t.z - Math.sin(t.heading) * 2.1;
-      p.state = 'fleeing';
+      p.state = 'reporting';
       p.mood = 'scared';
-      p.stateTimer = 8.0;
+      p.stateTimer = 2.4;
+      p.pendingHeat = 24;
       p.fleeDirX = Math.cos(t.heading);
       p.fleeDirZ = -Math.sin(t.heading);
       p.handle.group.visible = true;
     }
 
-    this.addWantedHeat(32);
-    this.showActionBanner('Vehicle Hijacked', `${VEHICLE_SPECS[t.type].name} · Police alerted`, 'cyan', 2.4);
     this.enterVehicle(pv);
+    this.policeHotVehicleId = pv.id;
+    this.policeHotVehicleLabel = describeVehicleApb(pv.type, pv.color);
+    this.alertWitnesses(t.x, t.z, 44, false, 24);
+    this.showToast('Car Hijacked', 'Eyewitnesses dialing 15 — flee or silence caller', 'info', 2.4);
   }
 
   public cycleRadioStation(): void {
@@ -1839,13 +2272,252 @@ export class GtaKarachiEngine {
     this.save.radioStation = this.radioStation;
     persistSave(this.save);
     this.audio.setRadioStation(this.radioStation);
+    const hasLyria = Boolean(this.audio.getLyriaTrack(this.radioStation));
     this.showActionBanner(
       RADIO_STATION_LABELS[this.radioStation],
-      this.radioStation === 'off' ? 'Press R to tune Karachi FM' : 'Now Playing · Press R to switch',
+      this.radioStation === 'off'
+        ? 'Press R to tune Karachi FM'
+        : hasLyria
+          ? 'Playing Lyria 4 Track · Press R to switch'
+          : 'Live FM Groove · Open Radio Studio for Lyria 4 songs',
       'gold',
-      2.0
+      2.2
     );
     this.emitHud();
+  }
+
+  public setRadioStation(station: RadioStationId): void {
+    this.radioStation = station;
+    this.save.radioStation = station;
+    persistSave(this.save);
+    this.audio.setRadioStation(station);
+    this.emitHud();
+  }
+
+  public registerLyriaTrack(meta: LyriaTrackMeta, autoPlay = true): void {
+    this.audio.unlock();
+    this.audio.registerLyriaTrack(meta, autoPlay);
+    if (autoPlay && this.radioStation !== meta.station) {
+      this.setRadioStation(meta.station);
+    }
+    this.showToast('Lyria 4 Track Ready', `${RADIO_STATION_LABELS[meta.station]} updated`, 'green', 2.6);
+  }
+
+  public getLyriaTrack(station: RadioStationId): LyriaTrackMeta | null {
+    return this.audio.getLyriaTrack(station);
+  }
+
+  public setAudioVolumes(music: number, sfx: number, voice: number): void {
+    this.audio.setVolumes(music, sfx, voice);
+  }
+
+  public getAudioVolumes(): { music: number; sfx: number; voice: number } {
+    return this.audio.getVolumes();
+  }
+
+  public previewNpcVoice(text: string, role: 'calm' | 'vendor' | 'police' | 'dispatch' = 'vendor'): void {
+    void this.audio.speakNpcLine(text, role, role === 'dispatch');
+  }
+
+  public getMpSnapshot(): MpClientSnapshot {
+    return this.mp.getSnapshot();
+  }
+
+  public subscribeMp(cb: (snap: MpClientSnapshot) => void): () => void {
+    return this.mp.subscribe(cb);
+  }
+
+  public connectMp(name: string, room: string): void {
+    this.mp.connect(name, room, {
+      x: this.px,
+      y: this.py,
+      z: this.pz,
+      heading: this.pHeading,
+      speed: this.activeVehicle ? this.activeVehicle.speed : Math.hypot(this.pvx, this.pvz),
+      inVehicle: Boolean(this.activeVehicle),
+      vehicleType: this.activeVehicle?.type ?? null,
+      vehicleColor: this.activeVehicle?.color ?? '#f5a623',
+      district: DISTRICTS[getDistrictAt(this.px, this.pz)].name,
+      pose: this.activeVehicle ? 'drive' : 'idle',
+      wantedStars: this.wantedStars,
+    });
+  }
+
+  public disconnectMp(): void {
+    this.mp.disconnect();
+    this.clearRemoteAvatars();
+  }
+
+  public sendMpChat(text: string): void {
+    this.mp.sendChat(text);
+  }
+
+  private createNameSprite(label: string, color: string): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(12, 12, 232, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.font = 'bold 22px system-ui, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label.slice(0, 18), 128, 33);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(3.2, 0.8, 1);
+    sprite.position.set(0, 2.55, 0);
+    return sprite;
+  }
+
+  private clearRemoteAvatars(): void {
+    for (const av of this.remoteAvatars.values()) {
+      this.scene.remove(av.group);
+      const sm = av.nameSprite.material as THREE.SpriteMaterial;
+      sm.map?.dispose();
+      sm.dispose();
+    }
+    this.remoteAvatars.clear();
+  }
+
+  private updateRemotePlayers(dt: number): void {
+    if (this.mp.isConnected()) {
+      const moving = this.activeVehicle ? Math.abs(this.activeVehicle.speed) > 0.3 : Math.hypot(this.pvx, this.pvz) > 0.3;
+      this.mp.sendMove({
+        x: this.px,
+        y: this.py,
+        z: this.pz,
+        heading: this.pHeading,
+        speed: this.activeVehicle ? this.activeVehicle.speed : Math.hypot(this.pvx, this.pvz),
+        inVehicle: Boolean(this.activeVehicle),
+        vehicleType: this.activeVehicle?.type ?? null,
+        vehicleColor: this.activeVehicle?.color ?? '#f5a623',
+        district: DISTRICTS[getDistrictAt(this.px, this.pz)].name,
+        pose: this.activeVehicle ? 'drive' : moving ? 'run' : 'idle',
+        wantedStars: this.wantedStars,
+      });
+    }
+
+    const remotes = this.mp.getRemotePlayers();
+    const seen = new Set<string>();
+
+    for (const rp of remotes) {
+      seen.add(rp.id);
+      let av = this.remoteAvatars.get(rp.id);
+      if (!av) {
+        const group = new THREE.Group();
+        const char = createCharacter({
+          shirtColor: rp.accent,
+          pantsColor: '#1f2937',
+          skinIndex: 1,
+          hasCap: true,
+          shadowTex: this.textures.contactShadow,
+        });
+        group.add(char.group);
+        const nameSprite = this.createNameSprite(rp.name, rp.accent);
+        group.add(nameSprite);
+        group.position.set(rp.x, rp.y, rp.z);
+        group.rotation.y = rp.heading;
+        this.scene.add(group);
+        av = {
+          group,
+          char,
+          carHandle: null,
+          carType: null,
+          carColor: rp.vehicleColor,
+          nameSprite,
+          lastName: rp.name,
+          rx: rp.x,
+          ry: rp.y,
+          rz: rp.z,
+          rHeading: rp.heading,
+        };
+        this.remoteAvatars.set(rp.id, av);
+      }
+
+      // Refresh nameplate if player changed name
+      if (av.lastName !== rp.name) {
+        const oldMat = av.nameSprite.material as THREE.SpriteMaterial;
+        oldMat.map?.dispose();
+        oldMat.dispose();
+        av.group.remove(av.nameSprite);
+        av.nameSprite = this.createNameSprite(rp.name, rp.accent);
+        av.group.add(av.nameSprite);
+        av.lastName = rp.name;
+      }
+
+      // Swap character <-> vehicle model when remote player enters/exits a car
+      if (rp.inVehicle && rp.vehicleType) {
+        av.char.group.visible = false;
+        av.nameSprite.position.y = rp.vehicleType === 'bus' ? 4.1 : 2.65;
+        if (av.carType !== rp.vehicleType || av.carColor !== rp.vehicleColor) {
+          if (av.carHandle) {
+            av.group.remove(av.carHandle.group);
+            av.carHandle = null;
+          }
+          const vid = rp.vehicleType as VehicleId;
+          const handle = createVehicleModel(vid, this.textures, rp.vehicleColor);
+          handle.setDriverVisible?.(true);
+          av.group.add(handle.group);
+          av.carHandle = handle;
+          av.carType = rp.vehicleType;
+          av.carColor = rp.vehicleColor;
+        }
+        if (av.carHandle) {
+          for (const w of av.carHandle.wheels) {
+            w.rotation.x += rp.speed * dt * 2.2;
+          }
+        }
+      } else {
+        if (av.carHandle) {
+          av.group.remove(av.carHandle.group);
+          av.carHandle = null;
+          av.carType = null;
+        }
+        av.char.group.visible = true;
+        av.nameSprite.position.y = 2.45;
+        av.char.setPose('none', 0);
+        const moving = Math.abs(rp.speed) > 0.35 || rp.pose === 'run';
+        const swing = moving ? Math.sin(this.elapsed * 9.5) * 0.65 : 0;
+        av.char.leftLeg.rotation.x = swing;
+        av.char.rightLeg.rotation.x = -swing;
+        av.char.leftArm.rotation.x = -swing * 0.7;
+        av.char.rightArm.rotation.x = swing * 0.7;
+      }
+
+      // Smooth damped interpolation
+      av.rx = THREE.MathUtils.damp(av.rx, rp.x, 10, dt);
+      av.ry = THREE.MathUtils.damp(av.ry, rp.y, 10, dt);
+      av.rz = THREE.MathUtils.damp(av.rz, rp.z, 10, dt);
+      let dH = rp.heading - av.rHeading;
+      while (dH > Math.PI) dH -= Math.PI * 2;
+      while (dH < -Math.PI) dH += Math.PI * 2;
+      av.rHeading += dH * (1 - Math.exp(-10 * dt));
+
+      av.group.position.set(av.rx, av.ry, av.rz);
+      av.group.rotation.y = av.rHeading;
+    }
+
+    for (const [id, av] of this.remoteAvatars.entries()) {
+      if (!seen.has(id)) {
+        this.scene.remove(av.group);
+        const sm = av.nameSprite.material as THREE.SpriteMaterial;
+        sm.map?.dispose();
+        sm.dispose();
+        this.remoteAvatars.delete(id);
+      }
+    }
   }
 
   public toggleFareMode(): void {
@@ -1904,24 +2576,51 @@ export class GtaKarachiEngine {
     this.actionBannerTimer = duration;
   }
 
-  private addWantedHeat(amount: number): void {
+  private addWantedHeat(
+    amount: number,
+    directPoliceSight = false,
+    reportX = this.px,
+    reportZ = this.pz
+  ): void {
     if (this.lifeState !== 'alive') return;
     this.wantedHeat = Math.min(100, this.wantedHeat + amount);
+    this.policeLastKnownX = reportX;
+    this.policeLastKnownZ = reportZ;
+
+    if (this.activeVehicle && (directPoliceSight || this.wantedStars > 0)) {
+      this.policeHotVehicleId = this.activeVehicle.id;
+      this.policeHotVehicleLabel = describeVehicleApb(this.activeVehicle.type, this.activeVehicle.color);
+      this.policeSuspectUnknown = false;
+    } else if (directPoliceSight) {
+      this.policeSuspectUnknown = false;
+    }
+
     const nextStars = Math.min(5, Math.floor(this.wantedHeat / 20));
+    const tier = getPoliceTierConfig(nextStars);
     if (nextStars > this.wantedStars) {
+      const wasZero = this.wantedStars === 0;
       this.wantedStars = nextStars;
       this.wantedEvading = false;
-      this.wantedEvadeTimer = 14 + nextStars * 4;
+      this.wantedEvadeTimer = tier.evadeSeconds;
+      this.policeSearchRadius = tier.searchRadius;
+      if (wasZero) {
+        this.policeDispatchTimer = directPoliceSight ? 0.3 : tier.dispatchDelaySec;
+      }
+      const { station } = getNearestPoliceStation(reportX, reportZ);
+      const apbPart = this.policeHotVehicleLabel ? ` · APB: ${this.policeHotVehicleLabel}` : '';
       this.showActionBanner(
         `${nextStars}★ Wanted`,
-        nextStars >= 3 ? 'Police chase escalating · Find Pay n Spray' : 'Evade patrol cruisers or repaint vehicle',
+        `${tier.agencyLabel} · ${station.name}${apbPart}`,
         'red',
-        2.5
+        2.9
       );
-      this.activatePoliceUnits();
+      if (this.policeDispatchTimer <= 0) {
+        this.activatePoliceUnits();
+      }
     } else if (this.wantedStars > 0) {
       this.wantedEvading = false;
-      this.wantedEvadeTimer = Math.max(this.wantedEvadeTimer, 12);
+      this.policeSearchRadius = tier.searchRadius;
+      this.wantedEvadeTimer = Math.max(this.wantedEvadeTimer, tier.evadeSeconds * 0.85);
     }
   }
 
@@ -1935,16 +2634,35 @@ export class GtaKarachiEngine {
     this.wantedEvading = false;
     this.wantedEvadeTimer = 0;
     this.bustAccum = 0;
+    this.policeDispatchTimer = 0;
+    this.policeHotVehicleId = null;
+    this.policeHotVehicleLabel = null;
+    this.policeSuspectUnknown = false;
+    this.policeCommotionTimer = 0;
+    this.policeHadVisual = false;
+    this.roadblockActive = false;
     this.police.forEach((c) => {
       c.active = false;
+      c.isRoadblock = false;
       c.speed = 0;
       c.hp = c.maxHp;
       c.disabledTimer = 0;
       c.stuckTimer = 0;
       c.reverseTimer = 0;
+      c.navWaypoints = [];
+      c.navWaypointIndex = 0;
       c.handle.group.visible = false;
       c.lightbar.update(false, 0);
+      c.officers.forEach((off) => {
+        off.dismountState = 'in_car';
+        off.hp = off.maxHp;
+        off.handle.group.visible = false;
+      });
     });
+    if (this.spikestrip) {
+      this.spikestrip.active = false;
+      this.spikestrip.mesh.visible = false;
+    }
     if (this.physics.ready) {
       this.physics.syncPoliceProxies([]);
     }
@@ -1953,7 +2671,7 @@ export class GtaKarachiEngine {
 
   private findSafePoliceSpawn(minDist: number, maxDist: number, ignoreId?: string): { x: number; z: number } | null {
     const isClear = (sx: number, sz: number): boolean => {
-      if (sz >= getCoastlineZ(sx) - 10) return false;
+      if (isPointInCoastalWater(sx, sz, 8)) return false;
       const dPlayer = Math.hypot(sx - this.px, sz - this.pz);
       if (dPlayer < minDist || dPlayer > maxDist) return false;
       if (this.resolveCircleColliders(sx, sz, 2.0).hit) return false;
@@ -1964,27 +2682,34 @@ export class GtaKarachiEngine {
       return true;
     };
 
-    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, maxDist + 65);
-    const candidates: Array<{ x: number; z: number }> = [];
+    const { station } = getNearestPoliceStation(this.policeLastKnownX || this.px, this.policeLastKnownZ || this.pz);
+    const edges = this.osmStore.getTrafficEdgesNear(this.px, this.pz, maxDist + 75);
+    const candidates: Array<{ x: number; z: number; score: number }> = [];
     for (let i = 0; i < edges.length; i++) {
       const pts = edges[i].points;
       if (pts.length === 0) continue;
       const step = Math.max(1, Math.floor(pts.length / 3));
       for (let j = 0; j < pts.length; j += step) {
         const pt = pts[j];
-        if (isClear(pt.x, pt.z)) candidates.push({ x: pt.x, z: pt.z });
+        if (isClear(pt.x, pt.z)) {
+          // Prefer arterial roads coming from the direction of the nearest Police Station
+          const stationDist = Math.hypot(pt.x - station.x, pt.z - station.z);
+          candidates.push({ x: pt.x, z: pt.z, score: stationDist + Math.random() * 45 });
+        }
       }
     }
     if (candidates.length > 0) {
-      return candidates[Math.floor(Math.random() * candidates.length)];
+      candidates.sort((a, b) => a.score - b.score);
+      const topPick = candidates[Math.floor(Math.random() * Math.min(4, candidates.length))];
+      return { x: topPick.x, z: topPick.z };
     }
 
     // Ring fallback: inland + building-free + spaced
-    const baseAngle = Math.random() * Math.PI * 2;
+    const baseAngle = Math.atan2(station.z - this.pz, station.x - this.px);
     const dists = [
-      THREE.MathUtils.clamp((minDist + maxDist) * 0.5, 48, 115),
-      minDist + 10,
-      maxDist - 10,
+      THREE.MathUtils.clamp((minDist + maxDist) * 0.5, 65, 145),
+      minDist + 12,
+      maxDist - 12,
     ];
     for (const r of dists) {
       for (let k = 0; k < 16; k++) {
@@ -1998,25 +2723,35 @@ export class GtaKarachiEngine {
   }
 
   private activatePoliceUnits(): void {
-    const needed = Math.min(this.maxPoliceAtStar, Math.max(1, this.wantedStars + 1));
+    const tier = getPoliceTierConfig(this.wantedStars);
+    const needed = Math.min(this.maxPoliceAtStar, Math.max(1, tier.maxCruisers));
     let activeCount = this.police.filter((c) => c.active && c.disabledTimer <= 0).length;
     if (activeCount >= needed) return;
     for (const cop of this.police) {
-      if (cop.active) continue;
+      if (cop.active || cop.isRoadblock) continue;
       if (activeCount >= needed) break;
-      const spawn = this.findSafePoliceSpawn(45, 135, cop.id);
+      const spawn = this.findSafePoliceSpawn(68, 155, cop.id);
       if (!spawn) continue;
       cop.x = spawn.x;
       cop.z = spawn.z;
       cop.lastX = spawn.x;
       cop.lastZ = spawn.z;
-      cop.heading = Math.atan2(this.px - spawn.x, this.pz - spawn.z);
-      cop.speed = 11;
+      cop.heading = Math.atan2(this.policeLastKnownX - spawn.x, this.policeLastKnownZ - spawn.z);
+      cop.speed = 13;
       cop.hp = cop.maxHp;
       cop.disabledTimer = 0;
       cop.stuckTimer = 0;
       cop.reverseTimer = 0;
-      cop.ramCooldown = 0.6;
+      cop.navWaypoints = [];
+      cop.navWaypointIndex = 0;
+      cop.navTimer = 0;
+      cop.radioCooldown = 0;
+      cop.officers.forEach((off) => {
+        off.dismountState = 'in_car';
+        off.hp = off.maxHp;
+        off.handle.group.visible = false;
+        off.attackCooldown = 0;
+      });
       cop.active = true;
       cop.handle.group.visible = true;
       cop.handle.group.position.set(spawn.x, 0, spawn.z);
@@ -2110,18 +2845,44 @@ export class GtaKarachiEngine {
     const nearTraffic = this.findNearestTraffic(5.2);
     const nearNpc = this.findNearestNpc(4.6);
     const nearPed = this.findNearestPedestrianInteract(4.2);
+    const nearChai = this.streamer.getChaiSpotsNear(this.px, this.pz, 2.2)[0] ?? null;
 
-    type Candidate = { dist: number; kind: 'veh' | 'traffic' | 'npc' | 'ped' };
+    type Candidate = { dist: number; kind: 'veh' | 'traffic' | 'npc' | 'ped' | 'chai' };
     const candidates: Candidate[] = [];
     if (nearVeh) candidates.push({ dist: Math.hypot(nearVeh.x - this.px, nearVeh.z - this.pz), kind: 'veh' });
     if (nearTraffic) candidates.push({ dist: Math.hypot(nearTraffic.x - this.px, nearTraffic.z - this.pz), kind: 'traffic' });
     if (nearNpc) candidates.push({ dist: Math.hypot(nearNpc.x - this.px, nearNpc.z - this.pz), kind: 'npc' });
     if (nearPed) candidates.push({ dist: Math.hypot(nearPed.x - this.px, nearPed.z - this.pz), kind: 'ped' });
+    if (nearChai) candidates.push({ dist: Math.hypot(nearChai.x - this.px, nearChai.z - this.pz), kind: 'chai' });
     if (candidates.length === 0) return;
 
     candidates.sort((a, b) => a.dist - b.dist);
     const winner = candidates[0].kind;
 
+    if (winner === 'chai' && nearChai) {
+      const readyAt = this.chaiCooldowns.get(nearChai.id) ?? 0;
+      if (this.elapsed < readyAt) {
+        const waitS = Math.ceil(readyAt - this.elapsed);
+        this.showToast('Chai brewing', `Try again in ${waitS}s`, 'info', 1.8);
+        return;
+      }
+      if (this.save.money < 40) {
+        this.showToast('Not enough cash', 'Chai costs Rs. 40', 'warn', 2.0);
+        return;
+      }
+      if (this.health >= 100) {
+        this.showToast('Full health', 'Already feeling sharp', 'info', 1.6);
+        return;
+      }
+      this.save.money -= 40;
+      persistSave(this.save);
+      this.health = Math.min(100, this.health + 25);
+      this.chaiCooldowns.set(nearChai.id, this.elapsed + 20);
+      this.audio.playPickup?.();
+      this.showToast('Chai Rs. 40', '+25 HP restored', 'green', 2.0);
+      this.emitHud();
+      return;
+    }
     if (winner === 'veh' && nearVeh) {
       if (this.physics.ready && nearVeh.isCurbSpawn) {
         this.physics.ensureVehicle(nearVeh.id, nearVeh.type, nearVeh.x, nearVeh.z, nearVeh.heading);
@@ -2150,6 +2911,8 @@ export class GtaKarachiEngine {
         text: line,
         missionId: nearNpc.mood === 'normal' ? nearNpc.def.missionId : undefined,
       };
+      const npcRole = nearNpc.mood === 'angry' ? 'angry' : nearNpc.mood === 'scared' ? 'scared' : 'calm';
+      void this.audio.speakNpcLine(line, npcRole, false);
       this.emitHud();
       return;
     }
@@ -2160,11 +2923,13 @@ export class GtaKarachiEngine {
         nearPed.state = 'talking';
         nearPed.stateTimer = 4.2;
       }
+      const line = pickPedestrianLine(nearPed.personality, nearPed.mood);
       this.activeDialogue = {
         name: nearPed.name,
         role: nearPed.role,
-        text: pickPedestrianLine(nearPed.personality, nearPed.mood),
+        text: line,
       };
+      void this.audio.speakNpcLine(line, voiceRoleForNpc(nearPed.personality, nearPed.mood), false);
       this.emitHud();
     }
   }
@@ -2297,11 +3062,41 @@ export class GtaKarachiEngine {
         break;
       }
     }
+    if (!hitAny) {
+      for (const cop of this.police) {
+        if (!cop.active) continue;
+        for (const off of cop.officers) {
+          if (off.dismountState === 'in_car' || off.hp <= 0) continue;
+          const dx = off.x - this.px;
+          const dz = off.z - this.pz;
+          const d = Math.hypot(dx, dz);
+          if (d > maxReach || d < 0.05) continue;
+          const dot = (dx * fwdX + dz * fwdZ) / d;
+          if (dot < 0.3) continue;
+          off.hp = Math.max(0, off.hp - (isKick ? 42 : 28));
+          this.weapons.registerTargetHit('Sindh Police Officer', off.hp, off.maxHp);
+          this.spawnBurst(off.x, 1.1, off.z, 0xf5b31a, 5, 3.6);
+          if (off.hp <= 0) {
+            off.dismountState = 'tactical_cover';
+            off.handle.setPose('knockdown', 1);
+            this.save.money += 85;
+            persistSave(this.save);
+            this.showToast('+Rs. 85', 'Officer downed · Cash dropped', 'green', 1.8);
+          } else {
+            off.handle.setPose('hit', 1);
+          }
+          this.addWantedHeat(24, true, off.x, off.z);
+          hitAny = true;
+          break;
+        }
+        if (hitAny) break;
+      }
+    }
     if (hitAny) {
       this.audio.playPunch(isKick);
       this.audio.playHitConfirm();
       this.cameraShake = Math.max(this.cameraShake, isKick ? 0.24 : 0.12);
-      this.alertWitnesses(this.px, this.pz, 28, false);
+      this.alertWitnesses(this.px, this.pz, 30, false, 16);
     }
   }
 
@@ -2418,6 +3213,35 @@ export class GtaKarachiEngine {
       }
     }
 
+    let hitOfficer: PoliceOfficerUnit | null = null;
+    for (const cop of this.police) {
+      if (!cop.active) continue;
+      for (const off of cop.officers) {
+        if (off.dismountState === 'in_car' || off.hp <= 0) continue;
+        const t = this.intersectRayCylinder(
+          rayOrigin.x,
+          rayOrigin.y,
+          rayOrigin.z,
+          aimDir.x,
+          aimDir.y,
+          aimDir.z,
+          off.x,
+          off.z,
+          0.1,
+          2.05,
+          0.48,
+          bestDist
+        );
+        if (t !== null) {
+          bestDist = t;
+          hitOfficer = off;
+          hitPed = null;
+          hitNpc = null;
+          endPoint.copy(rayOrigin).addScaledVector(aimDir, t);
+        }
+      }
+    }
+
     // Orient character and raise arm IMMEDIATELY before sampling barrel tip for muzzle VFX
     const horizYaw = Math.atan2(endPoint.x - this.px, endPoint.z - this.pz);
     this.pHeading = Math.hypot(endPoint.x - this.px, endPoint.z - this.pz) > 0.25 ? horizYaw : Math.atan2(aimDir.x, aimDir.z);
@@ -2440,13 +3264,14 @@ export class GtaKarachiEngine {
           endPoint.copy(mHit.point);
           hitPed = null;
           hitNpc = null;
+          hitOfficer = null;
         }
       }
     }
 
     this.weapons.triggerMuzzleVfx(muzzle, endPoint);
-    this.alertWitnesses(this.px, this.pz, 55, true);
-    this.addWantedHeat(10);
+    this.policeCommotionTimer = 3.5;
+    this.alertWitnesses(this.px, this.pz, 58, true, 18);
 
     if (hitPed) {
       this.damagePedestrian(hitPed, 42, aimDir.x, aimDir.z, 6.5, true);
@@ -2462,12 +3287,30 @@ export class GtaKarachiEngine {
       this.emitHud();
       return;
     }
+    if (hitOfficer) {
+      hitOfficer.hp = Math.max(0, hitOfficer.hp - 44);
+      this.weapons.registerTargetHit('Sindh Police Officer', hitOfficer.hp, hitOfficer.maxHp);
+      this.audio.playHitConfirm();
+      this.spawnBurst(endPoint.x, endPoint.y, endPoint.z, 0xef4444, 7, 4.5);
+      if (hitOfficer.hp <= 0) {
+        hitOfficer.dismountState = 'tactical_cover';
+        hitOfficer.handle.setPose('knockdown', 1);
+        this.save.money += 95;
+        persistSave(this.save);
+        this.showToast('+Rs. 95', 'Officer downed · Cash dropped', 'green', 1.8);
+      } else {
+        hitOfficer.handle.setPose('hit', 1);
+      }
+      this.addWantedHeat(28, true, hitOfficer.x, hitOfficer.z);
+      this.emitHud();
+      return;
+    }
     if (worldHit) {
       if (worldHit.kind === 'traffic' && worldHit.id) {
         const car = this.traffic.find((c) => c.id === worldHit.id);
         if (car) {
           car.stunTimer = 2.6;
-          this.addWantedHeat(14);
+          this.alertWitnesses(car.x, car.z, 44, true, 16);
         }
       } else if (worldHit.kind === 'police') {
         let cop = worldHit.id ? this.police.find((c) => c.id === worldHit.id && c.active) : undefined;
@@ -2487,7 +3330,7 @@ export class GtaKarachiEngine {
           cop.hp = Math.max(0, cop.hp - 34);
           this.weapons.registerTargetHit('Police Cruiser', cop.hp, cop.maxHp);
           this.audio.playHitConfirm();
-          this.addWantedHeat(20);
+          this.addWantedHeat(24, true);
           if (wasAlive && cop.hp <= 0) {
             cop.disabledTimer = 10;
             cop.speed = 0;
@@ -2497,7 +3340,7 @@ export class GtaKarachiEngine {
             this.showToast('Cruiser Disabled', 'Unit knocked out of chase', 'gold', 2.0);
           }
         } else {
-          this.addWantedHeat(20);
+          this.addWantedHeat(22, true);
         }
       } else if (worldHit.kind === 'prop') {
         this.physics.pushPropsNear(endPoint.x, endPoint.y, endPoint.z, aimDir.x * 16, aimDir.z * 16, 1.4);
@@ -2524,6 +3367,17 @@ export class GtaKarachiEngine {
       if (d < bestD) {
         bestD = d;
         best = n;
+      }
+    }
+    for (const cop of this.police) {
+      if (!cop.active) continue;
+      for (const off of cop.officers) {
+        if (off.dismountState === 'in_car' || off.hp <= 0) continue;
+        const d = Math.hypot(off.x - this.px, off.z - this.pz);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: off.x, z: off.z };
+        }
       }
     }
     return best;
@@ -2553,6 +3407,7 @@ export class GtaKarachiEngine {
     if (p.hp <= 0 || heavy) {
       p.state = 'knockdown';
       p.stateTimer = p.hp <= 0 ? 5.5 : 2.2;
+      p.pendingHeat = 0; // Silenced witness cannot finish 15 call
       p.mood = p.personality === 'tough' || p.personality === 'police' ? 'angry' : 'scared';
       if (p.hp <= 0 && !p.droppedCash) {
         p.droppedCash = true;
@@ -2561,17 +3416,18 @@ export class GtaKarachiEngine {
         persistSave(this.save);
         this.showToast(`+Rs. ${drop}`, 'Dropped cash picked up', 'green', 1.6);
       }
-      if (p.personality === 'police') this.addWantedHeat(28);
-      else this.addWantedHeat(14);
+      if (p.personality === 'police') this.addWantedHeat(28, true, p.x, p.z);
+      else this.alertWitnesses(p.x, p.z, 34, false, 18);
       return;
     }
 
     p.hitTimer = 0.25;
+    p.pendingHeat = 0;
     if (p.personality === 'tough' || p.personality === 'police') {
       p.state = 'fighting';
       p.mood = 'angry';
       p.stateTimer = 14;
-      if (p.personality === 'police') this.addWantedHeat(26);
+      if (p.personality === 'police') this.addWantedHeat(26, true, p.x, p.z);
     } else {
       p.state = 'stunned';
       p.mood = 'scared';
@@ -2591,38 +3447,59 @@ export class GtaKarachiEngine {
     if (n.hp <= 0 || heavy) {
       n.state = 'knockdown';
       n.stateTimer = n.hp <= 0 ? 5.0 : 2.1;
-      this.addWantedHeat(20);
+      this.alertWitnesses(n.x, n.z, 36, false, 20);
     } else {
       n.state = 'defending';
       n.stateTimer = 4.0;
       n.hitTimer = 0.25;
-      this.addWantedHeat(12);
+      this.alertWitnesses(n.x, n.z, 30, false, 14);
     }
   }
 
-  private alertWitnesses(x: number, z: number, radius: number, gunshot: boolean): void {
+  private alertWitnesses(x: number, z: number, radius: number, gunshot: boolean, crimeHeat = 16): void {
+    const nearCols = this.streamer.getExtraCollidersNear(x, z, radius + 12);
+    const cols = nearCols.length > 0 ? this.city.colliders.concat(nearCols) : this.city.colliders;
+    let reportersTriggered = 0;
+
     for (const p of this.peds) {
-      if (!p.handle.group.visible || p.state === 'knockdown' || p.hp <= 0) continue;
+      if (!p.handle.group.visible || p.state === 'knockdown' || p.state === 'stunned' || p.hp <= 0) continue;
       const dx = p.x - x;
       const dz = p.z - z;
       const d = Math.hypot(dx, dz);
       if (d > radius || d < 0.1) continue;
+
+      const seesIncident = hasLineOfSight(p.x, p.z, x, z, cols);
       if (p.personality === 'police') {
-        p.state = 'fighting';
-        p.mood = 'angry';
-        p.stateTimer = 16;
-        if (gunshot) this.addWantedHeat(18);
+        if (seesIncident || (gunshot && d < 42)) {
+          p.state = 'fighting';
+          p.mood = 'angry';
+          p.stateTimer = 16;
+          this.addWantedHeat(Math.max(20, crimeHeat), true, x, z);
+        }
+        continue;
+      }
+
+      if (!seesIncident && !(gunshot && d < radius * 0.55)) continue;
+
+      if (!p.reportedCrime && seesIncident && reportersTriggered < 2 && (gunshot || crimeHeat >= 15)) {
+        p.state = 'reporting';
+        p.mood = 'scared';
+        p.stateTimer = 2.4;
+        p.pendingHeat = Math.max(p.pendingHeat ?? 0, crimeHeat);
+        p.fleeDirX = dx / d;
+        p.fleeDirZ = dz / d;
+        reportersTriggered++;
       } else if (gunshot || p.personality === 'timid' || p.personality === 'calm') {
         p.state = 'fleeing';
         p.mood = 'scared';
         p.stateTimer = 6.5;
         p.fleeDirX = dx / d;
         p.fleeDirZ = dz / d;
-        if (!p.reportedCrime && gunshot) {
-          p.reportedCrime = true;
-          this.addWantedHeat(14);
-        }
       }
+    }
+
+    if (reportersTriggered > 0 && this.wantedStars === 0) {
+      this.showToast('Witness Dialing 15', 'Stop caller or escape area before dispatch', 'warn', 2.0);
     }
   }
 
@@ -2856,6 +3733,25 @@ export class GtaKarachiEngine {
     }
   }
 
+  public resetVirtualInput(): void {
+    this.virtualInput.moveX = 0;
+    this.virtualInput.moveY = 0;
+    this.virtualInput.throttle = false;
+    this.virtualInput.brake = false;
+    this.virtualInput.steerLeft = false;
+    this.virtualInput.steerRight = false;
+    this.virtualInput.handbrake = false;
+    this.virtualInput.sprint = false;
+    this.virtualInput.jump = false;
+    this.virtualInput.horn = false;
+    this.virtualInput.boost = false;
+    this.virtualInput.attack = false;
+    this.virtualInput.aim = false;
+    this.virtualInput.throttleAmount = 0;
+    this.virtualInput.brakeAmount = 0;
+    this.lastVirtualAttack = false;
+  }
+
   public rotateCameraBy(dx: number, dy = 0): void {
     const yawStep = dx * 0.0048 * this.mouseSensitivity;
     const pitchSign = this.invertMouseY ? -1 : 1;
@@ -2870,7 +3766,7 @@ export class GtaKarachiEngine {
 
   public saveNow(): void {
     persistSave(this.save);
-    this.showToast('Progress Saved', `Rs. ${this.save.money.toLocaleString()} · ${this.save.unlockedVehicles.length}/8 vehicles`, 'green', 2.4);
+    this.showToast('Progress Saved', `Rs. ${this.save.money.toLocaleString()} · ${this.save.unlockedVehicles.length}/9 vehicles`, 'green', 2.4);
     this.emitHud();
   }
 
@@ -2894,10 +3790,11 @@ export class GtaKarachiEngine {
 
   private findNearestVehicle(maxDist: number): ParkedVehicle | null {
     let best: ParkedVehicle | null = null;
-    let bestD = maxDist;
+    let bestD = Infinity;
     for (const v of this.vehicles) {
+      const limit = v.type === 'boat' ? Math.max(maxDist, 34) : maxDist;
       const d = Math.hypot(v.x - this.px, v.z - this.pz);
-      if (d < bestD) {
+      if (d < limit && d < bestD) {
         bestD = d;
         best = v;
       }
@@ -2921,17 +3818,31 @@ export class GtaKarachiEngine {
 
   private enterVehicle(v: ParkedVehicle): void {
     this.activeVehicle = v;
+    this.resetVirtualInput();
     this.weapons.resetForVehicle();
     this.player.setWeaponVisible(false);
-    this.physics.setActiveVehicle(v.id);
+    this.physics.setActiveVehicle(v.type === 'boat' ? null : v.id);
     this.physics.syncPlayerCapsule(false, this.px, this.py, this.pz);
     this.player.group.visible = false;
     v.handle.setDriverVisible?.(true);
     this.camYaw = 0;
     this.lastGear = 1;
+    this.carPitch = 0;
+    this.carRoll = 0;
+    this.prevCarSpeed = v.speed;
+    if (v.type !== 'boat') {
+      this.lastSafeLandX = v.x;
+      this.lastSafeLandY = Math.max(0, v.handle.group.position.y);
+      this.lastSafeLandZ = v.z;
+      this.lastSafeLandHeading = v.heading;
+    }
     this.audio.playDoorToggle();
     const spec = VEHICLE_SPECS[v.type];
-    this.showToast(spec.name, `${spec.urdu} · Hold SHIFT for Sport Boost · [G] Lights · [C] Cam`, 'info', 2.6);
+    const hint =
+      v.type === 'boat'
+        ? `${spec.urdu} · Sail the Arabian Sea & creeks · [E] Exit onto shore · [C] Cam`
+        : `${spec.urdu} · Hold SHIFT for Sport Boost · [G] Lights · [C] Cam`;
+    this.showToast(spec.name, hint, 'info', 2.8);
     this.emitHud();
   }
 
@@ -2939,7 +3850,7 @@ export class GtaKarachiEngine {
     if (!this.activeVehicle) return;
     const v = this.activeVehicle;
     const spec = VEHICLE_SPECS[v.type];
-    // Safe multi-candidate exit probe so player never clips inside a wall!
+    // Safe multi-candidate exit probe so player never clips inside a wall or steps straight into water!
     const sideOffset = spec.width / 2 + 1.15;
     const rearOffset = spec.length / 2 + 1.25;
     const candidates: Array<[number, number]> = [
@@ -2958,9 +3869,33 @@ export class GtaKarachiEngine {
         break;
       }
     }
+    // If exiting a boat over water, step cleanly onto the nearest dry land point so the player isn't trapped in water
+    if (v.type === 'boat' && isPointInCoastalWater(ex, ez, 0)) {
+      let foundShore = false;
+      for (let r = 3; r <= 48 && !foundShore; r += 3) {
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2;
+          const sx = v.x + Math.cos(ang) * r;
+          const sz = v.z + Math.sin(ang) * r;
+          if (!isPointInCoastalWater(sx, sz, 1.5)) {
+            ex = sx;
+            ez = sz;
+            foundShore = true;
+            break;
+          }
+        }
+      }
+      if (!foundShore) {
+        ex = v.x;
+        ez = Math.min(v.z, getCoastlineZ(v.x) - 4);
+      }
+    }
     this.px = ex;
-    this.pz = Math.min(ez, getCoastlineZ(ex) - 4);
-    this.py = 0;
+    this.pz = v.type === 'boat' ? ez : Math.min(ez, getCoastlineZ(ex) - 4);
+    const exitSurf = sampleFlyoverSurfaceY(this.px, this.pz, Math.max(0, v.handle.group.position.y));
+    this.py = exitSurf.surfaceY;
+    this.pvy = 0;
+    this.grounded = true;
     this.pvx = 0;
     this.pvz = 0;
     this.pHeading = v.heading;
@@ -2971,7 +3906,13 @@ export class GtaKarachiEngine {
     v.handle.setDriverVisible?.(false);
     v.handle.setBraking(false);
     v.handle.setReversing?.(false);
+    v.handle.bodyTilt.rotation.set(0, 0, 0);
+    this.bikeLean = 0;
+    this.carPitch = 0;
+    this.carRoll = 0;
+    this.prevCarSpeed = 0;
     this.activeVehicle = null;
+    this.resetVirtualInput();
     this.lastVehicleTelemetry = null;
     this.boosting = false;
     this.physics.setActiveVehicle(null);
@@ -2993,25 +3934,33 @@ export class GtaKarachiEngine {
     const goldenFactor = Math.exp(-Math.pow((h - 17.6) / 1.5, 2)) + Math.exp(-Math.pow((h - 6.6) / 1.3, 2));
     const nightFactor = 1 - THREE.MathUtils.clamp((sunElev + 0.22) / 0.55, 0, 1);
 
-    // Base sky & horizon colors
-    const nightSky = 0x0c1626;
-    const daySky = this.weather === 'rain' ? 0x5c6e7f : this.weather === 'haze' ? 0xc2b098 : 0x6ea6d6;
-    const goldSky = 0xd98a55;
+    // Base sky & horizon colors (zero per-frame allocations)
+    const nightSky = 0x0b1626;
+    const daySky = this.weather === 'rain' ? 0x526170 : this.weather === 'haze' ? 0xc2b298 : 0xd2c4ae;
+    const goldSky = 0xd89658;
 
-    _skyColor.setHex(nightSky).lerp(new THREE.Color(daySky), dayFactor);
-    _skyColor.lerp(new THREE.Color(goldSky), Math.min(1, goldenFactor) * (this.weather === 'rain' ? 0.2 : 0.72));
+    _skyColor.setHex(nightSky).lerp(_envTmp.setHex(daySky), dayFactor);
+    _skyColor.lerp(_envTmp.setHex(goldSky), Math.min(1, goldenFactor) * (this.weather === 'rain' ? 0.22 : 0.76));
 
     _horizonColor.copy(_skyColor);
-    if (this.weather === 'haze') _horizonColor.lerp(new THREE.Color(0xcab69b), 0.35);
-    if (this.weather === 'rain') _horizonColor.lerp(new THREE.Color(0x3a4856), 0.35);
+    if (this.weather === 'haze') _horizonColor.lerp(_envTmp.setHex(0xc2b298), 0.38);
+    if (this.weather === 'rain') _horizonColor.lerp(_envTmp.setHex(0x3a4856), 0.36);
 
     this.scene.background = _horizonColor;
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(_horizonColor);
-    const qualityFogBoost = this.graphicsQuality === 'low' ? 0.0016 : 0;
+    const qualityFogBoost =
+      this.graphicsSettings.viewDistance === 'near' ? 0.0018 : this.graphicsSettings.viewDistance === 'medium' ? 0.0005 : 0;
     fog.density =
-      (this.weather === 'haze' ? 0.0076 : this.weather === 'rain' ? 0.0068 : nightFactor > 0.6 ? 0.0056 : 0.0032) +
+      (this.weather === 'haze' ? 0.0072 : this.weather === 'rain' ? 0.0064 : nightFactor > 0.6 ? 0.0052 : 0.0034) +
       qualityFogBoost;
+
+    // Dynamic exposure: hot Karachi noon ~1.05, warm sunset ~0.94, deep night ~0.72
+    this.renderer.toneMappingExposure = THREE.MathUtils.clamp(
+      0.72 + dayFactor * 0.33 - Math.min(1, goldenFactor) * 0.08,
+      0.68,
+      1.06
+    );
 
     // Sun position arc
     const ang = ((h - 6) / 12) * Math.PI;
@@ -3021,15 +3970,15 @@ export class GtaKarachiEngine {
     this.sunLight.target.position.set(this.px, 0, this.pz);
     this._sunDir.set(sx, Math.max(6, Math.sin(ang) * 110), 42).normalize();
 
-    _sunColor.setHex(0x8fa9d6).lerp(new THREE.Color(0xfff1d4), dayFactor);
-    _sunColor.lerp(new THREE.Color(0xffb26b), Math.min(1, goldenFactor) * 0.68);
+    _sunColor.setHex(0x7c97c2).lerp(_envTmp.setHex(0xfff0d2), dayFactor);
+    _sunColor.lerp(_envTmp.setHex(0xffa858), Math.min(1, goldenFactor) * 0.72);
     this.sunLight.color.copy(_sunColor);
-    this.sunLight.intensity = (0.35 + dayFactor * 2.15) * (this.weather === 'rain' ? 0.55 : 1);
+    this.sunLight.intensity = (0.32 + dayFactor * 2.35) * (this.weather === 'rain' ? 0.52 : 1);
 
-    this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x2f4369 : 0xffe6c7);
-    this.hemiLight.groundColor.setHex(nightFactor > 0.5 ? 0x1e1a18 : 0x70604c);
-    this.hemiLight.intensity = 0.45 + dayFactor * 0.62;
-    this.fillLight.intensity = 0.25 + nightFactor * 0.28 + dayFactor * 0.3;
+    this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x26395a : 0xffe4c2);
+    this.hemiLight.groundColor.setHex(nightFactor > 0.5 ? 0x1a1714 : 0x6b5c4a);
+    this.hemiLight.intensity = 0.40 + dayFactor * 0.56;
+    this.fillLight.intensity = 0.20 + nightFactor * 0.24 + dayFactor * 0.24;
 
     const rainFactor = this.weather === 'rain' ? 1 : 0;
     const hazeFactor = this.weather === 'haze' ? 1 : 0;
@@ -3074,22 +4023,64 @@ export class GtaKarachiEngine {
 
   // ===== COLLISION RESOLUTION =====
 
-  private resolveCircleColliders(x: number, z: number, radius: number): { x: number; z: number; hit: boolean } {
+  private isBlockedByWater(x: number, z: number, y: number, isBoat = false): boolean {
+    if (isBoat) {
+      return !isPointInCoastalWater(x, z, -1.5);
+    }
+    if (!isPointInCoastalWater(x, z, 0)) return false;
+    // Allow land vehicles and players on foot to cross water safely on top of an elevated bridge deck!
+    const surf = sampleFlyoverSurfaceY(x, z, y);
+    if (surf.onElevatedDeck && (y >= 0.35 || surf.surfaceY >= 0.35)) {
+      return false;
+    }
+    return true;
+  }
+
+  private notifyWaterBlocked(): void {
+    if (this.waterWarnCooldown > 0) return;
+    this.waterWarnCooldown = 2.6;
+    this.showToast('Water Barrier', 'Only boats can go through water — use a bridge!', 'warn', 2.4);
+  }
+
+  private resolveCircleColliders(x: number, z: number, radius: number, entityY = 0): { x: number; z: number; hit: boolean } {
     // Allow free exploration across streamed Greater Karachi sectors while respecting the curved Arabian Sea coastline
     const maxLandZ = getCoastlineZ(x) - radius;
+    const flyAtTarget = sampleFlyoverSurfaceY(x, z, entityY);
+    const onBridge = flyAtTarget.onElevatedDeck && (entityY >= 0.35 || flyAtTarget.surfaceY >= 0.35);
     let nx = THREE.MathUtils.clamp(x, -2600, 2600);
-    let nz = THREE.MathUtils.clamp(z, -2600, maxLandZ);
+    let nz = onBridge ? THREE.MathUtils.clamp(z, -2600, 2600) : THREE.MathUtils.clamp(z, -2600, maxLandZ);
     let hit = nx !== x || nz !== z;
 
     const checkList = (list: Array<{
       minX: number; maxX: number; minZ: number; maxZ: number;
       cx?: number; cz?: number; halfW?: number; halfD?: number; rotationY?: number;
+      radius?: number; height?: number;
       isSolid: boolean; tag?: string;
     }>) => {
       for (const c of list) {
         if (!c.isSolid || c.tag === 'ocean') continue;
+        // Skip ground-level piers/curbs when entity is elevated safely above them on a flyover deck
+        if (entityY > 0.5 && typeof c.height === 'number' && entityY > c.height + 0.15) continue;
         // Fast AABB broadphase reject
         if (nx + radius < c.minX || nx - radius > c.maxX || nz + radius < c.minZ || nz - radius > c.maxZ) {
+          continue;
+        }
+        // Smooth circular cylinder resolution for roundabout central islands & flyover piers
+        if (typeof c.radius === 'number' && c.radius > 0 && typeof c.cx === 'number' && typeof c.cz === 'number') {
+          const dx = nx - c.cx;
+          const dz = nz - c.cz;
+          const minDist = c.radius + radius;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < minDist * minDist) {
+            hit = true;
+            if (distSq > 0.0001) {
+              const dist = Math.sqrt(distSq);
+              nx = c.cx + (dx / dist) * minDist;
+              nz = c.cz + (dz / dist) * minDist;
+            } else {
+              nx = c.cx + minDist;
+            }
+          }
           continue;
         }
         // True Oriented Bounding Box (OBB) resolution for rotated OSM streetfront buildings!
@@ -3183,10 +4174,8 @@ export class GtaKarachiEngine {
 
     // Gentle living animations even on Title screen
     this.city.updateOcean(this.elapsed);
-    // Keep ocean sheet centered below player horizontally so coastline continues seamlessly
-    this.city.oceanMesh.position.x = this.px;
     this.sky.mesh.position.set(this.px, 0, this.pz);
-    this.streamer.update(this.px, this.pz);
+    this.streamer.update(this.px, this.pz, this.mode === 'playing');
     this.audio.updateOceanAmbience(getCoastlineZ(this.px) - this.pz);
     this.updateSignals(dt);
     this.updateTraffic(dt);
@@ -3195,19 +4184,26 @@ export class GtaKarachiEngine {
     this.updateParticles(dt);
     this.updateRain(dt);
 
-    // Day/night auto progression (~4 min full cycle)
+    // Day/night auto progression (~4 min full cycle), throttled to ~4 Hz to avoid redundant GPU uploads
     if (this.autoCycle && this.mode === 'playing') {
       this.timeOfDay = (this.timeOfDay + dt * 0.1) % 24;
-      this.applyEnvironment();
+      this.envUpdateTimer += dt;
+      if (this.envUpdateTimer >= 0.25) {
+        this.envUpdateTimer = 0;
+        this.applyEnvironment();
+      }
     }
 
     if (this.mode === 'title') {
-      // Atmospheric golden-hour orbit framing Empress Market & Saddar boulevard
-      const angle = this.elapsed * 0.12 + 0.55;
-      const cx = 14 + Math.cos(angle) * 44;
-      const cz = -4 + Math.sin(angle) * 44;
-      this.camera.position.set(cx, 17 + Math.sin(this.elapsed * 0.25) * 2.5, cz);
-      this.camera.lookAt(18, 6.5, -18);
+      // Street-level golden-hour glide (~2.2m high) looking along Preedy Street shopfronts toward Empress Market
+      const drift = Math.sin(this.elapsed * 0.14) * 9.0;
+      // Preedy St heading vector from (0,0) -> (119.2, 28.8): (0.972, 0.235), normal (-0.235, 0.972)
+      const baseT = 74 + drift;
+      const cx = baseT * 0.972 - 2.6 * -0.235;
+      const cz = baseT * 0.235 - 2.6 * 0.972;
+      const cy = 2.2 + Math.sin(this.elapsed * 0.35) * 0.08;
+      this.camera.position.set(cx, cy, cz);
+      this.camera.lookAt(18 * 0.972 + 1.6 * -0.235, 3.1, 18 * 0.235 + 1.6 * 0.972);
       this.sky.mesh.position.set(cx, 0, cz);
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 54, 4, dt);
       this.camera.updateProjectionMatrix();
@@ -3274,6 +4270,36 @@ export class GtaKarachiEngine {
     this.updateStuntAndSpeedTraps(dt);
     this.updateActiveFare(dt);
     this.audio.tickRadio(dt, this.activeVehicle !== null && this.mode === 'playing');
+    this.audio.tickAmbienceEvents(dt, this.activeVehicle !== null);
+    if (!this.activeVehicle && !this.activeDialogue && this.wantedStars === 0 && !this.audio.isSpeaking()) {
+      this.ambientTalkTimer -= dt;
+      if (this.ambientTalkTimer <= 0) {
+        const nearby = this.peds.find((p) => {
+          const d = Math.hypot(p.x - this.px, p.z - this.pz);
+          return d < 12 && p.state !== 'knockdown';
+        });
+        if (nearby) {
+          const line = pickAmbientStreetLine(nearby.personality);
+          void this.audio.speakNpcLine(line, voiceRoleForNpc(nearby.personality, nearby.mood), false);
+          this.showToast(nearby.name, line, 'info', 2.8);
+          this.ambientTalkTimer = 24 + Math.random() * 14;
+        } else {
+          this.ambientTalkTimer = 6;
+        }
+      }
+    }
+    this.updateRemotePlayers(dt);
+
+    if (this.waterWarnCooldown > 0) this.waterWarnCooldown -= dt;
+    // Gently bob all parked harbour speedboats on Arabian Sea waves
+    for (const pv of this.vehicles) {
+      if (pv.type === 'boat' && pv !== this.activeVehicle) {
+        const wave = Math.sin(this.elapsed * 2.1 + pv.x * 0.05) * 0.11;
+        pv.handle.group.position.set(pv.x, 0.08 + wave, pv.z);
+        pv.handle.bodyTilt.rotation.x = Math.sin(this.elapsed * 1.4 + pv.z * 0.03) * 0.025;
+        pv.handle.bodyTilt.rotation.z = Math.cos(this.elapsed * 1.6 + pv.x * 0.04) * 0.035;
+      }
+    }
 
     if (this.activeVehicle) {
       this.stamina = Math.min(100, this.stamina + dt * 16);
@@ -3283,6 +4309,7 @@ export class GtaKarachiEngine {
       if (this.physics.ready) {
         const passRes = this.physics.step(dt, null);
         for (const pv of this.vehicles) {
+          if (pv.type === 'boat') continue;
           if (this.physics.getVehicleRenderTransform(pv.id, passRes.alpha, _vec3A, _quatA)) {
             pv.handle.group.position.copy(_vec3A);
             pv.handle.group.quaternion.copy(_quatA);
@@ -3316,7 +4343,7 @@ export class GtaKarachiEngine {
         const side = (r.width * 0.5 - 1.35) * (Math.random() > 0.5 ? 1 : -1);
         const nx = THREE.MathUtils.lerp(a.x, b.x, 0.25 + Math.random() * 0.5) + Math.cos(h) * side;
         const nz = THREE.MathUtils.lerp(a.z, b.z, 0.25 + Math.random() * 0.5) - Math.sin(h) * side;
-        if (nz > getCoastlineZ(nx) - 8) continue;
+        if (isPointInCoastalWater(nx, nz, 6)) continue;
         v.x = nx;
         v.z = nz;
         v.heading = h;
@@ -3361,17 +4388,236 @@ export class GtaKarachiEngine {
     return targetHeading + 1.5;
   }
 
+  private releaseRoadblock(): void {
+    for (const cop of this.police) {
+      if (!cop.isRoadblock) continue;
+      cop.isRoadblock = false;
+      cop.active = false;
+      cop.speed = 0;
+      cop.handle.group.visible = false;
+      cop.lightbar.update(false, 0);
+      cop.officers.forEach((off) => {
+        off.dismountState = 'in_car';
+        off.handle.group.visible = false;
+      });
+    }
+    if (this.spikestrip) {
+      this.spikestrip.active = false;
+      this.spikestrip.mesh.visible = false;
+    }
+    this.roadblockActive = false;
+  }
+
+  private trySpawnRoadblock(): void {
+    if (this.roadblockActive || this.wantedStars < 4) return;
+    // Pick two available units from the existing police pool
+    const pool = this.police.filter((c) => !c.isRoadblock && (!c.active || c.disabledTimer > 0));
+    const pair = pool.length >= 2 ? pool.slice(0, 2) : this.police.filter((c) => !c.isRoadblock).slice(-2);
+    if (pair.length < 2) return;
+
+    const fwdX = Math.sin(this.pHeading);
+    const fwdZ = Math.cos(this.pHeading);
+    const roads = this.osmStore.getRoadsInBounds(this.px - 110, this.px + 110, this.pz - 110, this.pz + 110);
+    let best: { x: number; z: number; tx: number; tz: number; score: number } | null = null;
+
+    for (const r of roads) {
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i];
+        const b = r.points[i + 1];
+        const segDx = b.x - a.x;
+        const segDz = b.z - a.z;
+        const segLen = Math.hypot(segDx, segDz);
+        if (segLen < 8) continue;
+        const mx = (a.x + b.x) * 0.5;
+        const mz = (a.z + b.z) * 0.5;
+        const vx = mx - this.px;
+        const vz = mz - this.pz;
+        const d = Math.hypot(vx, vz);
+        if (d < 70 || d > 92) continue;
+        const dotFwd = (vx / d) * fwdX + (vz / d) * fwdZ;
+        if (dotFwd < 0.4) continue;
+        // Verify neither parked position lands inside a building
+        const tx = segDx / segLen;
+        const tz = segDz / segLen;
+        const nx = -tz;
+        const nz = tx;
+        const c1x = mx - nx * 2.7;
+        const c1z = mz - nz * 2.7;
+        const c2x = mx + nx * 2.7;
+        const c2z = mz + nz * 2.7;
+        if (this.resolveCircleColliders(c1x, c1z, 1.5).hit) continue;
+        if (this.resolveCircleColliders(c2x, c2z, 1.5).hit) continue;
+        if (!best || dotFwd > best.score) {
+          best = { x: mx, z: mz, tx, tz, score: dotFwd };
+        }
+      }
+    }
+
+    if (!best) return;
+    const nx = -best.tz;
+    const nz = best.tx;
+    // Place two police cruisers nose-to-nose across the roadway perpendicular to road tangent
+    const placements = [
+      { x: best.x - nx * 2.7, z: best.z - nz * 2.7, heading: Math.atan2(nx, nz) },
+      { x: best.x + nx * 2.7, z: best.z + nz * 2.7, heading: Math.atan2(-nx, -nz) },
+    ];
+
+    // Deploy physical tire spikestrip across the roadway
+    const stripMesh = this.ensureSpikestripMesh();
+    const stripDist = 8.5;
+    const stripX = best.x - fwdX * stripDist;
+    const stripZ = best.z - fwdZ * stripDist;
+    stripMesh.position.set(stripX, 0.02, stripZ);
+    stripMesh.rotation.y = Math.atan2(best.tx, best.tz) + Math.PI / 2;
+    stripMesh.visible = true;
+    this.spikestrip = { x: stripX, z: stripZ, heading: stripMesh.rotation.y, active: true, mesh: stripMesh };
+
+    pair.forEach((cop, idx) => {
+      const p = placements[idx];
+      cop.x = p.x;
+      cop.z = p.z;
+      cop.lastX = p.x;
+      cop.lastZ = p.z;
+      cop.heading = p.heading;
+      cop.speed = 0;
+      cop.hp = cop.maxHp;
+      cop.disabledTimer = 0;
+      cop.stuckTimer = 0;
+      cop.reverseTimer = 0;
+      cop.ramCooldown = 2.0;
+      cop.isRoadblock = true;
+      cop.active = true;
+      cop.handle.group.visible = true;
+      cop.handle.group.position.set(p.x, 0, p.z);
+      cop.handle.group.rotation.y = p.heading;
+      cop.lightbar.update(true, this.elapsed);
+
+      // Station armed tactical officers by the roadblock cruisers!
+      cop.officers.forEach((off, offIdx) => {
+        const offSide = offIdx === 0 ? 1 : -1;
+        off.x = p.x + nx * (1.6 * offSide);
+        off.z = p.z + nz * (1.6 * offSide);
+        off.heading = Math.atan2(this.px - off.x, this.pz - off.z);
+        off.dismountState = 'tactical_cover';
+        off.handle.setPose('shoot', 1);
+        off.handle.group.position.set(off.x, 0.18, off.z);
+        off.handle.group.rotation.y = off.heading;
+        off.handle.group.visible = true;
+      });
+    });
+    this.roadblockActive = true;
+    this.audio.playPoliceRadioChirp();
+    const call = KARACHI_POLICE_RADIO_CALLS.roadblock_active;
+    this.showToast(call.speaker, call.english, call.tone, 2.5);
+    void this.audio.speakNpcLine(call.english, 'dispatch', true);
+  }
+
   private updatePolice(dt: number): void {
+    if (this.policeCommotionTimer > 0) {
+      this.policeCommotionTimer = Math.max(0, this.policeCommotionTimer - dt);
+    }
     if (this.wantedStars <= 0) {
+      if (this.roadblockActive) this.releaseRoadblock();
       this.audio.updateSiren(false, 0, dt);
       return;
     }
-    this.activatePoliceUnits();
+
+    const tier = getPoliceTierConfig(this.wantedStars);
+    this.policeSearchRadius = tier.searchRadius;
+
+    // Realistic 15 radio dispatch mobilization delay before new cruisers arrive
+    if (this.policeDispatchTimer > 0) {
+      this.policeDispatchTimer = Math.max(0, this.policeDispatchTimer - dt);
+    }
+    if (this.policeDispatchTimer <= 0) {
+      this.activatePoliceUnits();
+    }
+    if (this.wantedStars >= 4 && !this.roadblockActive && this.policeDispatchTimer <= 0) {
+      this.trySpawnRoadblock();
+    }
+
+    const inVehicle = this.activeVehicle !== null;
+    const playerCarSpd = inVehicle ? Math.abs(this.activeVehicle!.speed) : 0;
+    const playerMakingCommotion = this.policeCommotionTimer > 0 || (inVehicle && playerCarSpd > 22);
+
+    // Query nearby building colliders around player for true LoS blocking (hiding behind blocks breaks sight!)
+    const playerExtraCols = this.streamer.getExtraCollidersNear(this.px, this.pz, 120);
+    const losCols = playerExtraCols.length > 0 ? this.city.colliders.concat(playerExtraCols) : this.city.colliders;
+
     let closestDist = Infinity;
     let inSight = false;
+    let activeUnitIdx = 0;
+
+    // Foot cops in view also count as spotters (respecting building LoS!)
+    for (const ped of this.peds) {
+      if (ped.personality !== 'police' || ped.hp <= 0 || ped.state === 'knockdown') continue;
+      if (
+        canObserverSpotPlayer({
+          observerX: ped.x,
+          observerZ: ped.z,
+          observerHeading: ped.heading,
+          playerX: this.px,
+          playerZ: this.pz,
+          baseRange: tier.footRange,
+          coneCosThreshold: -0.25,
+          suspectUnknown: this.policeSuspectUnknown,
+          playerMakingCommotion,
+          colliders: losCols,
+        })
+      ) {
+        inSight = true;
+        this.policeLastKnownX = this.px;
+        this.policeLastKnownZ = this.pz;
+        this.policeSuspectUnknown = false;
+        break;
+      }
+    }
 
     for (const cop of this.police) {
       if (!cop.active) continue;
+
+      // Parked nose-to-nose roadblock unit (stationary, strobe on, armed tactical officers)
+      if (cop.isRoadblock) {
+        const rDist = Math.hypot(this.px - cop.x, this.pz - cop.z);
+        closestDist = Math.min(closestDist, rDist);
+        if (rDist < 78 && hasLineOfSight(cop.x, cop.z, this.px, this.pz, losCols)) {
+          inSight = true;
+          this.policeLastKnownX = this.px;
+          this.policeLastKnownZ = this.pz;
+          this.policeSuspectUnknown = false;
+        }
+        cop.speed = 0;
+        cop.handle.group.position.set(cop.x, 0, cop.z);
+        cop.handle.group.rotation.y = cop.heading;
+        cop.lightbar.update(true, this.elapsed);
+
+        // Roadblock officers engage suspect if within tactical range
+        for (const off of cop.officers) {
+          if (off.hp <= 0) continue;
+          const offDist = Math.hypot(this.px - off.x, this.pz - off.z);
+          off.heading = Math.atan2(this.px - off.x, this.pz - off.z);
+          off.handle.group.rotation.y = off.heading;
+          off.handle.group.position.set(off.x, 0.18, off.z);
+          if (off.attackCooldown > 0) off.attackCooldown -= dt;
+          if (offDist < 32 && off.attackCooldown <= 0 && hasLineOfSight(off.x, off.z, this.px, this.pz, losCols)) {
+            off.attackCooldown = 1.35 + Math.random() * 0.75;
+            off.handle.setPose('shoot', 0.9);
+            this.audio.playGunshot();
+            const muzzleX = off.x + Math.sin(off.heading) * 0.6;
+            const muzzleY = 1.25;
+            const muzzleZ = off.z + Math.cos(off.heading) * 0.6;
+            this.spawnBurst(muzzleX, muzzleY, muzzleZ, 0xffd166, 3, 2.5);
+            this.weapons.triggerMuzzleVfx(
+              new THREE.Vector3(muzzleX, muzzleY, muzzleZ),
+              new THREE.Vector3(this.px, 1.1, this.pz)
+            );
+            if (Math.random() < (inVehicle ? 0.38 : 0.55)) {
+              this.applyPlayerDamage(inVehicle ? 4 : 7);
+            }
+          }
+        }
+        continue;
+      }
 
       // Disabled / smoking cruiser waiting to clear
       if (cop.disabledTimer > 0) {
@@ -3381,66 +4627,198 @@ export class GtaKarachiEngine {
         if (Math.random() < dt * 7) {
           this.spawnBurst(cop.x, 1.15, cop.z, Math.random() < 0.25 ? 0xf97316 : 0x334155, 2, 2.2);
         }
+        // Officers dismount from disabled cruiser and fight from cover
+        for (const off of cop.officers) {
+          if (off.hp <= 0) continue;
+          if (off.dismountState === 'in_car') {
+            off.dismountState = 'tactical_cover';
+            const side = off.role === 'driver' ? -1.6 : 1.6;
+            off.x = cop.x + Math.cos(cop.heading) * side;
+            off.z = cop.z - Math.sin(cop.heading) * side;
+            off.handle.group.position.set(off.x, 0.18, off.z);
+            off.handle.group.visible = true;
+          }
+          const offDist = Math.hypot(this.px - off.x, this.pz - off.z);
+          off.heading = Math.atan2(this.px - off.x, this.pz - off.z);
+          off.handle.group.rotation.y = off.heading;
+          if (off.attackCooldown > 0) off.attackCooldown -= dt;
+          if (offDist < 30 && off.attackCooldown <= 0 && hasLineOfSight(off.x, off.z, this.px, this.pz, losCols)) {
+            off.attackCooldown = 1.4 + Math.random() * 0.7;
+            off.handle.setPose('shoot', 0.9);
+            this.audio.playGunshot();
+            const muzzleX = off.x + Math.sin(off.heading) * 0.6;
+            const muzzleY = 1.25;
+            const muzzleZ = off.z + Math.cos(off.heading) * 0.6;
+            this.spawnBurst(muzzleX, muzzleY, muzzleZ, 0xffd166, 3, 2.5);
+            this.weapons.triggerMuzzleVfx(
+              new THREE.Vector3(muzzleX, muzzleY, muzzleZ),
+              new THREE.Vector3(this.px, 1.1, this.pz)
+            );
+            if (Math.random() < (inVehicle ? 0.38 : 0.55)) {
+              this.applyPlayerDamage(inVehicle ? 4 : 7);
+            }
+          }
+        }
         if (cop.disabledTimer <= 0) {
           cop.active = false;
           cop.hp = cop.maxHp;
           cop.speed = 0;
           cop.handle.group.visible = false;
+          cop.officers.forEach((off) => {
+            off.dismountState = 'in_car';
+            off.handle.group.visible = false;
+          });
         }
         continue;
       }
 
+      const unitIdx = activeUnitIdx++;
       const dx = this.px - cop.x;
       const dz = this.pz - cop.z;
       const dist = Math.hypot(dx, dz);
       closestDist = Math.min(closestDist, dist);
-      const inVehicle = this.activeVehicle !== null;
-      const sightRange = inVehicle ? 130 : 92;
-      if (dist < sightRange) inSight = true;
 
-      // Relocate lagging units onto a valid road near the player
-      const maxLagDist = inVehicle ? 155 : 175;
-      if (dist > maxLagDist) {
-        const respawn = this.findSafePoliceSpawn(inVehicle ? 65 : 55, inVehicle ? 115 : 110, cop.id);
+      // True building-occluded Line-of-Sight check + search cone
+      const copExtraCols = this.streamer.getExtraCollidersNear(cop.x, cop.z, 35);
+      const copCols = copExtraCols.length > 0 ? losCols.concat(copExtraCols) : losCols;
+      const copSeesPlayer = canObserverSpotPlayer({
+        observerX: cop.x,
+        observerZ: cop.z,
+        observerHeading: cop.heading,
+        playerX: this.px,
+        playerZ: this.pz,
+        baseRange: inVehicle ? tier.sightRange : tier.footRange * 1.15,
+        coneCosThreshold: this.wantedEvading ? 0.42 : -0.15,
+        suspectUnknown: this.policeSuspectUnknown,
+        playerMakingCommotion,
+        colliders: copCols,
+      });
+
+      if (copSeesPlayer) {
+        inSight = true;
+        this.policeLastKnownX = this.px;
+        this.policeLastKnownZ = this.pz;
+        this.policeSuspectUnknown = false;
+        if (this.activeVehicle) {
+          this.policeHotVehicleId = this.activeVehicle.id;
+          this.policeHotVehicleLabel = describeVehicleApb(this.activeVehicle.type, this.activeVehicle.color);
+        }
+      }
+
+      // Relocate units that drifted too far from the active Search Perimeter onto arterial roads
+      const distToLkp = Math.hypot(cop.x - this.policeLastKnownX, cop.z - this.policeLastKnownZ);
+      const maxLagDist = Math.max(165, this.policeSearchRadius + 85);
+      if (dist > maxLagDist && distToLkp > maxLagDist) {
+        const respawn = this.findSafePoliceSpawn(72, 145, cop.id);
         if (respawn) {
           cop.x = respawn.x;
           cop.z = respawn.z;
           cop.lastX = respawn.x;
           cop.lastZ = respawn.z;
-          cop.heading = Math.atan2(this.px - cop.x, this.pz - cop.z);
+          cop.heading = Math.atan2(this.policeLastKnownX - cop.x, this.policeLastKnownZ - cop.z);
           cop.stuckTimer = 0;
           cop.reverseTimer = 0;
-          cop.speed = inVehicle ? Math.max(16, Math.abs(this.activeVehicle!.speed) * 0.8) : 10;
+          cop.speed = 14;
+          cop.navWaypoints = [];
+          cop.navWaypointIndex = 0;
         }
       }
 
-      const targetHeading = Math.atan2(dx, dz);
-      const nearCols = this.streamer.getExtraCollidersNear(cop.x, cop.z, 22);
-      const allCols = nearCols.length > 0 ? this.city.colliders.concat(nearCols) : this.city.colliders;
+      // Tactical Pursuit (PIT / Intercept / Flank) when spotted OR Grid Search Sweep around LKP when hidden
+      const tacticalTarget = computePolicePursuitTarget({
+        unitIndex: unitIdx,
+        copX: cop.x,
+        copZ: cop.z,
+        playerX: this.px,
+        playerZ: this.pz,
+        playerHeading: this.pHeading,
+        playerSpeed: inVehicle ? this.activeVehicle!.speed : Math.hypot(this.pvx, this.pvz),
+        inVehicle,
+        lastKnownX: this.policeLastKnownX,
+        lastKnownZ: this.policeLastKnownZ,
+        searchRadius: this.policeSearchRadius,
+        spotted: inSight || copSeesPlayer,
+        allowPit: tier.allowPit,
+        elapsed: this.elapsed,
+      });
+
+      cop.tacticalRole = tacticalTarget.mode;
+      if (cop.navTimer > 0) cop.navTimer -= dt;
+      if (cop.radioCooldown > 0) cop.radioCooldown -= dt;
+
+      // RoadGraph Navigation for distant cruisers: route along street grid rather than cutting across buildings
+      let pursuitTx = tacticalTarget.tx;
+      let pursuitTz = tacticalTarget.tz;
+
+      if ((dist > 38 || !inSight) && this.osmStore) {
+        if (cop.navWaypoints.length === 0 || cop.navWaypointIndex >= cop.navWaypoints.length || cop.navTimer <= 0) {
+          cop.navTimer = 2.0;
+          const roadPt = this.osmStore.findNearestRoadPoint(cop.x, cop.z);
+          const tgtRoadPt = this.osmStore.findNearestRoadPoint(tacticalTarget.tx, tacticalTarget.tz);
+          cop.navWaypoints = [
+            { x: roadPt.x, z: roadPt.z },
+            { x: (roadPt.x + tgtRoadPt.x) * 0.5, z: (roadPt.z + tgtRoadPt.z) * 0.5 },
+            { x: tgtRoadPt.x, z: tgtRoadPt.z },
+          ];
+          cop.navWaypointIndex = 0;
+        }
+
+        const currWp = cop.navWaypoints[cop.navWaypointIndex];
+        if (currWp) {
+          const wpDist = Math.hypot(cop.x - currWp.x, cop.z - currWp.z);
+          if (wpDist < 7.5 && cop.navWaypointIndex < cop.navWaypoints.length - 1) {
+            cop.navWaypointIndex++;
+          }
+          pursuitTx = currWp.x;
+          pursuitTz = currWp.z;
+        }
+      } else {
+        cop.navWaypoints = [];
+        cop.navWaypointIndex = 0;
+      }
+
+      const targetHeading = Math.atan2(pursuitTx - cop.x, pursuitTz - cop.z);
       const steerHeading =
         cop.reverseTimer > 0
           ? cop.heading + 0.9
-          : this.choosePoliceSteerHeading(cop.x, cop.z, targetHeading, allCols);
+          : this.choosePoliceSteerHeading(cop.x, cop.z, targetHeading, copCols);
 
       let diff = steerHeading - cop.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       cop.heading += diff * Math.min(1, dt * (cop.reverseTimer > 0 ? 3.2 : 4.8));
 
-      const playerCarSpd = inVehicle ? Math.abs(this.activeVehicle!.speed) : 0;
-      const baseCopSpd = inVehicle
-        ? Math.min(46, Math.max(24 + this.wantedStars * 3.0, playerCarSpd + 4.5 + this.wantedStars * 1.1))
-        : 14 + this.wantedStars * 2.2;
-      const catchUpBonus = inVehicle && dist > 28 ? Math.min(10, (dist - 28) * 0.14) : 0;
-      const maxCopSpd = Math.min(48, baseCopSpd + catchUpBonus);
+      // Frontal Box Lead check: unit 0 overtakes and acts as rolling roadblock
+      const fwdDx = cop.x - this.px;
+      const fwdDz = cop.z - this.pz;
+      const fwdDot = fwdDx * Math.sin(this.pHeading) + fwdDz * Math.cos(this.pHeading);
+      const isBoxLeading = tacticalTarget.mode === 'box_lead' && fwdDot > 3.0 && dist < 14;
+
+      if (isBoxLeading && cop.radioCooldown <= 0) {
+        cop.radioCooldown = 8.5;
+        this.audio.playPoliceRadioChirp();
+        const call = KARACHI_POLICE_RADIO_CALLS.box_front;
+        this.showToast(call.speaker, call.english, call.tone, 2.2);
+        void this.audio.speakNpcLine(call.english, 'dispatch', true);
+      }
+
+      // Realistic speed scaling by tier & role so fast cars and smart driving can escape
+      const maxCopSpd = tier.cruiserMaxSpeedMs * tacticalTarget.speedScale;
       const stopDist = inVehicle ? 4.4 : 5.4;
-      const shouldStop = dist < stopDist && (!inVehicle || playerCarSpd < 3.0);
-      const desiredSpd =
+      const isSearching = tacticalTarget.mode === 'search';
+      const shouldStop = !isSearching && dist < stopDist && (!inVehicle || playerCarSpd < 3.0);
+      let desiredSpd =
         cop.reverseTimer > 0
           ? -7.5
           : shouldStop
             ? 0
-            : Math.min(maxCopSpd, dist * 0.95 + (inVehicle ? 9.5 : 5.5));
+            : isSearching
+              ? maxCopSpd
+              : Math.min(maxCopSpd, dist * 0.95 + (inVehicle ? 11.5 : 6.0));
+
+      if (isBoxLeading && inVehicle) {
+        desiredSpd = Math.max(2.0, playerCarSpd * 0.7);
+      }
       cop.speed = THREE.MathUtils.damp(cop.speed, desiredSpd, inVehicle && dist > 22 ? 4.6 : 3.2, dt);
 
       if (cop.reverseTimer > 0) {
@@ -3546,16 +4924,169 @@ export class GtaKarachiEngine {
       cop.handle.group.rotation.y = cop.heading;
       cop.lightbar.update(true, this.elapsed);
 
+      // Contact & PIT Spinout resolution
       if (cop.ramCooldown > 0) cop.ramCooldown -= dt;
-      if (dist < (this.activeVehicle ? 4.4 : 3.2) && cop.ramCooldown <= 0 && cop.speed > 4.0) {
-        cop.ramCooldown = 1.6;
-        this.audio.playImpact(0.7);
-        this.applyPlayerDamage(this.activeVehicle ? 6 : 14);
-        if (this.activeVehicle && this.physics.ready && dist > 0.05) {
-          this.physics.nudgeVehicle(this.activeVehicle.id, dx / dist, dz / dist, Math.min(5.2, cop.speed * 0.22));
+      const isPitMode = tacticalTarget.mode === 'pit_left' || tacticalTarget.mode === 'pit_right';
+      const contactDist = this.activeVehicle ? 4.8 : 3.2;
+
+      if (dist < contactDist && cop.ramCooldown <= 0 && cop.speed > 4.0) {
+        cop.ramCooldown = 1.8;
+        this.audio.playImpact(0.75);
+
+        if (this.activeVehicle && isPitMode && playerCarSpd > 4.5) {
+          // Tactical PIT spinout against suspect vehicle
+          this.audio.playTireScreech();
+          if (cop.radioCooldown <= 0) {
+            cop.radioCooldown = 7.0;
+            this.audio.playPoliceRadioChirp();
+            const call = KARACHI_POLICE_RADIO_CALLS.pit_spin;
+            this.showToast(call.speaker, call.english, call.tone, 2.2);
+            void this.audio.speakNpcLine(call.english, 'dispatch', true);
+          }
+          const isLeft = tacticalTarget.mode === 'pit_left';
+          const spinDir = isLeft ? 1 : -1;
+          const latX = Math.cos(this.pHeading) * spinDir;
+          const latZ = -Math.sin(this.pHeading) * spinDir;
+
+          if (this.physics.ready) {
+            this.physics.nudgeVehicle(this.activeVehicle.id, latX, latZ, 4.5);
+            this.physics.spinVehicle(this.activeVehicle.id, spinDir * 3.2);
+          }
+          this.activeVehicle.heading += spinDir * 0.35;
+          this.activeVehicle.speed *= 0.62;
+
+          this.cameraShake = Math.max(this.cameraShake, 0.42);
+          this.applyPlayerDamage(8);
+          this.spawnBurst(this.px, 0.6, this.pz, 0xffa500, 8, 4);
+          this.spawnBurst(this.px, 0.3, this.pz, 0xd1d5db, 6, 2.5);
+        } else {
+          // Standard contact bump
+          this.applyPlayerDamage(this.activeVehicle ? 6 : 14);
+          if (this.activeVehicle && this.physics.ready && dist > 0.05) {
+            this.physics.nudgeVehicle(this.activeVehicle.id, dx / dist, dz / dist, Math.min(5.8, cop.speed * 0.24));
+          }
+          this.cameraShake = Math.max(this.cameraShake, 0.25);
+          this.spawnBurst(this.px, 0.9, this.pz, 0x3b82f6, 6, 4);
         }
-        this.cameraShake = Math.max(this.cameraShake, 0.25);
-        this.spawnBurst(this.px, 0.9, this.pz, 0x3b82f6, 6, 4);
+      }
+
+      // Tactical Dismounted Officers & Engagement loop
+      const mustDismount = shouldOfficersDismount(
+        dist,
+        playerCarSpd,
+        inVehicle,
+        cop.speed,
+        cop.disabledTimer > 0
+      );
+
+      for (const off of cop.officers) {
+        if (off.hp <= 0) {
+          off.handle.setPose('knockdown', 1);
+          off.handle.group.position.set(off.x, 0.05, off.z);
+          continue;
+        }
+
+        if (mustDismount) {
+          if (off.dismountState === 'in_car') {
+            off.dismountState = 'tactical_cover';
+            const side = off.role === 'driver' ? -1.6 : 1.6;
+            off.x = cop.x + Math.cos(cop.heading) * side;
+            off.z = cop.z - Math.sin(cop.heading) * side;
+            off.heading = Math.atan2(this.px - off.x, this.pz - off.z);
+            off.handle.group.position.set(off.x, 0.18, off.z);
+            off.handle.group.rotation.y = off.heading;
+            off.handle.group.visible = true;
+            off.handle.setPose('shoot', 1);
+            this.audio.playDoorToggle();
+
+            if (cop.radioCooldown <= 0) {
+              cop.radioCooldown = 7.5;
+              this.audio.playPoliceRadioChirp();
+              const call = KARACHI_POLICE_RADIO_CALLS.officers_dismount;
+              this.showToast(call.speaker, call.english, call.tone, 2.3);
+              void this.audio.speakNpcLine(call.english, 'dispatch', true);
+            }
+          }
+
+          const offDist = Math.hypot(this.px - off.x, this.pz - off.z);
+          off.heading = Math.atan2(this.px - off.x, this.pz - off.z);
+          off.handle.group.rotation.y = off.heading;
+
+          // Remount if player drove far away and cruiser is active
+          if (offDist > 32 && cop.disabledTimer <= 0 && !cop.isRoadblock) {
+            off.dismountState = 'in_car';
+            off.handle.group.visible = false;
+          } else {
+            // Tactical advance towards suspect between 12m and 28m
+            if (offDist > 12) {
+              const offSpd = 3.2;
+              const moveH = off.heading;
+              const nOx = off.x + Math.sin(moveH) * offSpd * dt;
+              const nOz = off.z + Math.cos(moveH) * offSpd * dt;
+              const colOff = this.resolveCircleColliders(nOx, nOz, 0.4);
+              off.x = colOff.x;
+              off.z = colOff.z;
+              off.handle.updateAnimation(offSpd, dt, true, this.elapsed);
+            } else {
+              off.handle.setPose('shoot', 1);
+              off.handle.updateAnimation(0, dt, true, this.elapsed);
+            }
+            off.handle.group.position.set(off.x, 0.18, off.z);
+
+            // Tactical weapons firing
+            if (off.attackCooldown > 0) off.attackCooldown -= dt;
+            if (offDist < 30 && off.attackCooldown <= 0 && (inSight || offDist < 16)) {
+              off.attackCooldown = 1.25 + Math.random() * 0.75;
+              off.handle.setPose('shoot', 0.9);
+              this.audio.playGunshot();
+              const muzzleX = off.x + Math.sin(off.heading) * 0.6;
+              const muzzleY = 1.25;
+              const muzzleZ = off.z + Math.cos(off.heading) * 0.6;
+              this.spawnBurst(muzzleX, muzzleY, muzzleZ, 0xffd166, 3, 2.5);
+              this.weapons.triggerMuzzleVfx(
+                new THREE.Vector3(muzzleX, muzzleY, muzzleZ),
+                new THREE.Vector3(this.px + (Math.random() - 0.5) * 0.5, 1.1, this.pz + (Math.random() - 0.5) * 0.5)
+              );
+
+              const hitRoll = Math.random() < (inVehicle ? 0.38 : 0.55);
+              if (hitRoll) {
+                this.applyPlayerDamage(inVehicle ? 4 : 7);
+              }
+            }
+          }
+        } else if (off.dismountState !== 'in_car') {
+          const offDist = Math.hypot(this.px - off.x, this.pz - off.z);
+          if (offDist > 25 && cop.disabledTimer <= 0 && !cop.isRoadblock) {
+            off.dismountState = 'in_car';
+            off.handle.group.visible = false;
+          }
+        }
+      }
+    }
+
+    // GTA 6 Hot-Vehicle Ditch / Vehicle-Swap mechanic while out of police sight!
+    if (!inSight && this.policeHotVehicleId) {
+      if (this.activeVehicle && this.activeVehicle.id !== this.policeHotVehicleId) {
+        if (!this.policeSuspectUnknown) {
+          this.policeSuspectUnknown = true;
+          this.showActionBanner(
+            'Vehicle Swapped',
+            'Police searching for previous APB — dodge radar cones',
+            'cyan',
+            2.6
+          );
+        }
+      } else if (!this.activeVehicle) {
+        const hotVeh = this.vehicles.find((v) => v.id === this.policeHotVehicleId);
+        if (!hotVeh || Math.hypot(this.px - hotVeh.x, this.pz - hotVeh.z) > 22) {
+          if (!this.policeSuspectUnknown) {
+            this.policeSuspectUnknown = true;
+            this.showToast('Suspect Profile Broken', 'Ditched flagged vehicle — stay out of patrol cones', 'info', 2.4);
+          }
+        }
+      } else if (this.policeSuspectUnknown && this.activeVehicle.id === this.policeHotVehicleId) {
+        // Getting back into the reported getaway car inside the zone alerts patrols if nearby
+        this.policeSuspectUnknown = false;
       }
     }
 
@@ -3577,12 +5108,13 @@ export class GtaKarachiEngine {
     const closeness = THREE.MathUtils.clamp(1 - closestDist / 120, 0, 1);
     this.audio.updateSiren(true, closeness, dt);
 
-    // Busting only when pinned slowly and NOT actively firing/fighting
+    // Busting when pinned slowly at lower heat without fighting back
     const playerSpd = this.activeVehicle ? Math.abs(this.activeVehicle.speed) : Math.hypot(this.pvx, this.pvz);
     const activelyFighting = this.weapons.shootPoseTimer > 0 || this.weapons.attackTimer > 0;
-    if (closestDist < 5.2 && playerSpd < 1.6 && !activelyFighting) {
+    const bustThreshold = this.wantedStars <= 2 ? 2.1 : 2.9;
+    if (closestDist < 5.2 && playerSpd < 1.6 && !activelyFighting && (inSight || closestDist < 3.8)) {
       this.bustAccum += dt;
-      if (this.bustAccum >= 2.2) {
+      if (this.bustAccum >= bustThreshold) {
         this.triggerWastedOrBusted('busted');
         return;
       }
@@ -3590,14 +5122,52 @@ export class GtaKarachiEngine {
       this.bustAccum = Math.max(0, this.bustAccum - dt * 1.4);
     }
 
+    // Dispatch Radio Announcements on Visual Acquired / Lost
+    if (inSight && !this.policeHadVisual) {
+      this.policeHadVisual = true;
+      this.audio.playPoliceRadioChirp();
+      const call = KARACHI_POLICE_RADIO_CALLS.dispatch_spotted;
+      this.showToast(call.speaker, call.english, call.tone, 2.4);
+      void this.audio.speakNpcLine(call.english, 'dispatch', true);
+    } else if (!inSight && this.policeHadVisual) {
+      this.policeHadVisual = false;
+      this.audio.playPoliceRadioChirp();
+      const call = KARACHI_POLICE_RADIO_CALLS.lost_visual;
+      this.showToast(call.speaker, call.english, call.tone, 2.4);
+      void this.audio.speakNpcLine(call.english, 'dispatch', true);
+    }
+
+    // Physical tire spikestrip collision at roadblocks
+    if (this.spikestrip?.active && this.activeVehicle) {
+      const spikeDist = Math.hypot(this.activeVehicle.x - this.spikestrip.x, this.activeVehicle.z - this.spikestrip.z);
+      if (spikeDist < 4.2) {
+        this.spikestrip.active = false;
+        this.spikestrip.mesh.visible = false;
+        this.audio.playTireScreech();
+        this.audio.playImpact(0.9);
+        this.cameraShake = Math.max(this.cameraShake, 0.55);
+        this.spawnBurst(this.activeVehicle.x, 0.4, this.activeVehicle.z, 0xff5533, 10, 5);
+        this.spawnBurst(this.activeVehicle.x, 0.2, this.activeVehicle.z, 0x888888, 8, 3);
+        this.activeVehicle.speed *= 0.25;
+        this.applyPlayerDamage(12);
+        this.showActionBanner('TIRES SPIKED!', 'Spikestrip shredded tires — vehicle speed crippled', 'red', 3.0);
+      }
+    }
+
     if (inSight) {
       this.wantedEvading = false;
-      this.wantedEvadeTimer = Math.max(this.wantedEvadeTimer, 10 + this.wantedStars * 3);
+      this.wantedEvadeTimer = tier.evadeSeconds;
     } else {
       this.wantedEvading = true;
-      this.wantedEvadeTimer -= dt;
+      const distOutLkp = Math.hypot(this.px - this.policeLastKnownX, this.pz - this.policeLastKnownZ);
+      const evadeRate =
+        (this.policeSuspectUnknown ? 1.75 : 1.0) * (distOutLkp > this.policeSearchRadius * 1.15 ? 1.35 : 1.0);
+      this.wantedEvadeTimer -= dt * evadeRate;
+      if (this.roadblockActive && this.wantedStars < 4) {
+        this.releaseRoadblock();
+      }
       if (this.wantedEvadeTimer <= 0) {
-        this.showActionBanner('Escaped!', `Evaded ${this.wantedStars}★ police chase`, 'green', 2.8);
+        this.showActionBanner('Escaped!', `Evaded ${this.wantedStars}★ police perimeter`, 'green', 2.8);
         this.clearWantedStars(true);
       }
     }
@@ -3629,7 +5199,11 @@ export class GtaKarachiEngine {
             'cyan',
             2.8
           );
-          if (kmh > 135) this.addWantedHeat(14);
+          if (kmh > 135) {
+            this.policeHotVehicleId = this.activeVehicle.id;
+            this.policeHotVehicleLabel = describeVehicleApb(this.activeVehicle.type, this.activeVehicle.color);
+            this.addWantedHeat(20, true, trap.x, trap.z);
+          }
         }
       }
     }
@@ -3708,7 +5282,8 @@ export class GtaKarachiEngine {
     }
   }
 
-  private detectSurfaceAt(x: number, z: number): SurfaceType {
+  private detectSurfaceAt(x: number, z: number, y = 0): SurfaceType {
+    if (y > 0.35 || sampleFlyoverSurfaceY(x, z, y).onElevatedDeck) return 'asphalt';
     const distToCoast = getCoastlineZ(x) - z;
     if (distToCoast < 42) return 'sand';
     if (this.osmStore.isNearAnyRoad(x, z, 2.5)) return 'asphalt';
@@ -3812,9 +5387,42 @@ export class GtaKarachiEngine {
       this.player.body.scale.set(0.88, 1.14, 0.88);
     }
 
+    const res = this.resolveCircleColliders(this.px + this.pvx * dt, this.pz + this.pvz * dt, 0.52, this.py);
+    const entRes = this.resolveEntityCollisions(res.x, res.z, 0.42);
+    const finalRes = this.resolveCircleColliders(entRes.x, entRes.z, 0.52, this.py);
+    let nextX = finalRes.x;
+    let nextZ = finalRes.z;
+
+    const flySurf = sampleFlyoverSurfaceY(nextX, nextZ, this.py);
+    if (flySurf.flyover && flySurf.onElevatedDeck && Math.abs(this.py - flySurf.surfaceY) < 0.88) {
+      const f = flySurf.flyover;
+      const { u, v } = worldToFlyoverLocal(f, nextX, nextZ);
+      const maxU = f.width * 0.5 - 0.62;
+      if (Math.abs(u) > maxU) {
+        const clampedU = THREE.MathUtils.clamp(u, -maxU, maxU);
+        const sinH = Math.sin(f.heading);
+        const cosH = Math.cos(f.heading);
+        nextX = f.x + sinH * v + cosH * clampedU;
+        nextZ = f.z + cosH * v - sinH * clampedU;
+      }
+    }
+
+    // Strictly block on-foot player from entering ocean or inland creeks unless standing on a bridge deck
+    if (this.isBlockedByWater(nextX, nextZ, this.py, false)) {
+      nextX = this.px;
+      nextZ = this.pz;
+      this.pvx = 0;
+      this.pvz = 0;
+      this.notifyWaterBlocked();
+    }
+
+    this.px = nextX;
+    this.pz = nextZ;
+
     this.pvy -= 21 * dt;
     this.py += this.pvy * dt;
-    if (this.py <= 0) {
+    const groundY = flySurf.surfaceY;
+    if (this.py <= groundY) {
       if (!this.grounded && this.pvy < -14) {
         this.applyPlayerDamage(Math.abs(this.pvy) * 1.4);
         this.audio.playImpact(0.5);
@@ -3822,17 +5430,14 @@ export class GtaKarachiEngine {
       if (!this.grounded && this.pvy < -4) {
         this.player.body.scale.set(1.12, 0.86, 1.12);
       }
-      this.py = 0;
+      this.py = groundY;
       this.pvy = 0;
       this.grounded = true;
+    } else if (this.py > groundY + 0.14) {
+      this.grounded = false;
     }
 
-    const res = this.resolveCircleColliders(this.px + this.pvx * dt, this.pz + this.pvz * dt, 0.52);
-    const entRes = this.resolveEntityCollisions(res.x, res.z, 0.42);
-    const finalRes = this.resolveCircleColliders(entRes.x, entRes.z, 0.52);
-    this.px = finalRes.x;
-    this.pz = finalRes.z;
-    this.surfaceType = this.detectSurfaceAt(this.px, this.pz);
+    this.surfaceType = this.detectSurfaceAt(this.px, this.pz, this.py);
 
     // Kick physical cones / crates / barrels when sprinting or walking into them!
     if (this.physics.ready && speed > 0.6) {
@@ -3849,7 +5454,7 @@ export class GtaKarachiEngine {
     // Move sun shadow frustum smoothly around player
     this.sunLight.position.x = this.px + 55;
     this.sunLight.position.z = this.pz + 38;
-    this.sunLight.target.position.set(this.px, 0, this.pz);
+    this.sunLight.target.position.set(this.px, this.py, this.pz);
   }
 
   private stepDriving(dt: number, v: ParkedVehicle): void {
@@ -3875,12 +5480,85 @@ export class GtaKarachiEngine {
 
     const hornOn = this.keys.has('KeyH') || this.virtualInput.horn;
     this.audio.setHorn(hornOn, spec.engineType);
+    if (hornOn && !this.mpHornActive) {
+      this.mp.sendHorn();
+    }
+    this.mpHornActive = hornOn;
     const rainFactor = this.weather === 'rain' ? 1 : 0;
 
     // Surface detection alters real Rapier tire grip, rolling drag, audio & wheel VFX!
-    this.surfaceType = this.detectSurfaceAt(v.x, v.z);
+    let vehBaseY = Math.max(0, v.handle.group.position.y);
+    this.surfaceType = this.detectSurfaceAt(v.x, v.z, vehBaseY);
     const surfaceGripMult = this.surfaceType === 'sand' ? 0.66 : this.surfaceType === 'offroad' ? 0.82 : 1.0;
     const surfaceDragMult = this.surfaceType === 'sand' ? 1.48 : this.surfaceType === 'offroad' ? 1.16 : 1.0;
+
+    // ===== DEDICATED WATERCRAFT PHYSICS (only boats may travel across ocean & creeks) =====
+    if (v.type === 'boat') {
+      const accel = spec.acceleration * (this.boosting ? 1.28 : 1);
+      if (throttle) v.speed += accel * throttleAmount * dt;
+      else if (brake) v.speed -= v.speed > 0.6 ? spec.braking * brakeAmount * dt : accel * 0.45 * brakeAmount * dt;
+      else v.speed = THREE.MathUtils.damp(v.speed, 0, 0.95, dt);
+      if (handbrake) v.speed = THREE.MathUtils.damp(v.speed, 0, 2.8, dt);
+      v.speed = THREE.MathUtils.clamp(v.speed, -spec.maxSpeed * 0.35, spec.maxSpeed * (this.boosting ? 1.18 : 1));
+
+      const turnFactor = THREE.MathUtils.clamp(0.32 + Math.abs(v.speed) / 8, 0.32, 1.0);
+      v.steerAngle = THREE.MathUtils.damp(v.steerAngle, steerInput * 0.55, 6, dt);
+      v.heading += steerInput * spec.turnRate * turnFactor * (v.speed >= -0.2 ? 1 : -1) * dt;
+
+      let nextX = v.x + Math.sin(v.heading) * v.speed * dt;
+      let nextZ = v.z + Math.cos(v.heading) * v.speed * dt;
+      nextX = THREE.MathUtils.clamp(nextX, -2550, 2550);
+      nextZ = THREE.MathUtils.clamp(nextZ, -2550, 2550);
+
+      // Boats must stay inside water (stop gently at dry beach / harbour seawalls)
+      if (!isPointInCoastalWater(nextX, nextZ, -1.5)) {
+        if (isPointInCoastalWater(nextX, v.z, -1.5)) {
+          nextZ = v.z;
+          v.speed *= 0.65;
+        } else if (isPointInCoastalWater(v.x, nextZ, -1.5)) {
+          nextX = v.x;
+          v.speed *= 0.65;
+        } else {
+          nextX = v.x;
+          nextZ = v.z;
+          if (Math.abs(v.speed) > 4.5) {
+            this.audio.playImpact(0.28);
+            this.cameraShake = 0.22;
+          }
+          v.speed *= -0.2;
+        }
+      }
+
+      v.x = nextX;
+      v.z = nextZ;
+      const waveY = 0.08 + Math.sin(this.elapsed * 2.3 + v.x * 0.05) * 0.14;
+      const speedRatio = Math.abs(v.speed) / spec.maxSpeed;
+      const bowPitch = THREE.MathUtils.clamp(-speedRatio * 0.095 + Math.sin(this.elapsed * 2.1) * 0.02, -0.13, 0.06);
+      const bankRoll = THREE.MathUtils.clamp(steerInput * speedRatio * 0.18 + Math.cos(this.elapsed * 1.7) * 0.02, -0.22, 0.22);
+      v.handle.group.position.set(v.x, waveY, v.z);
+      v.handle.group.rotation.set(0, v.heading, 0);
+      v.handle.bodyTilt.rotation.x = THREE.MathUtils.damp(v.handle.bodyTilt.rotation.x, bowPitch, 6.0, dt);
+      v.handle.bodyTilt.rotation.z = THREE.MathUtils.damp(v.handle.bodyTilt.rotation.z, bankRoll, 6.0, dt);
+      // Spin outboard propeller & emit white foam wake particles behind stern
+      v.wheelSpin += (v.speed * 1.8 + (throttle ? 4.5 : 0)) * dt * 4.5;
+      v.handle.wheels.forEach((w) => (w.rotation.z = v.wheelSpin));
+      if (Math.abs(v.speed) > 2.2 && Math.random() < 0.7) {
+        const sternX = v.x - Math.sin(v.heading) * 3.15;
+        const sternZ = v.z - Math.cos(v.heading) * 3.15;
+        this.spawnBurst(sternX, 0.14, sternZ, 0xe0f2fe, 1, 2.2 + speedRatio * 2.8);
+      }
+
+      this.audio.updateEngine(true, speedRatio, throttle, 'boat');
+      this.px = v.x;
+      this.py = waveY;
+      this.pz = v.z;
+      this.pHeading = v.heading;
+      this.surfaceType = 'sand';
+      this.sunLight.position.x = v.x + 55;
+      this.sunLight.position.z = v.z + 38;
+      this.sunLight.target.position.set(v.x, waveY, v.z);
+      return;
+    }
 
     // ===== RAPIER 3D FIXED 60Hz RAYCAST-WHEEL PHYSICS =====
     if (this.physics.ready) {
@@ -3897,18 +5575,34 @@ export class GtaKarachiEngine {
         surfaceDragMult,
       });
 
+      if (this.physics.getVehicleRenderTransform(v.id, stepRes.alpha, _vec3A, _quatA)) {
+        // Strictly block land vehicles from entering ocean or inland creeks unless crossing on a bridge deck!
+        if (this.isBlockedByWater(_vec3A.x, _vec3A.z, Math.max(0, _vec3A.y), false)) {
+          this.physics.teleportVehicle(v.id, this.lastSafeLandX, this.lastSafeLandZ, this.lastSafeLandHeading);
+          v.x = this.lastSafeLandX;
+          v.z = this.lastSafeLandZ;
+          vehBaseY = this.lastSafeLandY;
+          v.speed *= 0.15;
+          v.handle.group.position.set(v.x, vehBaseY, v.z);
+          this.notifyWaterBlocked();
+        } else {
+          v.handle.group.position.copy(_vec3A);
+          v.handle.group.quaternion.copy(_quatA);
+          v.x = _vec3A.x;
+          v.z = _vec3A.z;
+          vehBaseY = Math.max(0, _vec3A.y);
+          this.lastSafeLandX = v.x;
+          this.lastSafeLandY = vehBaseY;
+          this.lastSafeLandZ = v.z;
+          this.lastSafeLandHeading = v.heading;
+        }
+      }
+
       if (stepRes.impactSpeedRatio > 0.18) {
         this.audio.playImpact(stepRes.impactSpeedRatio);
         this.cameraShake = Math.min(0.75, stepRes.impactSpeedRatio * 0.72);
         if (stepRes.impactSpeedRatio > 0.55) this.hitstopTimer = 0.032;
-        this.spawnBurst(v.x, 0.75, v.z, 0xffd166, 10, 6.5);
-      }
-
-      if (this.physics.getVehicleRenderTransform(v.id, stepRes.alpha, _vec3A, _quatA)) {
-        v.handle.group.position.copy(_vec3A);
-        v.handle.group.quaternion.copy(_quatA);
-        v.x = _vec3A.x;
-        v.z = _vec3A.z;
+        this.spawnBurst(v.x, vehBaseY + 0.75, v.z, 0xffd166, 10, 6.5);
       }
 
       const st = this.physics.getVehicleState(v.id);
@@ -3938,7 +5632,26 @@ export class GtaKarachiEngine {
         v.handle.frontWheelPivots.forEach((p) => {
           p.rotation.y = st.steerAngle;
         });
-        v.handle.bodyTilt.rotation.set(0, 0, 0);
+        const isBike = v.type === 'cd70' || v.type === 'yamaha';
+        if (isBike) {
+          const speedLeanFactor = THREE.MathUtils.clamp(Math.abs(st.forwardSpeed) / 6, 0, 1);
+          const targetLean = THREE.MathUtils.clamp(-steerInput, -1, 1) * THREE.MathUtils.degToRad(18) * speedLeanFactor;
+          this.bikeLean = THREE.MathUtils.damp(this.bikeLean, targetLean, 7.5, dt);
+          this.carPitch = 0;
+          this.carRoll = 0;
+          v.handle.bodyTilt.rotation.set(0, 0, this.bikeLean);
+        } else {
+          this.bikeLean = 0;
+          const longAccel = (st.forwardSpeed - this.prevCarSpeed) / Math.max(0.016, dt);
+          const targetPitch = THREE.MathUtils.clamp(-longAccel * 0.0042, -0.055, 0.045);
+          const speedRollFactor = THREE.MathUtils.clamp(Math.abs(st.forwardSpeed) / 14, 0, 1);
+          const targetRoll = THREE.MathUtils.clamp(steerInput * speedRollFactor * 0.052, -0.06, 0.06);
+          this.carPitch = THREE.MathUtils.damp(this.carPitch, targetPitch, 6.5, dt);
+          this.carRoll = THREE.MathUtils.damp(this.carRoll, targetRoll, 7.0, dt);
+          v.handle.bodyTilt.rotation.set(this.carPitch, 0, this.carRoll);
+        }
+        this.prevCarSpeed = st.forwardSpeed;
+        v.handle.setDamage(st.telemetry.damage);
 
         const slipNorm = Math.max(0, (Math.abs(st.telemetry.driftAngleDeg) - 8) / 28);
         const absSpd = Math.abs(st.forwardSpeed);
@@ -3973,11 +5686,11 @@ export class GtaKarachiEngine {
           if (this.surfaceType === 'asphalt') {
             this.laySkidMark(rlx, rlz, v.heading);
             if (spec.category !== 'bike') this.laySkidMark(rrx, rrz, v.heading);
-            this.spawnBurst(rlx, 0.25, rlz, 0xd8dce0, 1, 2.2);
+            this.spawnBurst(rlx, vehBaseY + 0.25, rlz, 0xd8dce0, 1, 2.2);
           } else {
             const dustCol = this.surfaceType === 'sand' ? 0xd9be8a : 0x9c8b72;
-            this.spawnBurst(rlx, 0.3, rlz, dustCol, 2, 2.8);
-            if (spec.category !== 'bike') this.spawnBurst(rrx, 0.3, rrz, dustCol, 2, 2.8);
+            this.spawnBurst(rlx, vehBaseY + 0.3, rlz, dustCol, 2, 2.8);
+            if (spec.category !== 'bike') this.spawnBurst(rrx, vehBaseY + 0.3, rrz, dustCol, 2, 2.8);
           }
         }
 
@@ -3988,18 +5701,24 @@ export class GtaKarachiEngine {
           const hx = v.x + Math.sin(v.heading) * (spec.length * 0.34);
           const hz = v.z + Math.cos(v.heading) * (spec.length * 0.34);
           const smokeCol = st.telemetry.damage > 0.78 ? 0x383838 : 0x9ca3af;
-          this.spawnBurst(hx, 1.05, hz, smokeCol, 1, 1.8);
+          this.spawnBurst(hx, vehBaseY + 1.05, hz, smokeCol, 1, 1.8);
         }
 
-        // Pay 'n' Spray — repairs chassis, repaints vehicle, and clears Wanted Stars!
+        // Pay 'n' Spray — repairs chassis (Rs. 200 + Rs. 800 * damage), repaints vehicle, and clears Wanted Stars!
         if ((st.telemetry.damage > 0.05 || this.wantedStars > 0) && this.repairCooldown <= 0) {
           for (const bay of this.repairBays) {
             if (Math.hypot(v.x - bay.x, v.z - bay.z) < 5.2 && absSpd < 14) {
               const hadStars = this.wantedStars > 0;
-              const fee = hadStars ? Math.min(250, this.save.money) : 0;
+              const fee = Math.round(200 + 800 * st.telemetry.damage);
+              if (this.save.money < fee) {
+                this.repairCooldown = 2.0;
+                this.showToast('Not enough cash', `Need Rs. ${fee} to repair`, 'warn', 2.4);
+                break;
+              }
               this.save.money -= fee;
               persistSave(this.save);
               this.physics.repairVehicle(v.id);
+              v.handle.setDamage(0);
               const palette = VEHICLE_SPECS[v.type].colors;
               const nextCol = palette[(palette.indexOf(v.color) + 1) % palette.length];
               v.color = nextCol;
@@ -4010,7 +5729,7 @@ export class GtaKarachiEngine {
               this.spawnBurst(v.x, 1.0, v.z, 0x22c55e, 18, 6.2);
               this.showActionBanner(
                 hadStars ? 'Pay n Spray — Heat Cleared' : 'Vehicle Repainted & Repaired',
-                `${bay.name}${fee > 0 ? ` · -Rs. ${fee}` : ' · Free tune-up'}`,
+                `${bay.name} · -Rs. ${fee}`,
                 'green',
                 2.8
               );
@@ -4073,24 +5792,56 @@ export class GtaKarachiEngine {
       const res = this.resolveCircleColliders(
         v.x + Math.sin(v.heading) * v.speed * dt,
         v.z + Math.cos(v.heading) * v.speed * dt,
-        Math.max(spec.width * 0.58, spec.length * 0.38)
+        Math.max(spec.width * 0.58, spec.length * 0.38),
+        vehBaseY
       );
       if (res.hit && Math.abs(v.speed) > 5.5) {
         this.audio.playImpact(Math.abs(v.speed) / spec.maxSpeed);
         v.speed *= -0.28;
       }
-      v.x = res.x;
-      v.z = res.z;
-      v.handle.group.position.set(v.x, 0, v.z);
+      if (this.isBlockedByWater(res.x, res.z, vehBaseY, false)) {
+        v.x = this.lastSafeLandX;
+        v.z = this.lastSafeLandZ;
+        v.speed *= -0.25;
+        this.notifyWaterBlocked();
+      } else {
+        v.x = res.x;
+        v.z = res.z;
+        this.lastSafeLandX = v.x;
+        this.lastSafeLandY = vehBaseY;
+        this.lastSafeLandZ = v.z;
+        this.lastSafeLandHeading = v.heading;
+      }
+      vehBaseY = sampleFlyoverSurfaceY(v.x, v.z, vehBaseY).surfaceY;
+      v.handle.group.position.set(v.x, vehBaseY, v.z);
       v.handle.group.rotation.set(0, v.heading, 0);
+      if (v.type === 'cd70' || v.type === 'yamaha') {
+        const speedLeanFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 6, 0, 1);
+        const targetLean = THREE.MathUtils.clamp(-steerInput, -1, 1) * THREE.MathUtils.degToRad(18) * speedLeanFactor;
+        this.bikeLean = THREE.MathUtils.damp(this.bikeLean, targetLean, 7.5, dt);
+        this.carPitch = 0;
+        this.carRoll = 0;
+        v.handle.bodyTilt.rotation.set(0, 0, this.bikeLean);
+      } else {
+        this.bikeLean = 0;
+        const longAccel = (v.speed - this.prevCarSpeed) / Math.max(0.016, dt);
+        const targetPitch = THREE.MathUtils.clamp(-longAccel * 0.0042, -0.055, 0.045);
+        const speedRollFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 14, 0, 1);
+        const targetRoll = THREE.MathUtils.clamp(steerInput * speedRollFactor * 0.052, -0.06, 0.06);
+        this.carPitch = THREE.MathUtils.damp(this.carPitch, targetPitch, 6.5, dt);
+        this.carRoll = THREE.MathUtils.damp(this.carRoll, targetRoll, 7.0, dt);
+        v.handle.bodyTilt.rotation.set(this.carPitch, 0, this.carRoll);
+      }
+      this.prevCarSpeed = v.speed;
       v.wheelSpin += v.speed * dt * 2.5;
       v.handle.wheels.forEach((w) => (w.rotation.x = v.wheelSpin));
       v.handle.frontWheelPivots.forEach((p) => (p.rotation.y = v.steerAngle));
       this.audio.updateEngine(true, Math.abs(v.speed) / spec.maxSpeed, throttle, spec.engineType);
     }
 
-    // Sync player position to vehicle
+    // Sync player position & elevation to vehicle (so camera, sun & lights climb flyovers smoothly)
     this.px = v.x;
+    this.py = vehBaseY;
     this.pz = v.z;
     this.pHeading = v.heading;
 
@@ -4102,13 +5853,13 @@ export class GtaKarachiEngine {
     const spotOn = this.headlightMode === 'on' ? true : this.headlightMode === 'off' ? false : autoDark;
     this.playerHeadlightSpot.intensity = spotOn ? 4.4 : 0;
     if (spotOn) {
-      this.playerHeadlightSpot.position.set(v.x + Math.sin(v.heading) * 1.6, 1.35, v.z + Math.cos(v.heading) * 1.6);
-      this.headlightTarget.position.set(v.x + Math.sin(v.heading) * 20, 0.15, v.z + Math.cos(v.heading) * 20);
+      this.playerHeadlightSpot.position.set(v.x + Math.sin(v.heading) * 1.6, vehBaseY + 1.35, v.z + Math.cos(v.heading) * 1.6);
+      this.headlightTarget.position.set(v.x + Math.sin(v.heading) * 20, vehBaseY + 0.15, v.z + Math.cos(v.heading) * 20);
     }
 
     this.sunLight.position.x = v.x + 55;
     this.sunLight.position.z = v.z + 38;
-    this.sunLight.target.position.set(v.x, 0, v.z);
+    this.sunLight.target.position.set(v.x, vehBaseY, v.z);
   }
 
   private updateTraffic(dt: number): void {
@@ -4125,16 +5876,19 @@ export class GtaKarachiEngine {
           const seg = Math.floor(Math.random() * (picked.points.length - 1));
           const a = picked.points[seg];
           const b = picked.points[seg + 1];
+          const allowedDirs = getAllowedDirs(picked);
           t.road = picked;
-          t.dir = Math.random() > 0.5 ? 1 : -1;
+          t.dir = allowedDirs.length === 1 ? allowedDirs[0] : (Math.random() > 0.5 ? 1 : -1);
           t.ptIndex = t.dir === 1 ? seg + 1 : seg;
           t.heading = t.dir === 1 ? Math.atan2(b.x - a.x, b.z - a.z) : Math.atan2(a.x - b.x, a.z - b.z);
-          t.laneOffset = Math.min(picked.width * 0.28, 3.2);
+          const vClass = t.type === 'bus' ? 'bus' : t.type === 'qingqi' ? 'rickshaw' : (t.type === 'cd70' || t.type === 'yamaha') ? 'bike' : 'car';
+          t.laneOffset = getLeftHandLaneOffset(picked.width, picked.oneway, vClass);
           const frac = 0.15 + Math.random() * 0.7;
           const rx = THREE.MathUtils.lerp(a.x, b.x, frac);
           const rz = THREE.MathUtils.lerp(a.z, b.z, frac);
-          t.x = rx - Math.cos(t.heading) * t.laneOffset;
-          t.z = rz + Math.sin(t.heading) * t.laneOffset;
+          const lanePt = applyLeftHandOffset(rx, rz, t.heading, t.laneOffset);
+          t.x = lanePt.x;
+          t.z = lanePt.z;
         }
       }
 
@@ -4142,8 +5896,9 @@ export class GtaKarachiEngine {
       const prevIdx = Math.max(0, Math.min(t.road.points.length - 1, t.ptIndex - t.dir));
       const prevPt = t.road.points[prevIdx];
       const segHeading = Math.atan2(rawTarget.x - prevPt.x, rawTarget.z - prevPt.z);
-      const tx = rawTarget.x - Math.cos(segHeading) * t.laneOffset;
-      const tz = rawTarget.z + Math.sin(segHeading) * t.laneOffset;
+      const targetPt = applyLeftHandOffset(rawTarget.x, rawTarget.z, segHeading, t.laneOffset);
+      const tx = targetPt.x;
+      const tz = targetPt.z;
 
       const dx = tx - t.x;
       const dz = tz - t.z;
@@ -4154,16 +5909,24 @@ export class GtaKarachiEngine {
         if (nextIdx >= 0 && nextIdx < t.road.points.length) {
           t.ptIndex = nextIdx;
         } else {
-          // Real road-graph intersection turning instead of blindly reversing!
-          const turned = this.osmStore.findConnectedEdge(t.road, rawTarget.x, rawTarget.z, 26);
+          // Layer-aware, one-way respecting road-graph intersection turning
+          const turned = this.osmStore.findConnectedEdge(t.road, rawTarget.x, rawTarget.z, 28, t.heading);
           if (turned) {
             t.road = turned.road;
             t.ptIndex = turned.ptIndex;
             t.dir = turned.dir;
-            t.laneOffset = Math.min(turned.road.width * 0.28, 3.2);
+            const vClass = t.type === 'bus' ? 'bus' : t.type === 'qingqi' ? 'rickshaw' : (t.type === 'cd70' || t.type === 'yamaha') ? 'bike' : 'car';
+            t.laneOffset = getLeftHandLaneOffset(turned.road.width, turned.road.oneway, vClass);
           } else {
-            t.dir = t.dir === 1 ? -1 : 1;
-            t.ptIndex = Math.max(0, Math.min(t.road.points.length - 1, t.ptIndex + t.dir));
+            const allowedDirs = getAllowedDirs(t.road);
+            const reverseDir: 1 | -1 = t.dir === 1 ? -1 : 1;
+            if (allowedDirs.includes(reverseDir)) {
+              t.dir = reverseDir;
+              t.ptIndex = Math.max(0, Math.min(t.road.points.length - 1, t.ptIndex + t.dir));
+            } else {
+              // Dead-end one-way: recycle seamlessly onto a nearby road next frame
+              t.x = this.px + 500;
+            }
           }
         }
       }
@@ -4247,7 +6010,18 @@ export class GtaKarachiEngine {
       t.z += fwdZ * t.speed * dt;
       t.wheelSpin += t.speed * dt * 2.4;
       t.handle.wheels.forEach((w) => (w.rotation.x = t.wheelSpin));
-      t.handle.group.position.set(t.x, 0, t.z);
+      let ty = 0;
+      for (const f of ALL_KARACHI_BRIDGES) {
+        if (
+          f.roadId === t.road.id &&
+          Math.abs(t.x - f.x) < f.deckLength + f.rampLength &&
+          Math.abs(t.z - f.z) < f.deckLength + f.rampLength
+        ) {
+          ty = sampleFlyoverSurfaceY(t.x, t.z, f.deckY).surfaceY;
+          break;
+        }
+      }
+      t.handle.group.position.set(t.x, ty, t.z);
       t.handle.group.rotation.y = t.heading;
     }
 
@@ -4279,13 +6053,24 @@ export class GtaKarachiEngine {
     const hornBlaring = this.activeVehicle !== null && (this.keys.has('KeyH') || this.virtualInput.horn);
     const activeBudget = this.getDensityBudgets(this.graphicsQuality).peds;
 
+    const pedCullDist =
+      this.graphicsSettings.viewDistance === 'near'
+        ? 90
+        : this.graphicsSettings.viewDistance === 'medium'
+          ? 135
+          : this.graphicsSettings.viewDistance === 'far'
+            ? 175
+            : 210;
+
     for (let pi = 0; pi < this.peds.length; pi++) {
       const p = this.peds[pi];
       if (pi >= activeBudget) {
         p.handle.group.visible = false;
         continue;
       }
-      p.handle.group.visible = true;
+      const pDist = Math.hypot(p.x - this.px, p.z - this.pz);
+      p.handle.group.visible = pDist <= pedCullDist;
+      if (pDist > pedCullDist + 15) continue;
 
       // Dynamically relocate pedestrians who fall >190m behind onto nearby real OSM sidewalks
       if (Math.hypot(p.x - this.px, p.z - this.pz) > 190) {
@@ -4401,7 +6186,7 @@ export class GtaKarachiEngine {
             persistSave(this.save);
             this.showToast(`+Rs. ${drop}`, 'Dropped cash picked up', 'green', 1.6);
           }
-          this.addWantedHeat(22);
+          this.alertWitnesses(p.x, p.z, 36, false, 22);
           continue;
         }
         const activeCop = p.personality === 'police' && this.wantedStars > 0;
@@ -4417,9 +6202,31 @@ export class GtaKarachiEngine {
       const distToPlayer = Math.hypot(this.px - p.x, this.pz - p.z);
       const nearCols = distToPlayer < 85 ? this.city.colliders : [];
 
-      // Foot police actively pursue when player has wanted stars and stand down when cleared
+      // Eyewitness 15 phone-call reporting window — can be interrupted if knocked out/stunned before completion
+      if (p.state === 'reporting') {
+        p.stateTimer -= dt;
+        p.heading = Math.atan2(this.px - p.x, this.pz - p.z);
+        p.handle.setPose('talk', 1);
+        p.handle.group.position.set(p.x, 0.18, p.z);
+        p.handle.group.rotation.y = p.heading;
+        p.handle.updateAnimation(0, dt, true, this.elapsed);
+        if (p.stateTimer <= 0) {
+          p.reportedCrime = true;
+          const heat = p.pendingHeat ?? 18;
+          p.pendingHeat = 0;
+          if (heat > 0) {
+            this.addWantedHeat(heat, false, p.x, p.z);
+          }
+          p.state = 'fleeing';
+          p.mood = 'scared';
+          p.stateTimer = 6.5;
+        }
+        continue;
+      }
+
+      // Foot police patrol toward Last Known Position when searching & engage only with LoS!
       if (p.personality === 'police' && p.hp > 0) {
-        if (this.wantedStars > 0 && distToPlayer < 40 && this.lifeState === 'alive') {
+        if (this.wantedStars > 0 && distToPlayer < 52 && this.lifeState === 'alive') {
           p.state = 'fighting';
           p.mood = 'angry';
           p.stateTimer = Math.max(p.stateTimer, 6);
@@ -4433,38 +6240,56 @@ export class GtaKarachiEngine {
 
       if (p.state === 'fighting') {
         p.stateTimer -= dt;
-        const dxp = this.px - p.x;
-        const dzp = this.pz - p.z;
+        const canSeeTarget =
+          p.personality !== 'police' ||
+          hasLineOfSight(p.x, p.z, this.px, this.pz, nearCols);
+        const destX = canSeeTarget ? this.px : this.policeLastKnownX;
+        const destZ = canSeeTarget ? this.pz : this.policeLastKnownZ;
+        const dxp = destX - p.x;
+        const dzp = destZ - p.z;
         const dp = Math.max(0.01, Math.hypot(dxp, dzp));
-        if (p.stateTimer <= 0 || dp > 45 || this.lifeState !== 'alive') {
+        if (p.stateTimer <= 0 || distToPlayer > 56 || this.lifeState !== 'alive') {
           p.state = 'walking';
           p.mood = 'normal';
           p.handle.setPose('none', 0);
           continue;
         }
         p.heading = Math.atan2(dxp, dzp);
-        const stopRange = this.activeVehicle ? 3.1 : 1.7;
+        const copTier = getPoliceTierConfig(this.wantedStars);
+        const armedCop = p.personality === 'police' && copTier.footTactics !== 'warn' && canSeeTarget;
+        const stopRange = armedCop ? 9.5 : this.activeVehicle ? 3.1 : 1.7;
         const canChaseInCar = p.personality === 'police' && this.wantedStars > 0;
         if (dp > stopRange && (!this.activeVehicle || canChaseInCar)) {
-          const chaseSpd = p.personality === 'police' ? (this.activeVehicle ? 5.8 : 4.9) : 4.2;
+          const chaseSpd = p.personality === 'police' ? (this.activeVehicle ? 5.6 : 4.8) : 4.2;
           const avoid = computeAvoidanceTurn(p.x, p.z, p.heading, 2.2, 0.45, nearCols);
-          const moveH = p.heading + avoid * 0.7;
+          const strafe = armedCop && dp < 16 ? Math.sin(this.elapsed * 2.1 + p.homeX) * 0.45 : 0;
+          const moveH = p.heading + avoid * 0.7 + strafe;
           const col = this.resolveCircleColliders(p.x + Math.sin(moveH) * chaseSpd * dt, p.z + Math.cos(moveH) * chaseSpd * dt, 0.4);
           const ent = this.resolveEntityCollisions(col.x, col.z, 0.36, p.id);
           p.x = ent.x;
           p.z = ent.z;
           p.handle.setPose('none', 0);
           p.handle.updateAnimation(chaseSpd, dt, true, this.elapsed);
+        } else if (armedCop && p.attackCooldown <= 0) {
+          // 2★+ officers fire tactical sidearm shots from medium range with muzzle flash
+          p.attackCooldown = copTier.footTactics === 'tactical' ? 1.05 : 1.45;
+          p.handle.setPose('shoot', 0.85);
+          this.audio.playGunshot?.();
+          this.spawnBurst(p.x + Math.sin(p.heading) * 0.55, 1.35, p.z + Math.cos(p.heading) * 0.55, 0xffd166, 3, 2.5);
+          const hitRoll = Math.random() < (this.activeVehicle ? 0.45 : 0.62);
+          if (hitRoll) {
+            this.applyPlayerDamage(this.activeVehicle ? 4 : 7);
+          }
         } else if (p.attackCooldown <= 0 && (!this.activeVehicle || (canChaseInCar && Math.abs(this.activeVehicle.speed) < 4.5))) {
           p.attackCooldown = 1.15;
           p.handle.setPose('punch1', 0.65);
           const blocked = !this.activeVehicle && this.weapons.isBlocking;
-          const dmg = this.activeVehicle ? 7 : blocked ? 3 : p.personality === 'police' ? 11 : 8;
+          const dmg = this.activeVehicle ? 6 : blocked ? 3 : p.personality === 'police' ? 9 : 8;
           this.applyPlayerDamage(dmg);
           this.audio.playPunch(false);
           if (blocked) this.showToast('Blocked!', 'Damage reduced', 'info', 0.8);
         } else {
-          p.handle.setPose('block', 1);
+          p.handle.setPose(armedCop ? 'shoot' : 'block', 1);
           p.handle.updateAnimation(0, dt, true, this.elapsed);
         }
         p.handle.group.position.set(p.x, 0.18, p.z);
@@ -4667,7 +6492,8 @@ export class GtaKarachiEngine {
     if (isHood) {
       const v = this.activeVehicle!;
       const sp = VEHICLE_SPECS[v.type];
-      const hoodY = v.type === 'bus' ? 2.2 : sp.height * 0.92;
+      const vehBaseY = Math.max(0, v.handle.group.position.y);
+      const hoodY = vehBaseY + (v.type === 'bus' ? 2.2 : sp.height * 0.92);
       const fwdX = Math.sin(v.heading);
       const fwdZ = Math.cos(v.heading);
       const hOffset = v.type === 'bus' ? 2.2 : sp.length * 0.14;
@@ -4697,23 +6523,26 @@ export class GtaKarachiEngine {
       : this.camYaw;
     const aiming = !driving && this.weapons.isAiming;
     const armed = !driving && this.weapons.weaponId === 'pistol';
-    const presetMult = this.cameraPreset === 'wide' ? 1.38 : this.cameraPreset === 'close' ? 0.72 : 1.0;
-    const baseDist = driving ? (this.activeVehicle!.type === 'bus' ? 14.5 : 10.2) : aiming ? 3.5 : armed ? 5.4 : 7.6;
-    const dist = THREE.MathUtils.clamp(baseDist * (aiming || armed ? 1 : presetMult) + (aiming ? 0 : this.zoomOffset * (armed ? 0.45 : 1)), 3.0, 24.0);
-    this.camDist = THREE.MathUtils.damp(this.camDist, dist, 8, dt);
+    const presetMult = this.cameraPreset === 'wide' ? 1.28 : this.cameraPreset === 'close' ? 0.82 : 1.0;
+    // Low 2004 San Andreas chase cam:
+    //   On foot: 3.4 m behind, 1.55 m up, looking at chest, FOV 68
+    //   In car:  6.2 m behind (bus 9.4 m), 2.1 m up, looking at trunk/roof line, FOV 74
+    const baseDist = driving ? (this.activeVehicle!.type === 'bus' ? 9.4 : 6.2) : aiming ? 2.4 : armed ? 3.1 : 3.4;
+    const dist = THREE.MathUtils.clamp(baseDist * (aiming || armed ? 1 : presetMult) + (aiming ? 0 : this.zoomOffset * (armed ? 0.35 : 0.6)), 2.0, 18.0);
+    this.camDist = THREE.MathUtils.damp(this.camDist, dist, 9, dt);
 
-    const pitchBoost = this.cameraPreset === 'wide' ? 0.08 : this.cameraPreset === 'close' ? -0.05 : 0;
-    const minPitch = armed || aiming ? -0.38 : 0.04;
-    const activePitch = THREE.MathUtils.clamp(this.camPitch + (aiming ? 0 : pitchBoost), minPitch, 0.9);
-    const elev = Math.sin(activePitch) * this.camDist;
+    const pitchBoost = this.cameraPreset === 'wide' ? 0.05 : this.cameraPreset === 'close' ? -0.04 : 0;
+    const minPitch = armed || aiming ? -0.38 : -0.04;
+    const activePitch = THREE.MathUtils.clamp(this.camPitch + (aiming ? 0 : pitchBoost), minPitch, 0.72);
+    const elev = Math.sin(activePitch) * this.camDist * 0.55;
     const horiz = Math.cos(activePitch) * this.camDist;
-    const sideOff = aiming ? 0.82 : armed ? 0.58 : 0;
+    const sideOff = aiming ? 0.74 : armed ? 0.46 : 0;
     const sideX = Math.cos(baseYaw) * sideOff;
     const sideZ = -Math.sin(baseYaw) * sideOff;
-    const targetLook = _vec3B.set(this.px + sideX, this.py + (driving ? 1.5 : aiming ? 1.62 : armed ? 1.64 : 1.7), this.pz + sideZ);
+    const targetLook = _vec3B.set(this.px + sideX, this.py + (driving ? 1.35 : aiming ? 1.48 : 1.35), this.pz + sideZ);
     const targetPos = _vec3A.set(
       this.px + Math.sin(baseYaw) * horiz + sideX,
-      Math.max(this.py + 0.9, this.py + (aiming ? 1.68 : armed ? 1.82 : 2.2) + elev),
+      Math.max(this.py + 0.85, this.py + (driving ? 2.1 : aiming ? 1.52 : 1.55) + elev),
       this.pz + Math.cos(baseYaw) * horiz + sideZ
     );
 
@@ -4771,11 +6600,11 @@ export class GtaKarachiEngine {
     this.camera.position.set(this.currentCamPos.x + sx, Math.max(0.85, this.currentCamPos.y + sy), this.currentCamPos.z);
     this.camera.lookAt(this.currentCamLook);
 
-    // Dynamic FOV widening with speed + boost punch, tighter when aiming!
+    // Dynamic FOV: 68 on foot, 74 in car (+ mild speed punch), 50 aiming
     const speedRatio = driving ? Math.abs(this.activeVehicle!.speed) / VEHICLE_SPECS[this.activeVehicle!.type].maxSpeed : 0;
-    const targetFov = aiming ? 47 : 58 + speedRatio * 14 + (this.boosting ? 4.5 : 0);
+    const targetFov = aiming ? 50 : driving ? 74 + speedRatio * 9 + (this.boosting ? 3.5 : 0) : 68;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, aiming ? 9.5 : 5.5, dt);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, aiming ? 9.5 : 6.0, dt);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -4791,18 +6620,20 @@ export class GtaKarachiEngine {
     const distId = getDistrictAt(this.px, this.pz);
     const distDef = DISTRICTS[distId];
     let contextPrompt: string | null = null;
-    let contextAction: 'enter' | 'talk' | null = null;
+    let contextAction: 'enter' | 'talk' | 'chai' | null = null;
 
     if (this.mode === 'playing' && !this.activeVehicle && !this.activeDialogue && this.lifeState === 'alive') {
       const nv = this.findNearestVehicle(4.6);
       const nt = this.findNearestTraffic(5.2);
       const nn = this.findNearestNpc(4.6);
       const np = this.findNearestPedestrianInteract(4.2);
-      const opts: Array<{ d: number; prompt: string; action: 'enter' | 'talk' }> = [];
+      const nc = this.streamer.getChaiSpotsNear(this.px, this.pz, 2.2)[0] ?? null;
+      const opts: Array<{ d: number; prompt: string; action: 'enter' | 'talk' | 'chai' }> = [];
       if (nv) opts.push({ d: Math.hypot(nv.x - this.px, nv.z - this.pz), prompt: `Enter ${VEHICLE_SPECS[nv.type].name}`, action: 'enter' });
       if (nt) opts.push({ d: Math.hypot(nt.x - this.px, nt.z - this.pz), prompt: `Hijack ${VEHICLE_SPECS[nt.type].name}`, action: 'enter' });
       if (nn) opts.push({ d: Math.hypot(nn.x - this.px, nn.z - this.pz), prompt: `Talk to ${nn.def.name}`, action: 'talk' });
       if (np) opts.push({ d: Math.hypot(np.x - this.px, np.z - this.pz), prompt: `Talk to ${np.name}`, action: 'talk' });
+      if (nc) opts.push({ d: Math.hypot(nc.x - this.px, nc.z - this.pz), prompt: 'Chai Rs. 40', action: 'chai' });
       if (opts.length > 0) {
         opts.sort((a, b) => a.d - b.d);
         contextPrompt = opts[0].prompt;
@@ -4816,18 +6647,40 @@ export class GtaKarachiEngine {
     this.stuntRamps.forEach((r) => minimapEntities.push({ x: r.x, z: r.z, kind: 'stunt', color: '#f5b31a' }));
     this.speedTraps.forEach((s) => minimapEntities.push({ x: s.x, z: s.z, kind: 'speedtrap', color: '#38bdf8' }));
     this.police.forEach((c) => {
-      if (c.active) minimapEntities.push({ x: c.x, z: c.z, kind: 'police', color: '#ef4444' });
+      if (c.active) {
+        minimapEntities.push({
+          x: c.x,
+          z: c.z,
+          kind: 'police',
+          color: '#ef4444',
+          heading: c.heading,
+          coneDist: this.policeSuspectUnknown ? 28 : 48,
+          coneHalfFov: 0.56,
+        });
+      }
     });
     if (this.activeFare) {
       minimapEntities.push({ x: this.activeFare.x, z: this.activeFare.z, kind: 'fare', color: this.activeFare.stage === 'pickup' ? '#38bdf8' : '#22c55e' });
     }
     this.vehicles.forEach((v) => {
-      if (v !== this.activeVehicle) minimapEntities.push({ x: v.x, z: v.z, kind: 'vehicle', color: v.isPlayerOwned ? '#f5b31a' : '#cbd5e1' });
+      if (v !== this.activeVehicle) {
+        minimapEntities.push({
+          x: v.x,
+          z: v.z,
+          kind: 'vehicle',
+          color: v.type === 'boat' ? '#06b6d4' : v.isPlayerOwned ? '#f5b31a' : '#cbd5e1',
+          label: v.type === 'boat' ? 'Boat' : undefined,
+        });
+      }
     });
-    this.npcs.forEach((n) => minimapEntities.push({ x: n.def.x, z: n.def.z, kind: 'npc' }));
+    this.npcs.forEach((n) => minimapEntities.push({ x: n.x, z: n.z, kind: 'npc' }));
     this.pickups.forEach((p) => {
       if (!p.collected) minimapEntities.push({ x: p.x, z: p.z, kind: 'pickup' });
     });
+    const remotePlayers = this.mp.getRemotePlayers();
+    for (const rp of remotePlayers) {
+      minimapEntities.push({ x: rp.x, z: rp.z, kind: 'player', color: rp.accent, label: rp.name });
+    }
 
     let activeMissionSnap: HudSnapshot['activeMission'] = null;
     let checkpointWorld: { x: number; z: number } | null = null;
@@ -4850,15 +6703,21 @@ export class GtaKarachiEngine {
       }
     }
 
-    const minimapRoads: MinimapRoad[] = this.osmStore
-      .getRoadsInBounds(this.px - 420, this.px + 420, this.pz - 420, this.pz + 420)
-      .slice(0, 120)
-      .map((r) => ({
-        highway: r.highway,
-        width: r.width,
-        points: r.points,
-      }));
     const osmStatus = this.osmStore.getStatus();
+    const roadCacheKey = `${Math.round(this.px / 14)},${Math.round(this.pz / 14)},${osmStatus.cachedTiles},${osmStatus.importedRoads}`;
+    if (roadCacheKey !== this.minimapCacheKey) {
+      this.minimapCacheKey = roadCacheKey;
+      this.cachedMinimapRoads = this.osmStore
+        .getRoadsInBounds(this.px - 420, this.px + 420, this.pz - 420, this.pz + 420)
+        .filter((r): r is OsmRoadEdge & { highway: MinimapRoad['highway'] } => r.highway !== 'footway')
+        .slice(0, 120)
+        .map((r) => ({
+          highway: r.highway,
+          width: r.width,
+          points: r.points,
+        }));
+    }
+    const minimapRoads = this.cachedMinimapRoads;
 
     const speedKmh = this.activeVehicle ? Math.round(Math.abs(this.activeVehicle.speed) * 3.6) : 0;
     const wgs = localToWgs84(this.px, this.pz, WORLD_GEO_SCALE);
@@ -4888,6 +6747,7 @@ export class GtaKarachiEngine {
       autoCycle: this.autoCycle,
       weather: this.weather,
       graphicsQuality: this.graphicsQuality,
+      graphicsSettings: this.graphicsSettings,
       cameraPreset: this.cameraPreset,
       mobileSteerMode: this.mobileSteerMode,
       mouseSensitivity: this.mouseSensitivity,
@@ -4905,6 +6765,7 @@ export class GtaKarachiEngine {
       completedCount: this.save.completedMissions.length,
       totalMissions: MISSIONS.length,
       minimapEntities,
+      mpOnlineCount: this.mp.isConnected() ? this.mp.getSnapshot().players.length : 0,
       minimapRoads,
       checkpointWorld,
       fpsHint: 'ok',
@@ -4946,7 +6807,20 @@ export class GtaKarachiEngine {
       wantedStars: this.wantedStars,
       wantedEvading: this.wantedEvading,
       wantedCooldownPct:
-        this.wantedStars > 0 ? Math.max(0, Math.min(100, (this.wantedEvadeTimer / (10 + this.wantedStars * 3)) * 100)) : 0,
+        this.wantedStars > 0
+          ? Math.max(0, Math.min(100, (this.wantedEvadeTimer / Math.max(1, getPoliceTierConfig(this.wantedStars).evadeSeconds)) * 100))
+          : 0,
+      wantedSearch:
+        this.wantedStars > 0
+          ? {
+              x: this.policeLastKnownX,
+              z: this.policeLastKnownZ,
+              radius: this.policeSearchRadius,
+              suspectUnknown: this.policeSuspectUnknown,
+              dispatching: this.policeDispatchTimer > 0,
+              apbLabel: this.policeHotVehicleLabel,
+            }
+          : null,
       radioStation: this.radioStation,
       radioStationLabel: RADIO_STATION_LABELS[this.radioStation],
       canToggleFare:
@@ -4973,6 +6847,7 @@ export class GtaKarachiEngine {
       hitMarker: this.weapons.hitMarker,
       targetHpPct: this.weapons.targetHpPct,
       targetName: this.weapons.targetName,
+      contextLost: this.contextLost,
       vehicleTelemetry: this.lastVehicleTelemetry
         ? {
             gearLabel: this.lastVehicleTelemetry.gearLabel,
@@ -4995,72 +6870,113 @@ export class GtaKarachiEngine {
 
   // ===== EVENT LISTENERS =====
 
+  private normalizeKeyCode(e: KeyboardEvent): string {
+    if (e.code && e.code !== 'Unidentified') return e.code;
+    const k = e.key;
+    if (k === ' ') return 'Space';
+    if (k === 'Escape' || k === 'Esc') return 'Escape';
+    if (k === 'Enter') return 'Enter';
+    if (k === 'Tab') return 'Tab';
+    if (k === 'Shift') return 'ShiftLeft';
+    if (k === 'Control') return 'ControlLeft';
+    if (k.startsWith('Arrow')) return k;
+    if (k.length === 1) {
+      const upper = k.toUpperCase();
+      if (upper >= 'A' && upper <= 'Z') return `Key${upper}`;
+      if (upper >= '0' && upper <= '9') return `Digit${upper}`;
+    }
+    return e.code || k;
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    const code = this.normalizeKeyCode(e);
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code) || (code === 'Tab' && this.mode === 'playing')) {
       e.preventDefault();
     }
-    if (this.mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
+    if (this.mode === 'title' && (code === 'Enter' || code === 'Space')) {
+      e.preventDefault();
       this.startGame();
       return;
     }
-    if (e.code === 'Escape' && this.mode !== 'title') {
+    if (code === 'Escape' && this.mode !== 'title') {
       // Non-destructive ESC priority: unlock mouse first without pausing gameplay!
       if (this.pointerLocked || document.pointerLockElement === this.renderer.domElement) {
         this.exitPointerLock();
-        this.showToast('Mouse Unlocked', 'Press ESC again to pause · Click canvas or L to lock', 'info', 2.2);
+        this.showToast('Mouse Unlocked', 'Press ESC again to pause · Press L to lock', 'info', 2.2);
         this.emitHud();
         return;
       }
       this.setPaused(this.mode !== 'paused');
       return;
     }
-    if (e.code === 'KeyF' || (e.code === 'Enter' && this.mode === 'playing')) {
-      if (!this.keys.has(e.code)) this.triggerInteract();
+    if (this.mode !== 'playing') return;
+
+    const alreadyHeld = this.keys.has(code);
+    this.keys.add(code);
+
+    if ((code === 'KeyF' || code === 'Enter') && !alreadyHeld) {
+      e.preventDefault();
+      this.triggerInteract();
     }
-    if (e.code === 'KeyC' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'KeyC' && !alreadyHeld) {
       this.cycleCameraPreset();
     }
-    if (e.code === 'KeyZ' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'KeyZ' && !alreadyHeld) {
       this.recenterCamera();
     }
-    if (e.code === 'KeyL' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'KeyL' && !alreadyHeld) {
       this.togglePointerLock();
     }
-    if (e.code === 'KeyG' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'KeyG' && !alreadyHeld) {
       this.cycleHeadlightMode();
     }
-    if (e.code === 'KeyR' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'KeyR' && !alreadyHeld) {
       if (this.activeVehicle) this.cycleRadioStation();
       else this.startReload();
     }
-    if (e.code === 'Digit1' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'Digit1' && !alreadyHeld) {
       this.selectWeapon('unarmed');
     }
-    if (e.code === 'Digit2' && this.mode === 'playing' && !this.keys.has(e.code)) {
+    if (code === 'Digit2' && !alreadyHeld) {
       this.selectWeapon('pistol');
     }
-    if ((e.code === 'KeyX' || e.code === 'ControlLeft') && this.mode === 'playing' && !this.activeVehicle && !this.keys.has(e.code)) {
+    if ((code === 'KeyX' || code === 'ControlLeft') && !this.activeVehicle && !alreadyHeld) {
       this.triggerDodge();
     }
-    if (e.code === 'KeyV' && this.mode === 'playing' && this.activeVehicle && !this.keys.has(e.code)) {
+    if (code === 'KeyV' && this.activeVehicle && !alreadyHeld) {
       this.recoverCurrentVehicle();
     }
-    if (e.code === 'Tab' && this.mode === 'playing' && this.activeVehicle) {
-      e.preventDefault();
-      if (!this.keys.has(e.code)) this.toggleFareMode();
+    if (code === 'Tab' && this.activeVehicle && !alreadyHeld) {
+      this.toggleFareMode();
     }
-    if (e.code === 'Space' && !this.activeVehicle && this.mode === 'playing') {
+    if (code === 'Space' && !this.activeVehicle) {
       this.jumpBufferTimer = 0.14;
     }
-    this.keys.add(e.code);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.code);
+    const code = this.normalizeKeyCode(e);
+    this.keys.delete(code);
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      this.keys.delete('ShiftLeft');
+      this.keys.delete('ShiftRight');
+    }
   };
 
   private onBlur = () => {
     this.keys.clear();
+    this.resetVirtualInput();
     this.mouseLeftDown = false;
     this.mouseRightDown = false;
     this.pointerJustLocked = false;
@@ -5075,19 +6991,22 @@ export class GtaKarachiEngine {
   };
 
   private onResize = () => {
-    const w = this.container.clientWidth || window.innerWidth;
+    const w = Math.max(1, this.container.clientWidth || window.innerWidth);
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     if (this.composer) {
+      const dpr = this.renderer.getPixelRatio();
       this.composer.setSize(w, h);
       this.bloomPass?.resolution.set(w, h);
+      this.fxaaPass?.material.uniforms['resolution'].value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr));
     }
   };
 
   private onPointerDown = (e: PointerEvent) => {
     if (e.target !== this.renderer.domElement) return;
+    this.focusCanvas();
     if (e.button === 1) {
       e.preventDefault();
       this.recenterCamera();
@@ -5108,20 +7027,12 @@ export class GtaKarachiEngine {
       }
       return;
     }
-    // Desktop left-click during active gameplay engages real mouse-lock free-look
-    // First click acquiring pointer lock MUST NOT fire or punch, unless aiming or pointer lock is blocked/unavailable.
+    // Left-click attacks/shoots immediately on foot; press [L] for FPS mouse lock or drag to look cleanly
     if (e.pointerType === 'mouse' && e.button === 0 && this.mode === 'playing') {
-      const canActImmediately = this.pointerLocked || this.mouseRightDown || this.pointerLockFailed;
-      if (!canActImmediately) {
-        this.pointerJustLocked = true;
-        this.requestPointerLockSafe(false);
-      } else if (!this.activeVehicle) {
-        this.pointerJustLocked = false;
-        this.mouseLeftDown = true;
+      this.pointerJustLocked = false;
+      this.mouseLeftDown = true;
+      if (!this.activeVehicle) {
         this.triggerPrimaryAttack();
-        return;
-      } else {
-        this.mouseLeftDown = true;
       }
     }
     if (this.activeCamPointerId !== null) return;
@@ -5143,12 +7054,9 @@ export class GtaKarachiEngine {
     const prevLeft = this.mouseLeftDown;
     this.mouseLeftDown = (e.buttons & 1) !== 0 || e.button === 0;
     this.mouseRightDown = (e.buttons & 2) !== 0 || e.button === 2;
-    if (e.button === 0 && !prevLeft) {
-      const canActImmediately = this.pointerLocked || this.mouseRightDown || this.pointerLockFailed;
-      if (canActImmediately && !this.activeVehicle) {
-        this.pointerJustLocked = false;
-        this.triggerPrimaryAttack();
-      }
+    if (e.button === 0 && !prevLeft && !this.activeVehicle) {
+      this.pointerJustLocked = false;
+      this.triggerPrimaryAttack();
     }
   };
 
@@ -5167,10 +7075,8 @@ export class GtaKarachiEngine {
       this.mouseLeftDown = (e.buttons & 1) !== 0;
       this.mouseRightDown = (e.buttons & 2) !== 0;
       if (!prevLeft && this.mouseLeftDown && !this.activeVehicle) {
-        if (this.pointerLocked || this.mouseRightDown || this.pointerLockFailed) {
-          this.pointerJustLocked = false;
-          this.triggerPrimaryAttack();
-        }
+        this.pointerJustLocked = false;
+        this.triggerPrimaryAttack();
       }
     }
     if (this.pointerLocked) {
@@ -5245,13 +7151,37 @@ export class GtaKarachiEngine {
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
+    this.contextLost = true;
+    this.audio.setSuspended(true);
+    this.emitHud();
+  };
+
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.audio.setSuspended(document.hidden);
+    this.applyEnvironment();
+    this.lastTime = performance.now();
+    this.emitHud();
+  };
+
+  private onVisibilityChange = () => {
+    this.pausedByHidden = document.hidden;
+    if (document.hidden) {
+      this.keys.clear();
+      this.resetVirtualInput();
+    }
+    this.audio.setSuspended(document.hidden || this.contextLost);
+    if (!document.hidden) {
+      this.lastTime = performance.now();
+    }
   };
 
   private bindEvents(): void {
-    window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('keydown', this.onKeyDown, { capture: true });
+    window.addEventListener('keyup', this.onKeyUp, { capture: true });
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('resize', this.onResize);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     document.addEventListener('pointerlockerror', this.onPointerLockError);
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
@@ -5264,16 +7194,28 @@ export class GtaKarachiEngine {
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('pointercancel', this.onPointerUp);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   // ===== SOFTWARE-WEBGL SAFE LOOP =====
 
   private afterDraw(cb: () => void): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext | null;
+    if (!gl || gl.isContextLost?.()) {
+      this.frameId = window.setTimeout(cb, 200);
+      return;
+    }
     const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (this.disposed) return;
+      if (this.disposed) {
+        if (sync && !gl.isContextLost?.()) gl.deleteSync(sync);
+        return;
+      }
+      if (gl.isContextLost?.()) {
+        this.frameId = window.setTimeout(cb, 200);
+        return;
+      }
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
       if (state === gl.UNSIGNALED) {
         this.frameId = window.setTimeout(poll, 5);
@@ -5287,7 +7229,21 @@ export class GtaKarachiEngine {
 
   private tick = (): void => {
     if (this.disposed) return;
+    if (this.pausedByHidden || this.contextLost || document.hidden) {
+      this.lastTime = performance.now();
+      if (this.isSoftwareGl) {
+        this.frameId = window.setTimeout(this.tick, 200);
+      } else {
+        this.frameId = requestAnimationFrame(this.tick);
+      }
+      return;
+    }
     const now = performance.now();
+    const targetFps = this.graphicsSettings.targetFps;
+    if (!this.isSoftwareGl && targetFps > 0 && now - this.lastTime < 1000 / targetFps - 1.5) {
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
@@ -5302,7 +7258,7 @@ export class GtaKarachiEngine {
     }
 
     this.stepSimulation(dt);
-    if (this.composer && !this.isSoftwareGl && this.graphicsQuality === 'ultra') {
+    if (this.composer && !this.isSoftwareGl && (this.graphicsSettings.postProcessing || this.graphicsSettings.antiAliasing)) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -5322,6 +7278,8 @@ export class GtaKarachiEngine {
   };
 
   private startLoop(): void {
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
     this.lastTime = performance.now();
     this.tick();
   }
@@ -5330,14 +7288,15 @@ export class GtaKarachiEngine {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
-    window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('keydown', this.onKeyDown, { capture: true });
+    window.removeEventListener('keyup', this.onKeyUp, { capture: true });
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     document.removeEventListener('pointerlockerror', this.onPointerLockError);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
@@ -5346,6 +7305,7 @@ export class GtaKarachiEngine {
     this.renderer.domElement.removeEventListener('wheel', this.onWheel);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.exitPointerLock();
     if (this.skidMarks.length > 0) {
       this.skidMarks[0].geometry.dispose();
@@ -5354,21 +7314,39 @@ export class GtaKarachiEngine {
     this.skidSandMat?.dispose();
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();
-    for (const bay of this.repairBays) {
-      bay.group.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          if (!disposedGeos.has(obj.geometry)) {
+    const disposeObjectTree = (root: THREE.Object3D | null) => {
+      if (!root) return;
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
+          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
             disposedGeos.add(obj.geometry);
             obj.geometry.dispose();
           }
-          const mat = obj.material as THREE.Material;
-          if (!disposedMats.has(mat)) {
+          const mat = obj.material;
+          if (Array.isArray(mat)) {
+            for (const m of mat) {
+              if (m && !disposedMats.has(m)) {
+                disposedMats.add(m);
+                m.dispose();
+              }
+            }
+          } else if (mat && !disposedMats.has(mat)) {
             disposedMats.add(mat);
             mat.dispose();
           }
         }
       });
-    }
+    };
+    for (const bay of this.repairBays) disposeObjectTree(bay.group);
+    for (const r of this.stuntRamps) disposeObjectTree(r.mesh);
+    for (const s of this.speedTraps) disposeObjectTree(s.mesh);
+    for (const p of this.pickups) disposeObjectTree(p.mesh);
+    for (const pt of this.particles) disposeObjectTree(pt.mesh);
+    disposeObjectTree(this.beaconGroup);
+    disposeObjectTree(this.rainLines);
+    this.clearRemoteAvatars();
+    this.mp.dispose();
+    this.weapons.dispose();
     this.audio.dispose();
     this.assets.dispose();
     this.physics.dispose();

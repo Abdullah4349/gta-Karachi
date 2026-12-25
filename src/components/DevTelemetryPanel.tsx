@@ -152,7 +152,7 @@ export function DevTelemetryPanel({
             </span>
           </div>
           {vt.isFlipped && (
-            <div className="text-[#f87171] font-semibold">Vehicle Flipped — Press [R] to Recover</div>
+            <div className="text-[#f87171] font-semibold">Vehicle Flipped — Press [V] to Recover</div>
           )}
         </div>
       )}

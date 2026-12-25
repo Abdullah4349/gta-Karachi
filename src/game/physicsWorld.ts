@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { getCoastlineZ } from './geoCoords';
+import { getCoastlineZ, KARACHI_COASTAL_WATER_LOCAL } from './geoCoords';
+import { getFlyoverPierPositions, isPointInFlyoverFootprint, KarachiFlyoverDef } from './karachiStructures';
 import { CityCollider, VehicleId } from './types';
 import {
   sampleTorqueCurve,
@@ -65,6 +66,15 @@ function packGroups(membership: number, filter: number): number {
   return ((membership & 0xffff) << 16) | (filter & 0xffff);
 }
 
+/** Checks Rapier symmetric collision group compatibility. */
+export function groupsCanCollide(packedA: number, packedB: number): boolean {
+  const memA = (packedA >>> 16) & 0xffff;
+  const fltA = packedA & 0xffff;
+  const memB = (packedB >>> 16) & 0xffff;
+  const fltB = packedB & 0xffff;
+  return (memA & fltB) !== 0 && (memB & fltA) !== 0;
+}
+
 export interface DynamicPropBinding {
   id: string;
   body: RAPIER.RigidBody;
@@ -110,6 +120,7 @@ export class KarachiPhysicsWorld {
   public ready = false;
   public world: RAPIER.World | null = null;
   private accumulator = 0;
+  private simTime = 0;
   private staticColliderBodies = new Map<string, RAPIER.RigidBody>();
   private trafficBodies = new Map<string, RAPIER.RigidBody>();
   private curbVehicleBodies = new Map<string, RAPIER.RigidBody>();
@@ -161,16 +172,17 @@ export class KarachiPhysicsWorld {
       const z1 = getCoastlineZ(x + stepX);
       const mx = x + stepX * 0.5;
       const mz = (z0 + z1) * 0.5 + 3;
+      if (isPointInFlyoverFootprint(mx, mz, 3.5, 4.0)) continue;
       const len = Math.hypot(stepX, z1 - z0);
       const angle = Math.atan2(z1 - z0, stepX);
       const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -angle);
       const body = this.world.createRigidBody(
         RAPIER.RigidBodyDesc.fixed()
-          .setTranslation(mx, 2.5, mz)
+          .setTranslation(mx, 0.9, mz)
           .setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w })
       );
       const col = this.world.createCollider(
-        RAPIER.ColliderDesc.cuboid(len * 0.52, 4.0, 2.5)
+        RAPIER.ColliderDesc.cuboid(len * 0.52, 1.5, 2.5)
           .setFriction(0.6)
           .setRestitution(0.15)
           .setCollisionGroups(packGroups(GROUP_WORLD, GROUP_ALL)),
@@ -178,6 +190,48 @@ export class KarachiPhysicsWorld {
       );
       this.colliderTags.set(col.handle, { kind: 'world', id: `ocean_${x}` });
       this.oceanWallBodies.push(body);
+    }
+
+    // Perimeter seawall barriers around all 6 inland creeks, boat basin, estuary & harbour
+    // Top Y is 2.4m (center 0.9, halfH 1.5) so cars are stopped at shore while bridge decks (4.6m+) pass cleanly overhead.
+    for (const basin of KARACHI_COASTAL_WATER_LOCAL) {
+      const poly = basin.polygon;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const edgeLen = Math.hypot(b.x - a.x, b.z - a.z);
+        const pieces = Math.max(1, Math.ceil(edgeLen / 22));
+        const angle = Math.atan2(b.z - a.z, b.x - a.x);
+        const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -angle);
+        for (let p = 0; p < pieces; p++) {
+          const t0 = p / pieces;
+          const t1 = (p + 1) / pieces;
+          const ax = a.x + (b.x - a.x) * t0;
+          const az = a.z + (b.z - a.z) * t0;
+          const bx = a.x + (b.x - a.x) * t1;
+          const bz = a.z + (b.z - a.z) * t1;
+          const mx = (ax + bx) * 0.5;
+          const mz = (az + bz) * 0.5;
+          // Leave openings wherever a road bridge crosses this creek/harbour
+          if (isPointInFlyoverFootprint(mx, mz, 3.5, 4.0)) continue;
+          const pieceLen = Math.hypot(bx - ax, bz - az);
+          if (pieceLen < 1.5) continue;
+          const body = this.world.createRigidBody(
+            RAPIER.RigidBodyDesc.fixed()
+              .setTranslation(mx, 0.9, mz)
+              .setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w })
+          );
+          const col = this.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(pieceLen * 0.52, 1.5, 1.2)
+              .setFriction(0.6)
+              .setRestitution(0.15)
+              .setCollisionGroups(packGroups(GROUP_WORLD, GROUP_ALL)),
+            body
+          );
+          this.colliderTags.set(col.handle, { kind: 'world', id: `water_${basin.id}_${i}_${p}` });
+          this.oceanWallBodies.push(body);
+        }
+      }
     }
   }
 
@@ -197,13 +251,29 @@ export class KarachiPhysicsWorld {
     colliders.forEach((c, idx) => {
       if (!c.isSolid || c.tag === 'ocean') return;
       const h = Math.max(0.5, c.height);
+      const cx = typeof c.cx === 'number' ? c.cx : (c.minX + c.maxX) * 0.5;
+      const cz = typeof c.cz === 'number' ? c.cz : (c.minZ + c.maxZ) * 0.5;
+      const key = `${bucketKey}:${idx}`;
+
+      if (typeof c.radius === 'number' && c.radius > 0.15) {
+        const body = this.world!.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(cx, h * 0.5, cz));
+        const col = this.world!.createCollider(
+          RAPIER.ColliderDesc.cylinder(h * 0.5, c.radius)
+            .setFriction(0.65)
+            .setRestitution(0.1)
+            .setCollisionGroups(packGroups(GROUP_WORLD, GROUP_ALL)),
+          body
+        );
+        this.colliderTags.set(col.handle, { kind: 'world', id: key });
+        this.staticColliderBodies.set(key, body);
+        return;
+      }
+
       const hasObb =
         typeof c.cx === 'number' &&
         typeof c.cz === 'number' &&
         typeof c.halfW === 'number' &&
         typeof c.halfD === 'number';
-      const cx = hasObb ? c.cx! : (c.minX + c.maxX) * 0.5;
-      const cz = hasObb ? c.cz! : (c.minZ + c.maxZ) * 0.5;
       const hw = hasObb ? Math.max(0.15, c.halfW!) : Math.max(0.15, (c.maxX - c.minX) * 0.5);
       const hd = hasObb ? Math.max(0.15, c.halfD!) : Math.max(0.15, (c.maxZ - c.minZ) * 0.5);
 
@@ -213,7 +283,6 @@ export class KarachiPhysicsWorld {
         desc.setRotation({ x: _tmpQuat.x, y: _tmpQuat.y, z: _tmpQuat.z, w: _tmpQuat.w });
       }
 
-      const key = `${bucketKey}:${idx}`;
       const body = this.world!.createRigidBody(desc);
       const col = this.world!.createCollider(
         RAPIER.ColliderDesc.cuboid(hw, h * 0.5, hd)
@@ -262,6 +331,152 @@ export class KarachiPhysicsWorld {
     );
     this.colliderTags.set(col.handle, { kind: 'world', id: key });
     this.staticColliderBodies.set(key, body);
+  }
+
+  /**
+   * Registers elevated bridge decks, smooth approach/exit ramps, side Jersey guardrails,
+   * and outer support piers for all Karachi flyovers (underpass crossroad stays 100% open).
+   */
+  public registerFlyovers(flyovers: KarachiFlyoverDef[]): void {
+    if (!this.world) return;
+    this.removeStaticColliders('flyover');
+
+    const createPart = (
+      subKey: string,
+      px: number,
+      py: number,
+      pz: number,
+      euler: THREE.Euler,
+      hx: number,
+      hy: number,
+      hz: number,
+      friction = 0.85
+    ) => {
+      _tmpQuat.setFromEuler(euler);
+      const body = this.world!.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed()
+          .setTranslation(px, py, pz)
+          .setRotation({ x: _tmpQuat.x, y: _tmpQuat.y, z: _tmpQuat.z, w: _tmpQuat.w })
+      );
+      const col = this.world!.createCollider(
+        RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+          .setFriction(friction)
+          .setRestitution(0.04)
+          .setCollisionGroups(packGroups(GROUP_WORLD, GROUP_ALL)),
+        body
+      );
+      const fullKey = `flyover:${subKey}`;
+      this.colliderTags.set(col.handle, { kind: 'world', id: fullKey });
+      this.staticColliderBodies.set(fullKey, body);
+    };
+
+    for (const f of flyovers) {
+      const sinH = Math.sin(f.heading);
+      const cosH = Math.cos(f.heading);
+      const leftX = cosH;
+      const leftZ = -sinH;
+      const pitchRad = Math.atan2(f.deckY, f.rampLength);
+      const slopeLen = Math.hypot(f.rampLength, f.deckY);
+      const rampThick = f.deckThickness;
+      const rampCenterY = f.deckY * 0.5 - (rampThick * 0.5) * Math.cos(pitchRad);
+      const rampOffset = f.deckLength * 0.5 + f.rampLength * 0.5;
+      const barrierOffset = f.width * 0.5 - 0.18;
+
+      // 1. Center horizontal elevated deck slab (underside > 4.0m clearance)
+      createPart(
+        `${f.id}_deck`,
+        f.x,
+        f.deckY - f.deckThickness * 0.5,
+        f.z,
+        new THREE.Euler(0, f.heading, 0, 'YXZ'),
+        f.width * 0.5,
+        f.deckThickness * 0.5,
+        f.deckLength * 0.5
+      );
+
+      // 2. Entry ramp (-v -> deck) & Exit ramp (+v -> ground)
+      const entryX = f.x - sinH * rampOffset;
+      const entryZ = f.z - cosH * rampOffset;
+      createPart(
+        `${f.id}_ramp_in`,
+        entryX,
+        rampCenterY,
+        entryZ,
+        new THREE.Euler(-pitchRad, f.heading, 0, 'YXZ'),
+        f.width * 0.5,
+        rampThick * 0.5,
+        slopeLen * 0.5 + 0.35
+      );
+
+      const exitX = f.x + sinH * rampOffset;
+      const exitZ = f.z + cosH * rampOffset;
+      createPart(
+        `${f.id}_ramp_out`,
+        exitX,
+        rampCenterY,
+        exitZ,
+        new THREE.Euler(-pitchRad, f.heading + Math.PI, 0, 'YXZ'),
+        f.width * 0.5,
+        rampThick * 0.5,
+        slopeLen * 0.5 + 0.35
+      );
+
+      // 3. Left & right Jersey guardrails on elevated deck and ramps
+      for (const s of [-1, 1] as const) {
+        const tag = s > 0 ? 'L' : 'R';
+        createPart(
+          `${f.id}_bar_deck_${tag}`,
+          f.x + leftX * barrierOffset * s,
+          f.deckY + 0.44,
+          f.z + leftZ * barrierOffset * s,
+          new THREE.Euler(0, f.heading, 0, 'YXZ'),
+          0.22,
+          0.48,
+          f.deckLength * 0.5,
+          0.25
+        );
+        createPart(
+          `${f.id}_bar_in_${tag}`,
+          entryX + leftX * barrierOffset * s,
+          f.deckY * 0.5 + 0.42 * Math.cos(pitchRad),
+          entryZ + leftZ * barrierOffset * s,
+          new THREE.Euler(-pitchRad, f.heading, 0, 'YXZ'),
+          0.22,
+          0.46,
+          slopeLen * 0.5,
+          0.25
+        );
+        createPart(
+          `${f.id}_bar_out_${tag}`,
+          exitX + leftX * barrierOffset * s,
+          f.deckY * 0.5 + 0.42 * Math.cos(pitchRad),
+          exitZ + leftZ * barrierOffset * s,
+          new THREE.Euler(-pitchRad, f.heading + Math.PI, 0, 'YXZ'),
+          0.22,
+          0.46,
+          slopeLen * 0.5,
+          0.25
+        );
+      }
+
+      // 4. Median concrete pier columns outside the crossroad underpass
+      for (const [pIdx, pier] of getFlyoverPierPositions(f).entries()) {
+        const pierH = f.deckY - f.deckThickness;
+        const body = this.world!.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(pier.x, pierH * 0.5, pier.z)
+        );
+        const col = this.world!.createCollider(
+          RAPIER.ColliderDesc.cylinder(pierH * 0.5, pier.radius)
+            .setFriction(0.6)
+            .setRestitution(0.1)
+            .setCollisionGroups(packGroups(GROUP_WORLD, GROUP_ALL)),
+          body
+        );
+        const pierKey = `flyover:${f.id}_pier_${pIdx}`;
+        this.colliderTags.set(col.handle, { kind: 'world', id: pierKey });
+        this.staticColliderBodies.set(pierKey, body);
+      }
+    }
   }
 
   public registerDynamicProp(id: string, mesh: THREE.Object3D, halfExtents: [number, number, number], massKg: number): void {
@@ -390,6 +605,16 @@ export class KarachiPhysicsWorld {
     v.body.wakeUp();
   }
 
+  /** Apply a controlled rotational yaw spin impulse to a dynamic vehicle (GTA-style PIT spinout). */
+  public spinVehicle(id: string, yawRate: number): void {
+    const v = this.vehicles.get(id);
+    if (!v || !this.ready) return;
+    const clamped = THREE.MathUtils.clamp(yawRate, -4.5, 4.5);
+    const av = v.body.angvel();
+    v.body.setAngvel({ x: av.x, y: THREE.MathUtils.clamp(av.y + clamped, -5.5, 5.5), z: av.z }, true);
+    v.body.wakeUp();
+  }
+
   public syncTrafficProxies(
     list: Array<{ key: string; x: number; z: number; heading: number; halfW: number; halfL: number; halfH: number }>
   ): void {
@@ -431,7 +656,8 @@ export class KarachiPhysicsWorld {
         this.colliderTags.set(col.handle, { kind: 'npc', id: n.key });
         this.npcBodies.set(n.key, body);
       } else {
-        body.setNextKinematicTranslation({ x: n.x, y: centerY, z: n.z });
+        // Direct setTranslation avoids massive artificial velocity spikes when NPCs recycle far away
+        body.setTranslation({ x: n.x, y: centerY, z: n.z }, true);
       }
     }
     for (const [k, body] of this.npcBodies.entries()) {
@@ -465,7 +691,8 @@ export class KarachiPhysicsWorld {
       );
       this.colliderTags.set(col.handle, { kind: 'player', id: 'player' });
     } else {
-      this.playerBody.setNextKinematicTranslation({ x, y: centerY, z });
+      // Direct setTranslation avoids velocity spikes when player exits a vehicle or teleports
+      this.playerBody.setTranslation({ x, y: centerY, z }, true);
     }
   }
 
@@ -516,6 +743,7 @@ export class KarachiPhysicsWorld {
 
   public ensureVehicle(id: string, type: VehicleId, x: number, z: number, heading: number): void {
     if (!this.world) return;
+    if (type === 'boat') return; // Boats use custom buoyancy & wake physics on water
     if (this.vehicles.has(id)) return;
 
     const profile = VEHICLE_PHYSICS_PROFILES[type];
@@ -667,6 +895,7 @@ export class KarachiPhysicsWorld {
 
     while (this.accumulator >= PHYSICS_DT && steps < 4) {
       this.accumulator -= PHYSICS_DT;
+      this.simTime += PHYSICS_DT;
       steps++;
 
       // Save previous transforms for smooth interpolation
@@ -827,9 +1056,10 @@ export class KarachiPhysicsWorld {
     // Speed-sensitive steering geometry + Ackermann angle difference on inner vs outer wheel
     const speedSteerScale = THREE.MathUtils.clamp(1.0 - (absSpeed / Math.max(14, p.maxSpeedMs)) * 0.44, 0.5, 1.0);
     const targetSteer = input.steer * p.maxSteerAngleRad * speedSteerScale;
-    const steerResponsiveness =
-      p.id === 'bus' ? 8.5 : p.bikeLeanMaxRad > 0 ? 18.0 : p.id === 'qingqi' ? 14.5 : 13.5;
-    v.steerAngle = THREE.MathUtils.damp(v.steerAngle, targetSteer, steerResponsiveness, dt);
+    const baseSteerResp =
+      p.id === 'bus' ? 10.5 : p.bikeLeanMaxRad > 0 ? 19.5 : p.id === 'qingqi' ? 16.0 : 15.0;
+    const returnBoost = Math.abs(input.steer) < 0.05 ? 1.65 : 1.0;
+    v.steerAngle = THREE.MathUtils.damp(v.steerAngle, targetSteer, baseSteerResp * returnBoost, dt);
 
     p.wheels.forEach((w, idx) => {
       if (!w.isSteered) return;
@@ -848,9 +1078,9 @@ export class KarachiPhysicsWorld {
     const wheelRadius = p.wheels[0]?.radius ?? 0.3;
     const wheelRpm = (absSpeed / (2 * Math.PI * wheelRadius)) * 60;
 
-    if (brakeActive && forwardSpeed < 1.8 && !throttleActive) {
+    if (brakeActive && forwardSpeed < 1.1 && !throttleActive) {
       v.gear = -1;
-    } else if (throttleActive && v.gear === -1 && forwardSpeed > -1.8) {
+    } else if (throttleActive && v.gear === -1 && forwardSpeed > -1.2) {
       v.gear = 1;
     } else if (v.gear < 1 && absSpeed < 0.8) {
       v.gear = 1;
@@ -912,11 +1142,11 @@ export class KarachiPhysicsWorld {
         v.tcActive = true;
       }
     } else if (brakeActive) {
-      if (forwardSpeed > 1.8) {
-        // Braking forward
-        brakeForce = p.maxBrakeForce * Math.max(0.28, brakeAmt);
+      if (forwardSpeed > 1.1) {
+        // Braking forward cleanly before engaging reverse
+        brakeForce = p.maxBrakeForce * 1.12 * Math.max(0.28, brakeAmt);
         if (p.hasAbs && absSpeed > 5.5) {
-          const pulse = Math.sin(performance.now() * 0.075) > -0.35 ? 1.0 : 0.55;
+          const pulse = Math.sin(this.simTime * 75) > -0.35 ? 1.0 : 0.55;
           brakeForce *= pulse;
           v.absActive = true;
         }

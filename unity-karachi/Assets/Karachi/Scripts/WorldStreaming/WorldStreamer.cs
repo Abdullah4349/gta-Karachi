@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using Karachi.Core;
+using UnityEngine;
+
+namespace Karachi.WorldStreaming
+{
+    public enum SectorLoadTier { Unloaded, Far, Mid, Near }
+
+    public sealed class SectorHandle
+    {
+        public Vector2Int sectorCoord;
+        public string key;
+        public SectorLoadTier tier = SectorLoadTier.Unloaded;
+        public GameObject instance;
+    }
+
+    /// <summary>
+    /// 500m sector world streamer. Tracks player position, swaps Near/Mid/Far/Unloaded tiers,
+    /// and notifies HUD/AI systems when district or neighborhood changes.
+    /// Designed to accept baked sector prefabs from OsmSectorBakerWindow (or Addressables later).
+    /// </summary>
+    public sealed class WorldStreamer : MonoBehaviour
+    {
+        [Header("References")]
+        public Transform playerTransform;
+        public CityDatabaseSO cityDatabase;
+        public Transform sectorsRoot;
+
+        [Header("Streaming Radii (in 500m sectors)")]
+        public int nearRadiusSectors = 1;
+        public int midRadiusSectors = 2;
+        public int farRadiusSectors = 3;
+
+        [Header("Baked Sector Prefabs (optional direct binding)")]
+        public List<SectorPrefabEntry> sectorPrefabs = new List<SectorPrefabEntry>();
+
+        [Serializable]
+        public struct SectorPrefabEntry
+        {
+            public Vector2Int coord;
+            public GameObject prefab;
+        }
+
+        private readonly Dictionary<Vector2Int, GameObject> _prefabMap = new Dictionary<Vector2Int, GameObject>();
+        private readonly Dictionary<Vector2Int, SectorHandle> _handles = new Dictionary<Vector2Int, SectorHandle>();
+        private Vector2Int _lastCenterSector = new Vector2Int(9999, 9999);
+        private float _checkTimer;
+
+        public Vector2Int CurrentSector { get; private set; }
+        public DistrictId CurrentDistrict { get; private set; } = DistrictId.Saddar;
+        public KarachiNeighborhoodDef CurrentNeighborhood { get; private set; }
+        public int NearCount { get; private set; }
+        public int MidCount { get; private set; }
+        public int FarCount { get; private set; }
+        public int UnloadedCount { get; private set; }
+
+        public event Action<DistrictId> OnDistrictChanged;
+        public event Action<KarachiNeighborhoodDef> OnNeighborhoodChanged;
+
+        private void Awake()
+        {
+            if (sectorsRoot == null) sectorsRoot = transform;
+            _prefabMap.Clear();
+            foreach (var entry in sectorPrefabs)
+            {
+                if (entry.prefab != null) _prefabMap[entry.coord] = entry.prefab;
+            }
+        }
+
+        private void Update()
+        {
+            if (playerTransform == null) return;
+            _checkTimer -= Time.deltaTime;
+            if (_checkTimer > 0f) return;
+            _checkTimer = 0.25f;
+
+            var pos = playerTransform.position;
+            var sector = GeoProjection.WorldToSector(pos);
+            if (sector != _lastCenterSector)
+            {
+                _lastCenterSector = sector;
+                CurrentSector = sector;
+                RefreshSectors(sector);
+            }
+
+            if (cityDatabase != null)
+            {
+                var d = cityDatabase.GetDistrictAt(pos);
+                if (d != CurrentDistrict)
+                {
+                    CurrentDistrict = d;
+                    OnDistrictChanged?.Invoke(d);
+                }
+                var nb = cityDatabase.FindNearestNeighborhood(pos, out _);
+                if (nb.id != CurrentNeighborhood.id)
+                {
+                    CurrentNeighborhood = nb;
+                    OnNeighborhoodChanged?.Invoke(nb);
+                }
+            }
+        }
+
+        public void ForceRefresh()
+        {
+            if (playerTransform == null) return;
+            _lastCenterSector = GeoProjection.WorldToSector(playerTransform.position);
+            CurrentSector = _lastCenterSector;
+            RefreshSectors(_lastCenterSector);
+        }
+
+        private void RefreshSectors(Vector2Int center)
+        {
+            int near = 0, mid = 0, far = 0, unloaded = 0;
+
+            foreach (var kv in _prefabMap)
+            {
+                var coord = kv.Key;
+                int dist = Mathf.Max(Mathf.Abs(coord.x - center.x), Mathf.Abs(coord.y - center.y));
+                SectorLoadTier target =
+                    dist <= nearRadiusSectors ? SectorLoadTier.Near :
+                    dist <= midRadiusSectors ? SectorLoadTier.Mid :
+                    dist <= farRadiusSectors ? SectorLoadTier.Far :
+                    SectorLoadTier.Unloaded;
+
+                if (!_handles.TryGetValue(coord, out var handle))
+                {
+                    handle = new SectorHandle { sectorCoord = coord, key = $"{coord.x},{coord.y}" };
+                    _handles[coord] = handle;
+                }
+
+                ApplyTier(handle, kv.Value, target);
+
+                switch (handle.tier)
+                {
+                    case SectorLoadTier.Near: near++; break;
+                    case SectorLoadTier.Mid: mid++; break;
+                    case SectorLoadTier.Far: far++; break;
+                    default: unloaded++; break;
+                }
+            }
+
+            NearCount = near;
+            MidCount = mid;
+            FarCount = far;
+            UnloadedCount = unloaded;
+        }
+
+        private void ApplyTier(SectorHandle handle, GameObject prefab, SectorLoadTier target)
+        {
+            if (handle.tier == target) return;
+            handle.tier = target;
+
+            if (target == SectorLoadTier.Unloaded)
+            {
+                if (handle.instance != null)
+                {
+                    handle.instance.SetActive(false);
+                }
+                return;
+            }
+
+            if (handle.instance == null)
+            {
+                handle.instance = Instantiate(prefab, sectorsRoot);
+                handle.instance.name = $"Sector_{handle.sectorCoord.x}_{handle.sectorCoord.y}";
+            }
+            handle.instance.SetActive(true);
+
+            // Toggle detailed collider/prop child groups when outside Near/Mid tier
+            var lodDetail = handle.instance.transform.Find("DetailProps");
+            if (lodDetail != null) lodDetail.gameObject.SetActive(target == SectorLoadTier.Near);
+            var colliders = handle.instance.transform.Find("BuildingColliders");
+            if (colliders != null) colliders.gameObject.SetActive(target == SectorLoadTier.Near || target == SectorLoadTier.Mid);
+        }
+    }
+}

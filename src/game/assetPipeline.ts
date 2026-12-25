@@ -64,7 +64,7 @@ export class AssetPipeline {
 
   public async initManifest(): Promise<AssetManifestEntry[]> {
     try {
-      const res = await fetch('/assets/manifest.json', { cache: 'no-store' });
+      const res = await fetch('/assets/manifest.json');
       if (!res.ok) {
         this.emitStatus();
         return [];
@@ -252,6 +252,10 @@ export class AssetPipeline {
       if (lower.startsWith('steer_')) frontWheelPivots.push(obj);
     });
 
+    const basePaintColor = paintMaterial.color.clone();
+    const damagedColorTmp = new THREE.Color();
+    let damageAmount = 0;
+
     const handle: VehicleModelHandle = {
       group,
       bodyTilt,
@@ -275,7 +279,17 @@ export class AssetPipeline {
         indicatorRMat.emissiveIntensity = dir === -1 && blinkOn ? 2.6 : 0;
       },
       setColor: (hex: string) => {
-        paintMaterial.color.set(hex);
+        basePaintColor.set(hex);
+        damagedColorTmp.copy(basePaintColor).multiplyScalar(1 - damageAmount * 0.42);
+        paintMaterial.color.copy(damagedColorTmp);
+      },
+      setDamage: (amount: number) => {
+        const d = THREE.MathUtils.clamp(amount, 0, 1);
+        damageAmount = d;
+        damagedColorTmp.copy(basePaintColor).multiplyScalar(1 - d * 0.42);
+        paintMaterial.color.copy(damagedColorTmp);
+        paintMaterial.roughness = THREE.MathUtils.lerp(0.28, 0.9, d);
+        paintMaterial.clearcoat = THREE.MathUtils.lerp(0.88, 0.08, d);
       },
     };
     return handle;

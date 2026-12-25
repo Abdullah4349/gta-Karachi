@@ -45,7 +45,7 @@ export const DISTRICTS: Record<DistrictId, DistrictDef> = {
     name: 'Shahrah-e-Faisal',
     urdu: 'شاہراہ فیصل',
     bounds: { minX: SHAHRAH_P.x - 420, maxX: SHAHRAH_P.x + 800, minZ: SHAHRAH_P.z - 220, maxZ: SHAHRAH_P.z + 220 },
-    spawn: { x: SHAHRAH_P.x, z: SHAHRAH_P.z, heading: Math.PI * 0.42 },
+    spawn: { x: SHAHRAH_P.x + 4, z: SHAHRAH_P.z + 9.5, heading: Math.PI * 0.42 },
     description: 'Karachi’s premier expressway linking Metropole, Nursery, Karsaz, and Drigh Road.',
   },
   burns_road: {
@@ -179,11 +179,11 @@ const PICKUP_COORDS: Array<[string, number, number, number]> = [
   ['pk_3', 24.8554, 67.0196, 1000], // Burns Road
   ['pk_4', 24.8726, 67.0398, 1500], // Mazar-e-Quaid Gate
   ['pk_5', 24.8655, 67.0752, 1250], // Baloch Colony Shahrah
-  ['pk_6', 24.8286, 67.0328, 1200], // Teen Talwar
+  ['pk_6', 24.8286, 67.0334, 1200], // Teen Talwar Ring
   ['pk_7', 24.7942, 67.0372, 1500], // Sea View
   ['pk_8', 24.8300, 66.9862, 1500], // Keamari Docks
   ['pk_9', 24.8726, 66.9956, 1000], // Lyari
-  ['pk_10', 24.8495, 66.9965, 900], // Tower
+  ['pk_10', 24.8495, 66.9971, 900], // Tower Ring
 ];
 
 export const CASH_PICKUPS: Array<{ id: string; x: number; z: number; amount: number }> = PICKUP_COORDS.map(
@@ -243,8 +243,8 @@ export interface RespawnPointDef {
 
 const RAW_STUNT_JUMPS: Array<[string, string, number, number, number, number]> = [
   ['stunt_seaview', 'Sea View Launch', 24.7945, 67.0355, Math.PI * 0.45, 1800],
-  ['stunt_shahrah', 'Nursery Overpass Ramp', 24.8622, 67.0650, Math.PI * 0.44, 2200],
-  ['stunt_karsaz', 'Karsaz Boulevard Jump', 24.8705, 67.0885, Math.PI * 0.42, 2400],
+  ['stunt_shahrah', 'Nursery Overpass Ramp', 24.8634, 67.0692, Math.PI * 0.44, 2200],
+  ['stunt_karsaz', 'Karsaz Boulevard Jump', 24.8682, 67.0825, Math.PI * 0.42, 2400],
   ['stunt_port', 'Native Jetty Crane Leap', 24.8355, 66.9915, Math.PI * 0.92, 2000],
   ['stunt_mazar', 'Mazar Terrace Jump', 24.8712, 67.0372, 0.25, 1900],
   ['stunt_burns', 'Fresco Street Boost', 24.8568, 67.0205, -Math.PI * 0.35, 1750],

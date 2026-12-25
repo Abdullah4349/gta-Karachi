@@ -54,8 +54,8 @@ export const MISSIONS: MissionDef[] = [
     description: 'Rush piping-hot biryani from Burns Road past Metropole & Teen Talwar straight to Sea View.',
     checkpoints: [
       cp(24.8554, 67.0196, 'Food Order Pickup'),
-      cp(24.8505, 67.0270, 'Metropole Junction'),
-      cp(24.8286, 67.0328, 'Teen Talwar'),
+      cp(24.8505, 67.0270, 'Metropole Junction', 16),
+      cp(24.8286, 67.0328, 'Teen Talwar', 16),
       cp(24.7942, 67.0372, 'Sea View Drop-off', 14),
     ],
   },
@@ -69,11 +69,11 @@ export const MISSIONS: MissionDef[] = [
     recommendedVehicle: 'bus',
     description: 'Transport urgent dockyard manifests from Native Jetty across Mai Kolachi to Clifton and FTC.',
     checkpoints: [
-      cp(24.8390, 66.9945, 'Native Jetty Gate', 12),
-      cp(24.8330, 67.0225, 'Mai Kolachi Bridge', 12),
-      cp(24.8286, 67.0328, 'Teen Talwar'),
-      cp(24.8322, 67.0558, 'Submarine Chowk'),
-      cp(24.8568, 67.0518, 'FTC Expressway'),
+      cp(24.8390, 66.9945, 'Native Jetty Gate', 14),
+      cp(24.8330, 67.0225, 'Mai Kolachi Bridge', 14),
+      cp(24.8286, 67.0328, 'Teen Talwar', 16),
+      cp(24.8322, 67.0558, 'Submarine Chowk', 16),
+      cp(24.8568, 67.0518, 'FTC Expressway', 14),
     ],
   },
   {
@@ -86,11 +86,11 @@ export const MISSIONS: MissionDef[] = [
     recommendedVehicle: 'civic',
     description: 'High-speed highway sprint from Nursery past Karsaz and Stadium Road to Hassan Square.',
     checkpoints: [
-      cp(24.8614, 67.0630, 'Nursery Start', 12),
-      cp(24.8712, 67.0908, 'Karsaz Junction', 12),
+      cp(24.8614, 67.0630, 'Nursery Start', 14),
+      cp(24.8712, 67.0908, 'Karsaz Junction', 14),
       cp(24.8902, 67.0752, 'National Stadium', 12),
-      cp(24.8962, 67.0715, 'Hassan Square', 12),
-      cp(24.8794, 67.0432, 'Guru Mandir Finish', 12),
+      cp(24.8962, 67.0715, 'Hassan Square', 14),
+      cp(24.8794, 67.0432, 'Guru Mandir Finish', 16),
     ],
   },
   {

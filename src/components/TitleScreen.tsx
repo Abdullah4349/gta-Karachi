@@ -1,5 +1,3 @@
-import { Play } from 'lucide-react';
-
 interface TitleScreenProps {
   onStart: () => void;
   hasProgress: boolean;
@@ -8,98 +6,64 @@ interface TitleScreenProps {
   totalMissions: number;
 }
 
-export function TitleScreen({ onStart, hasProgress, money, completedMissions, totalMissions }: TitleScreenProps) {
+export function TitleScreen({ onStart, hasProgress, money }: TitleScreenProps) {
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-12 pointer-events-none">
-      {/* Subtle scrim on left side only so live 3D Empress Market shines clearly */}
+      {/* Subtle directional dark edge scrim so the live 3D Karachi street fills the frame */}
       <div
         className="pointer-events-none fixed inset-0"
         style={{
           background:
-            'linear-gradient(105deg, rgba(11,15,20,0.82) 0%, rgba(11,15,20,0.48) 38%, rgba(11,15,20,0.08) 72%, rgba(11,15,20,0.38) 100%)',
+            'linear-gradient(100deg, rgba(10,11,12,0.82) 0%, rgba(10,11,12,0.44) 40%, rgba(10,11,12,0.06) 76%, rgba(10,11,12,0.34) 100%)',
         }}
       />
 
-      {/* Top quiet brand metadata line */}
-      <div className="relative z-10 flex items-center justify-between text-xs tracking-wide text-[#e8dcc7]/85">
-        <span>Saddar · Empress Market · Mazar-e-Quaid · Sea View</span>
-        <span className="font-mono tabular-nums text-[#f5b31a]">
-          {hasProgress ? `Rs. ${money.toLocaleString()} · ${completedMissions}/${totalMissions} Missions` : 'Karachi Open World'}
-        </span>
+      {/* Top quiet location strip */}
+      <div className="relative z-10 flex items-center justify-between text-xs uppercase tracking-[0.18em] text-[#d8ccb8]/85 font-[var(--font-display)] hud-stroke-sm">
+        <span>Saddar · Burns Road · Lyari · Clifton · Port</span>
+        {hasProgress && (
+          <span className="font-mono tabular-nums text-[#4fa85e]">Rs. {money.toLocaleString()}</span>
+        )}
       </div>
 
-      {/* Main focal lockup */}
+      {/* Heavy worn original Karachi Streets wordmark directly over live 3D world */}
       <div className="relative z-10 max-w-xl my-auto">
-        <svg
-          viewBox="0 0 560 156"
-          className="w-[min(86vw,500px)] h-auto drop-shadow-[0_10px_28px_rgba(0,0,0,0.55)]"
-          aria-label="GTA Karachi"
-          role="img"
+        <div className="mb-1 text-base md:text-lg tracking-[0.22em] text-[#d99b2b] font-bold hud-stroke-sm">
+          کراچی سٹریٹس
+        </div>
+        <h1
+          className="font-black uppercase leading-[0.86] tracking-[0.04em] text-[#ebe3d4] hud-stroke"
+          style={{
+            fontFamily: 'var(--font-display)',
+            fontSize: 'clamp(3.6rem, 11vw, 7.2rem)',
+          }}
         >
-          <defs>
-            <linearGradient id="gkGold" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#ffe29a" />
-              <stop offset="55%" stopColor="#f5a623" />
-              <stop offset="100%" stopColor="#c86b14" />
-            </linearGradient>
-          </defs>
-          {/* Decorative truck-art chevron accent bar */}
-          <rect x="4" y="14" width="12" height="124" fill="#168a5b" />
-          <rect x="20" y="14" width="4" height="124" fill="#f5b31a" />
-          <text
-            x="38"
-            y="62"
-            fill="#f7f2e8"
-            fontFamily="'Barlow Condensed', sans-serif"
-            fontWeight="800"
-            fontSize="56"
-            letterSpacing="6"
-          >
-            GTA
-          </text>
-          <text
-            x="148"
-            y="62"
-            fill="#e2d6c1"
-            fontFamily="'Plus Jakarta Sans', sans-serif"
-            fontWeight="600"
-            fontSize="26"
-            letterSpacing="2"
-          >
-            جی ٹی اے کراچی
-          </text>
-          <text
-            x="36"
-            y="134"
-            fill="url(#gkGold)"
-            fontFamily="'Barlow Condensed', sans-serif"
-            fontWeight="800"
-            fontSize="88"
-            letterSpacing="4"
-          >
-            KARACHI
-          </text>
-        </svg>
+          Karachi
+          <br />
+          <span className="text-[#d99b2b]">Streets</span>
+        </h1>
 
-        <p className="mt-4 max-w-md text-sm md:text-[15px] leading-relaxed text-[#ece3d2]/90">
-          Drive the Suzuki Mehran, Qingqi rickshaw, Honda CD 70, Corolla, Civic, and W-11 bus across Saddar, Burns Road, Shahrah-e-Faisal, and Clifton Sea View.
+        <p className="mt-4 max-w-md text-sm md:text-[15px] leading-snug text-[#ddd2bf]/90 hud-stroke-sm">
+          Drive the Khyber 800, Qingqi rickshaw, Commuter 70, Indus Classic, Clifton RS, and W-11 coach through Saddar bazaars, Lyari lanes, Clifton Sea View, and the docks.
         </p>
 
-        <div className="mt-7 flex items-center gap-4 pointer-events-auto">
+        <div className="mt-7 pointer-events-auto">
           <button
             onClick={onStart}
-            className="inline-flex items-center gap-2.5 bg-[#f5a623] hover:bg-[#ffba42] active:scale-[0.98] text-[#11151b] font-semibold px-7 py-3.5 text-sm md:text-base rounded-md transition-transform cursor-pointer whitespace-nowrap shadow-[0_8px_24px_rgba(245,166,35,0.28)]"
+            className="inline-flex items-center gap-3 px-8 py-3.5 text-lg font-black uppercase tracking-[0.16em] text-[#0c0e10] bg-[#d99b2b] hover:bg-[#e7ad3e] active:translate-y-[1px] border-2 border-[#08090a] shadow-[0_4px_0_#08090a,inset_0_1px_0_rgba(255,245,210,0.45)] cursor-pointer transition-colors"
+            style={{ fontFamily: 'var(--font-display)' }}
           >
-            <Play className="w-4 h-4 fill-current" />
-            <span>{hasProgress ? 'Continue in Saddar' : 'Start Game'}</span>
+            <svg viewBox="0 0 16 16" className="w-4 h-4 fill-current" aria-hidden="true">
+              <path d="M3 2l11 6-11 6z" />
+            </svg>
+            <span>{hasProgress ? 'Continue' : 'Start'}</span>
           </button>
         </div>
       </div>
 
-      {/* Bottom single-line flat control hint */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs text-[#e5d9c3]/80">
-        <span>WASD Move / Drive · Space Jump / Handbrake · F Enter Vehicle · H Horn · Drag Camera · Esc Pause</span>
-        <span className="hidden sm:inline text-[#d4c5aa]/70">Touch controls ready on mobile landscape</span>
+      {/* Bottom single-line control hint */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] uppercase tracking-[0.12em] text-[#cfc3ae]/80 hud-stroke-sm font-mono">
+        <span>WASD Move / Drive · Space Jump / Drift · F Vehicle · LMB Fire · RMB Aim · M Map · Esc Pause</span>
       </div>
     </div>
   );

@@ -1,0 +1,212 @@
+using System.Collections.Generic;
+using System.IO;
+using Karachi.Core;
+using Karachi.GeoOsm;
+using UnityEditor;
+using UnityEngine;
+
+namespace Karachi.Editor
+{
+    /// <summary>
+    /// Editor window baking the 20 copied OSM sector JSON files + 27 Karachi bridges + 17 roundabouts
+    /// into streaming-ready sector prefabs under Assets/Karachi/Prefabs/Sectors/.
+    /// </summary>
+    public sealed class OsmSectorBakerWindow : EditorWindow
+    {
+        private Material _roadMaterial;
+        private Material _buildingMaterial;
+        private Material _parkMaterial;
+        private Material _bridgeMaterial;
+        private bool _bakeColliders = true;
+        private string _outputFolder = "Assets/Karachi/Prefabs/Sectors";
+
+        [MenuItem("Tools/Karachi/3. Open OSM Sector Baker Window")]
+        public static void Open()
+        {
+            GetWindow<OsmSectorBakerWindow>("Karachi OSM Baker");
+        }
+
+        private void OnGUI()
+        {
+            GUILayout.Label("Greater Karachi OSM Sector Baker", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "Reads Assets/Karachi/Data/Osm/manifest.json + 20 sector JSONs, flips Three.js +Z South to Unity +Z North, " +
+                "and saves combined 500m prefabs ready for WorldStreamer.",
+                MessageType.Info);
+
+            _roadMaterial = (Material)EditorGUILayout.ObjectField("Road Material", _roadMaterial, typeof(Material), false);
+            _buildingMaterial = (Material)EditorGUILayout.ObjectField("Building Material", _buildingMaterial, typeof(Material), false);
+            _parkMaterial = (Material)EditorGUILayout.ObjectField("Park Material", _parkMaterial, typeof(Material), false);
+            _bridgeMaterial = (Material)EditorGUILayout.ObjectField("Bridge Material", _bridgeMaterial, typeof(Material), false);
+            _bakeColliders = EditorGUILayout.Toggle("Generate Physics Colliders", _bakeColliders);
+            _outputFolder = EditorGUILayout.TextField("Output Folder", _outputFolder);
+
+            if (GUILayout.Button("Bake All 20 OSM Sectors", GUILayout.Height(34)))
+            {
+                BakeAllSectors();
+            }
+            if (GUILayout.Button("Bake 27 Bridges & 17 Roundabouts Prefab", GUILayout.Height(28)))
+            {
+                BakeStructuresPrefab();
+            }
+        }
+
+        private void BakeAllSectors()
+        {
+            Directory.CreateDirectory(_outputFolder);
+            var manifest = GeoJsonLoader.LoadManifest();
+            if (manifest?.sectors == null)
+            {
+                Debug.LogError("[OsmSectorBaker] Missing OSM manifest.json");
+                return;
+            }
+
+            int groundLayer = LayerMask.NameToLayer("Ground");
+            int bldgLayer = LayerMask.NameToLayer("Buildings");
+
+            try
+            {
+                for (int i = 0; i < manifest.sectors.Count; i++)
+                {
+                    var entry = manifest.sectors[i];
+                    EditorUtility.DisplayProgressBar("Baking Karachi OSM Sectors", entry.key, i / (float)manifest.sectors.Count);
+                    var sector = GeoJsonLoader.LoadSector(entry);
+                    if (sector == null) continue;
+
+                    var root = new GameObject($"Sector_{sector.sx}_{-sector.sz}");
+                    var roadsRoot = new GameObject("Roads");
+                    roadsRoot.transform.SetParent(root.transform);
+                    var bldgRoot = new GameObject("Buildings");
+                    bldgRoot.transform.SetParent(root.transform);
+                    var colRoot = new GameObject("BuildingColliders");
+                    colRoot.transform.SetParent(root.transform);
+                    var detailRoot = new GameObject("DetailProps");
+                    detailRoot.transform.SetParent(root.transform);
+
+                    // Bake Roads
+                    var roadCombines = new List<CombineInstance>();
+                    foreach (var r in sector.roads)
+                    {
+                        var m = KarachiMeshBuilders.BuildRoadRibbon(r, 0.04f);
+                        if (m.vertexCount == 0) continue;
+                        roadCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
+                    }
+                    if (roadCombines.Count > 0)
+                    {
+                        var roadMesh = new Mesh { name = $"Roads_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                        roadMesh.CombineMeshes(roadCombines.ToArray(), true, false);
+                        var mf = roadsRoot.AddComponent<MeshFilter>();
+                        mf.sharedMesh = roadMesh;
+                        var mr = roadsRoot.AddComponent<MeshRenderer>();
+                        mr.sharedMaterial = _roadMaterial;
+                        if (groundLayer >= 0) roadsRoot.layer = groundLayer;
+                        if (_bakeColliders)
+                        {
+                            var mc = roadsRoot.AddComponent<MeshCollider>();
+                            mc.sharedMesh = roadMesh;
+                        }
+                    }
+
+                    // Bake Buildings
+                    var bldgCombines = new List<CombineInstance>();
+                    foreach (var b in sector.buildings)
+                    {
+                        if (b.polygon != null && b.polygon.Count >= 3)
+                        {
+                            var m = KarachiMeshBuilders.BuildExtrudedPolygon(b.polygon, b.h, 0f, b.id);
+                            if (m.vertexCount > 0) bldgCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
+                        }
+                        if (_bakeColliders)
+                        {
+                            var boxGo = new GameObject(b.id);
+                            boxGo.transform.SetParent(colRoot.transform);
+                            boxGo.transform.position = b.CenterUnity(b.h * 0.5f);
+                            boxGo.transform.rotation = Quaternion.Euler(0f, -b.rotationY * Mathf.Rad2Deg, 0f);
+                            if (bldgLayer >= 0) boxGo.layer = bldgLayer;
+                            var bc = boxGo.AddComponent<BoxCollider>();
+                            bc.size = new Vector3(Mathf.Max(2f, b.w), Mathf.Max(3f, b.h), Mathf.Max(2f, b.d));
+                        }
+                    }
+                    if (bldgCombines.Count > 0)
+                    {
+                        var bldgMesh = new Mesh { name = $"Buildings_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                        bldgMesh.CombineMeshes(bldgCombines.ToArray(), true, false);
+                        var mf = bldgRoot.AddComponent<MeshFilter>();
+                        mf.sharedMesh = bldgMesh;
+                        var mr = bldgRoot.AddComponent<MeshRenderer>();
+                        mr.sharedMaterial = _buildingMaterial;
+                        if (bldgLayer >= 0) bldgRoot.layer = bldgLayer;
+                    }
+
+                    // Bake Parks (as ground overlays inside DetailProps)
+                    var parkCombines = new List<CombineInstance>();
+                    foreach (var pk in sector.parks)
+                    {
+                        if (pk.polygon == null || pk.polygon.Count < 3) continue;
+                        var m = KarachiMeshBuilders.BuildExtrudedPolygon(pk.polygon, 0.14f, 0f, pk.id);
+                        if (m.vertexCount > 0) parkCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
+                    }
+                    if (parkCombines.Count > 0)
+                    {
+                        var parkGo = new GameObject("Parks");
+                        parkGo.transform.SetParent(detailRoot.transform);
+                        var pm = new Mesh { name = $"Parks_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                        pm.CombineMeshes(parkCombines.ToArray(), true, false);
+                        parkGo.AddComponent<MeshFilter>().sharedMesh = pm;
+                        parkGo.AddComponent<MeshRenderer>().sharedMaterial = _parkMaterial;
+                    }
+
+                    string prefabPath = $"{_outputFolder}/Sector_{sector.sx}_{-sector.sz}.prefab";
+                    PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                    DestroyImmediate(root);
+                }
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+                Debug.Log($"[OsmSectorBaker] Baked {manifest.sectors.Count} Karachi sectors into {_outputFolder}");
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+        }
+
+        private void BakeStructuresPrefab()
+        {
+            Directory.CreateDirectory(_outputFolder);
+            var root = new GameObject("KarachiStructures");
+            foreach (var f in KarachiStructuresData.AllBridges)
+            {
+                var go = new GameObject(f.id);
+                go.transform.SetParent(root.transform);
+                go.transform.position = f.unityPosition;
+                go.transform.rotation = Quaternion.Euler(0f, f.headingRad * Mathf.Rad2Deg, 0f);
+                var mesh = KarachiMeshBuilders.BuildFlyoverDeckMesh(f);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = _bridgeMaterial;
+                if (_bakeColliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+
+                foreach (var pier in KarachiStructuresData.GetPierPositions(f))
+                {
+                    var pGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    pGo.name = $"{f.id}_pier";
+                    pGo.transform.SetParent(root.transform);
+                    pGo.transform.position = pier.pos + Vector3.up * (f.deckY * 0.5f - 0.3f);
+                    pGo.transform.localScale = new Vector3(pier.radius * 2f, f.deckY * 0.5f, pier.radius * 2f);
+                }
+            }
+            foreach (var rb in KarachiStructuresData.Roundabouts)
+            {
+                var rGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                rGo.name = rb.id;
+                rGo.transform.SetParent(root.transform);
+                rGo.transform.position = rb.unityPosition + Vector3.up * 0.16f;
+                rGo.transform.localScale = new Vector3(rb.innerRadius * 2f, 0.18f, rb.innerRadius * 2f);
+            }
+            string path = $"{_outputFolder}/KarachiStructures.prefab";
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            DestroyImmediate(root);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[OsmSectorBaker] Saved 27 bridges + 17 roundabouts to {path}");
+        }
+    }
+}

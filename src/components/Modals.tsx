@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Check, Lock, MapPin, Package, RotateCcw, Save, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Lock, MapPin, Package, RotateCcw, Save, X } from 'lucide-react';
 import { DISTRICT_ORDER, DISTRICTS } from '../game/cityConfig';
+import { getPresetScalability } from '../game/graphicsConfig';
 import { MISSIONS } from '../game/missions';
 import {
   AssetStatusSnapshot,
   DistrictId,
   GraphicsQuality,
+  GraphicsScalabilitySettings,
   MissionCategory,
   MobileSteerMode,
   SaveData,
@@ -258,15 +260,131 @@ export function MissionsModal({ save, activeMissionId, onStartMission, onCancelM
   );
 }
 
+function ScalabilityControls({
+  settings: rawSettings,
+  onChange,
+}: {
+  settings?: GraphicsScalabilitySettings;
+  onChange: <K extends keyof GraphicsScalabilitySettings>(
+    key: K,
+    value: GraphicsScalabilitySettings[K]
+  ) => void;
+}) {
+  const settings = rawSettings ?? getPresetScalability('medium');
+  const [open, setOpen] = useState(false);
+
+  const btnCls = (active: boolean) =>
+    `py-1.5 px-2 rounded text-[11px] font-semibold border cursor-pointer ${
+      active
+        ? 'bg-[#f5a623] text-[#11151b] border-[#f5a623]'
+        : 'bg-white/[0.04] text-[#f2ece1] border-white/10 hover:bg-white/10'
+    }`;
+
+  return (
+    <div className="mt-2 rounded-md border border-white/10 bg-white/[0.02]">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-semibold text-[#cbbda4] hover:text-[#f7f2e8] cursor-pointer"
+      >
+        <span>Scalability Settings (Shadows, View, FPS, AA)</span>
+        {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+      </button>
+      {open && (
+        <div className="px-3 pb-3 pt-1 flex flex-col gap-2.5 border-t border-white/10">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-[#afa38d] mb-1">Shadows</div>
+            <div className="grid grid-cols-4 gap-1">
+              {(['off', 'low', 'medium', 'high'] as const).map((v) => (
+                <button key={v} onClick={() => onChange('shadows', v)} className={btnCls(settings.shadows === v)}>
+                  {v === 'medium' ? 'Med' : v.charAt(0).toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-[#afa38d] mb-1">View Distance & LOD</div>
+            <div className="grid grid-cols-4 gap-1">
+              {(['near', 'medium', 'far', 'ultra'] as const).map((v) => (
+                <button key={v} onClick={() => onChange('viewDistance', v)} className={btnCls(settings.viewDistance === v)}>
+                  {v === 'medium' ? 'Med' : v.charAt(0).toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-[#afa38d] mb-1">Effects & Particles</div>
+            <div className="grid grid-cols-3 gap-1">
+              {(['low', 'medium', 'high'] as const).map((v) => (
+                <button key={v} onClick={() => onChange('effects', v)} className={btnCls(settings.effects === v)}>
+                  {v === 'medium' ? 'Med' : v.charAt(0).toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-[#afa38d] mb-1">Resolution Scale</div>
+            <div className="grid grid-cols-4 gap-1">
+              {[0.65, 0.85, 1.0, 1.25].map((scale) => (
+                <button
+                  key={scale}
+                  onClick={() => onChange('resolutionScale', scale)}
+                  className={btnCls(Math.abs(settings.resolutionScale - scale) < 0.02)}
+                >
+                  {Math.round(scale * 100)}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-[#afa38d] mb-1">Target FPS Cap</div>
+            <div className="grid grid-cols-4 gap-1">
+              {([30, 45, 60, 0] as const).map((fps) => (
+                <button key={fps} onClick={() => onChange('targetFps', fps)} className={btnCls(settings.targetFps === fps)}>
+                  {fps === 0 ? 'Max' : `${fps}`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+            <button
+              onClick={() => onChange('antiAliasing', !settings.antiAliasing)}
+              className={btnCls(settings.antiAliasing)}
+            >
+              Anti-Aliasing: {settings.antiAliasing ? 'ON' : 'OFF'}
+            </button>
+            <button
+              onClick={() => onChange('postProcessing', !settings.postProcessing)}
+              className={btnCls(settings.postProcessing)}
+            >
+              Post-FX / Bloom: {settings.postProcessing ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface WorldModalProps {
   timePreset: TimePreset;
   autoCycle: boolean;
   weather: WeatherMode;
   graphicsQuality: GraphicsQuality;
+  graphicsSettings: GraphicsScalabilitySettings;
   onSetTime: (preset: TimePreset) => void;
   onToggleAutoCycle: (enabled: boolean) => void;
   onSetWeather: (mode: WeatherMode) => void;
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
+  onSetGraphicsSetting: <K extends keyof GraphicsScalabilitySettings>(
+    key: K,
+    value: GraphicsScalabilitySettings[K]
+  ) => void;
   onTeleport: (district: DistrictId) => void;
   onClose: () => void;
 }
@@ -276,10 +394,12 @@ export function WorldModal({
   autoCycle,
   weather,
   graphicsQuality,
+  graphicsSettings,
   onSetTime,
   onToggleAutoCycle,
   onSetWeather,
   onSetGraphicsQuality,
+  onSetGraphicsSetting,
   onTeleport,
   onClose,
 }: WorldModalProps) {
@@ -354,11 +474,12 @@ export function WorldModal({
               <span className="text-xs font-semibold text-[#cbbda4]">Graphics Quality</span>
               <span className="text-[11px] text-[#afa38d]">Medium recommended for 6GB Android</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-1.5">
               {(
                 [
                   { id: 'low', label: 'Low' },
-                  { id: 'medium', label: 'Medium' },
+                  { id: 'medium', label: 'Med' },
+                  { id: 'high', label: 'High' },
                   { id: 'ultra', label: 'Ultra' },
                 ] as Array<{ id: GraphicsQuality; label: string }>
               ).map((q) => (
@@ -375,6 +496,7 @@ export function WorldModal({
                 </button>
               ))}
             </div>
+            <ScalabilityControls settings={graphicsSettings} onChange={onSetGraphicsSetting} />
           </div>
 
           <div>
@@ -411,7 +533,12 @@ interface PauseModalProps {
   showMobileControls: boolean;
   onToggleMobileControls: () => void;
   graphicsQuality: GraphicsQuality;
+  graphicsSettings: GraphicsScalabilitySettings;
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
+  onSetGraphicsSetting: <K extends keyof GraphicsScalabilitySettings>(
+    key: K,
+    value: GraphicsScalabilitySettings[K]
+  ) => void;
   mobileSteerMode: MobileSteerMode;
   onToggleSteerMode: () => void;
   mouseSensitivity: number;
@@ -421,6 +548,8 @@ interface PauseModalProps {
   assetsLoaded: number;
   assetsTotal: number;
   onOpenAssets: () => void;
+  onOpenRadioStudio?: () => void;
+  onOpenMultiplayer?: () => void;
   onResume: () => void;
   onSave: () => void;
   onReset: () => void;
@@ -431,7 +560,9 @@ export function PauseModal({
   showMobileControls,
   onToggleMobileControls,
   graphicsQuality,
+  graphicsSettings,
   onSetGraphicsQuality,
+  onSetGraphicsSetting,
   mobileSteerMode,
   onToggleSteerMode,
   mouseSensitivity,
@@ -441,6 +572,8 @@ export function PauseModal({
   assetsLoaded,
   assetsTotal,
   onOpenAssets,
+  onOpenRadioStudio,
+  onOpenMultiplayer,
   onResume,
   onSave,
   onReset,
@@ -467,8 +600,8 @@ export function PauseModal({
 
           <div className="pt-1">
             <div className="text-[11px] font-semibold text-[#cbbda4] mb-1.5">Graphics Quality</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['low', 'medium', 'ultra'] as GraphicsQuality[]).map((q) => (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['low', 'medium', 'high', 'ultra'] as GraphicsQuality[]).map((q) => (
                 <button
                   key={q}
                   onClick={() => onSetGraphicsQuality(q)}
@@ -482,6 +615,7 @@ export function PauseModal({
                 </button>
               ))}
             </div>
+            <ScalabilityControls settings={graphicsSettings} onChange={onSetGraphicsSetting} />
           </div>
 
           <div className="pt-1">
@@ -519,6 +653,22 @@ export function PauseModal({
           >
             Mobile Steering: {mobileSteerMode === 'joystick' ? 'Virtual Joystick' : 'Left / Right Buttons'}
           </button>
+          {onOpenMultiplayer && (
+            <button
+              onClick={onOpenMultiplayer}
+              className="w-full py-2 rounded-md border border-[#22d3ee]/45 bg-[#22d3ee]/12 hover:bg-[#22d3ee]/22 text-[#a5f3fc] text-xs font-semibold cursor-pointer"
+            >
+              Free Online Multiplayer &amp; Chat
+            </button>
+          )}
+          {onOpenRadioStudio && (
+            <button
+              onClick={onOpenRadioStudio}
+              className="w-full py-2 rounded-md border border-[#f5a623]/45 bg-[#f5a623]/12 hover:bg-[#f5a623]/22 text-[#fde68a] text-xs font-semibold cursor-pointer"
+            >
+              Karachi FM &amp; Sound Studio (Lyria 4 Music)
+            </button>
+          )}
           <button
             onClick={onOpenAssets}
             className="w-full py-2 rounded-md border border-[#f5b31a]/35 bg-[#f5b31a]/10 hover:bg-[#f5b31a]/20 text-[#fde68a] text-xs inline-flex items-center justify-center gap-2 cursor-pointer"

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Crosshair, MapPin, Minus, Plus, X } from 'lucide-react';
 import { DISTRICT_ORDER, DISTRICTS } from '../game/cityConfig';
 import { ARABIAN_SEA_COASTLINE_LOCAL, KARACHI_NEIGHBORHOODS } from '../game/geoCoords';
+import { ALL_KARACHI_BRIDGES, KARACHI_ROUNDABOUTS } from '../game/karachiStructures';
 import { DistrictId, HudSnapshot, MinimapRoad } from '../game/types';
 
 interface WorldMapModalProps {
@@ -129,6 +130,62 @@ export function WorldMapModal({
       ctx.stroke();
     }
 
+    // Greater Karachi Roundabouts (Chowrangis)
+    for (const rb of KARACHI_ROUNDABOUTS) {
+      const { sx, sy } = toScreen(rb.x, rb.z);
+      const outR = rb.outerRadius * zoom;
+      if (sx < -outR - 20 || sx > width + outR + 20 || sy < -outR - 20 || sy > height + outR + 20) continue;
+      ctx.fillStyle = '#8b97a4';
+      ctx.strokeStyle = '#0e141a';
+      ctx.lineWidth = Math.max(1, 1.5 * zoom);
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(3, outR), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#2d6a4f';
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(1.4, rb.innerRadius * zoom), 0, Math.PI * 2);
+      ctx.fill();
+      if (zoom > 0.36) {
+        ctx.fillStyle = 'rgba(216, 232, 212, 0.86)';
+        ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(rb.name, sx, sy - Math.max(6, outR + 4));
+      }
+    }
+
+    // Greater Karachi Flyovers & Bridges
+    for (const f of ALL_KARACHI_BRIDGES) {
+      const { sx, sy } = toScreen(f.x, f.z);
+      const totalHalf = (f.deckLength * 0.5 + f.rampLength) * zoom;
+      if (sx < -totalHalf - 20 || sx > width + totalHalf + 20 || sy < -totalHalf - 20 || sy > height + totalHalf + 20) {
+        continue;
+      }
+      const sinH = Math.sin(f.heading);
+      const cosH = Math.cos(f.heading);
+      const deckHalf = f.deckLength * 0.5 * zoom;
+      const wPx = Math.max(2.6, f.width * zoom);
+
+      ctx.strokeStyle = '#0b1015';
+      ctx.lineWidth = wPx + 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sx - sinH * deckHalf, sy - cosH * deckHalf);
+      ctx.lineTo(sx + sinH * deckHalf, sy + cosH * deckHalf);
+      ctx.stroke();
+
+      ctx.strokeStyle = f.isWaterBridge ? '#c8d6e5' : '#b7c2cd';
+      ctx.lineWidth = wPx;
+      ctx.stroke();
+
+      if (zoom > 0.38) {
+        ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
+        ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(f.name, sx, sy + 12);
+      }
+    }
+
     // Neighborhood names across Greater Karachi
     ctx.textAlign = 'center';
     for (const n of KARACHI_NEIGHBORHOODS) {
@@ -144,7 +201,33 @@ export function WorldMapModal({
       }
     }
 
-    // Entities: vehicles, NPCs, cash pickups
+    // Police LKP Search Perimeter when wanted
+    if (hud.wantedSearch && hud.wantedSearch.radius > 1) {
+      const { sx, sy } = toScreen(hud.wantedSearch.x, hud.wantedSearch.z);
+      const sr = hud.wantedSearch.radius * zoom;
+      ctx.save();
+      ctx.fillStyle = hud.wantedSearch.suspectUnknown
+        ? 'rgba(56, 152, 236, 0.16)'
+        : 'rgba(220, 48, 48, 0.18)';
+      ctx.strokeStyle = hud.wantedSearch.suspectUnknown ? '#60a5fa' : '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      const label = hud.wantedSearch.apbLabel
+        ? `15 APB: ${hud.wantedSearch.apbLabel.toUpperCase()}`
+        : 'POLICE SEARCH PERIMETER';
+      ctx.fillText(label, sx, sy - sr - 6);
+      ctx.restore();
+    }
+
+    // Entities: vehicles, police, NPCs, cash pickups
     for (const ent of hud.minimapEntities) {
       if (ent.kind === 'landmark') continue;
       const { sx, sy } = toScreen(ent.x, ent.z);
@@ -152,6 +235,14 @@ export function WorldMapModal({
       if (ent.kind === 'vehicle') {
         ctx.fillStyle = ent.color ?? '#cbd5e1';
         ctx.fillRect(sx - 3, sy - 3, 6, 6);
+      } else if (ent.kind === 'police') {
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#1e3a8a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       } else if (ent.kind === 'npc') {
         ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
@@ -194,7 +285,7 @@ export function WorldMapModal({
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [center, zoom, roads, hud.minimapEntities, hud.checkpointWorld, hud.playerX, hud.playerZ, hud.playerHeading]);
+  }, [center, zoom, roads, hud.minimapEntities, hud.checkpointWorld, hud.wantedSearch, hud.playerX, hud.playerZ, hud.playerHeading]);
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

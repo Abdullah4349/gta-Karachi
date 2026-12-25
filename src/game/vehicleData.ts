@@ -3,8 +3,8 @@ import { VehicleId, VehicleSpec } from './types';
 export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   mehran: {
     id: 'mehran',
-    name: 'Suzuki Mehran',
-    urdu: 'سوزوکی مہران',
+    name: 'Khyber 800',
+    urdu: 'خیبر 800',
     category: 'car',
     price: 0,
     maxSpeed: 24,
@@ -43,8 +43,8 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
   cd70: {
     id: 'cd70',
-    name: 'Honda CD 70',
-    urdu: 'ہونڈا سی ڈی 70',
+    name: 'Commuter 70',
+    urdu: 'کمیوٹر 70',
     category: 'bike',
     price: 2500,
     maxSpeed: 26,
@@ -63,8 +63,8 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
   alto: {
     id: 'alto',
-    name: 'Suzuki Alto',
-    urdu: 'سوزوکی آلٹو',
+    name: 'Saddar Kei',
+    urdu: 'صدر کیئی',
     category: 'car',
     price: 4500,
     maxSpeed: 27,
@@ -83,8 +83,8 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
   yamaha: {
     id: 'yamaha',
-    name: 'Yamaha YBR 125',
-    urdu: 'یاماہا وائی بی آر',
+    name: 'Street 125',
+    urdu: 'سٹریٹ 125',
     category: 'bike',
     price: 6500,
     maxSpeed: 31,
@@ -103,8 +103,8 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
   corolla: {
     id: 'corolla',
-    name: 'Toyota Corolla',
-    urdu: 'ٹویوٹا کرولا',
+    name: 'Indus Classic',
+    urdu: 'انڈس کلاسک',
     category: 'car',
     price: 9000,
     maxSpeed: 32,
@@ -123,8 +123,8 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
   bus: {
     id: 'bus',
-    name: 'W-11 Mini Bus',
-    urdu: 'ڈبلیو 11 منی بس',
+    name: 'W-11 Karachi Coach',
+    urdu: 'ڈبلیو 11 کوچ',
     category: 'bus',
     price: 12000,
     maxSpeed: 23,
@@ -143,8 +143,8 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
   civic: {
     id: 'civic',
-    name: 'Honda Civic',
-    urdu: 'ہونڈا سوک',
+    name: 'Clifton RS',
+    urdu: 'کلفٹن آر ایس',
     category: 'car',
     price: 15000,
     maxSpeed: 37,
@@ -161,6 +161,26 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     engineType: 'car',
     description: 'Top-tier Shahrah-e-Faisal cruiser. Fast, low-slung, and built for drift challenges.',
   },
+  boat: {
+    id: 'boat',
+    name: 'Harbour Speedboat',
+    urdu: 'سمندری کشتی',
+    category: 'boat',
+    price: 0,
+    maxSpeed: 30,
+    acceleration: 15,
+    braking: 12,
+    turnRate: 2.15,
+    grip: 4.5,
+    length: 5.8,
+    width: 2.25,
+    height: 1.75,
+    seatY: 0.72,
+    defaultColor: '#f1f5f9',
+    colors: ['#f1f5f9', '#0284c7', '#dc2626', '#0f766e', '#eab308'],
+    engineType: 'boat',
+    description: 'Fiberglass Arabian Sea speedboat. The only vehicle built to cut across Karachi harbour, creeks, and coastline.',
+  },
 };
 
 export const VEHICLE_ORDER: VehicleId[] = [
@@ -172,4 +192,5 @@ export const VEHICLE_ORDER: VehicleId[] = [
   'corolla',
   'bus',
   'civic',
+  'boat',
 ];

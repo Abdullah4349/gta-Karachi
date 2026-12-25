@@ -139,4 +139,16 @@ export class WeaponSystem {
     this.targetHpPct = Math.round((Math.max(0, hp) / Math.max(1, maxHp)) * 100);
     this.targetHudTimer = 3.0;
   }
+
+  public dispose(): void {
+    if (!this.vfx) return;
+    this.vfx.light.parent?.remove(this.vfx.light);
+    this.vfx.flashMesh.parent?.remove(this.vfx.flashMesh);
+    this.vfx.flashMesh.geometry.dispose();
+    (this.vfx.flashMesh.material as THREE.Material).dispose();
+    this.vfx.tracer.parent?.remove(this.vfx.tracer);
+    this.vfx.tracer.geometry.dispose();
+    (this.vfx.tracer.material as THREE.Material).dispose();
+    this.vfx = null;
+  }
 }

@@ -1,7 +1,7 @@
 {
-  "version": "1.1.0",
-  "project": "GTA Karachi",
-  "notes": "6 real seamless photographic albedo textures are installed and loaded from /assets/textures/. External rigged GLB character/vehicle/landmark models and equirectangular HDR sky files are NOT yet supplied and are honestly marked 'missing' below. Place CC0/CC-BY GLB/HDR files into public/assets/... and set available: true to swap them in automatically.",
+  "version": "1.2.0",
+  "project": "Karachi Streets",
+  "notes": "12 real seamless photographic albedo textures and character/facade atlases are installed and loaded from /assets/textures/. External rigged GLB character/vehicle/landmark models and equirectangular HDR sky files are NOT yet supplied and are honestly marked 'missing' below.",
   "assets": [
     {
       "id": "tex_empress_stone",
@@ -82,9 +82,87 @@
       "nodeContract": ["RepeatWrapping sRGB albedo"]
     },
     {
+      "id": "tex_bazaar_facade",
+      "category": "textures",
+      "label": "Saddar Commercial Bazaar Upper Facade",
+      "priority": 1,
+      "path": "/assets/textures/karachi_bazaar_facade.jpg",
+      "status": "ready",
+      "available": true,
+      "targetTriangles": 0,
+      "source": "Generated seamless photographic facade (local asset)",
+      "license": "Project local asset",
+      "nodeContract": ["RepeatWrapping sRGB albedo"]
+    },
+    {
+      "id": "tex_shopfront_atlas",
+      "category": "textures",
+      "label": "Karachi Ground-Floor Shopfront Atlas",
+      "priority": 1,
+      "path": "/assets/textures/karachi_shopfront_atlas.jpg",
+      "status": "ready",
+      "available": true,
+      "targetTriangles": 0,
+      "source": "Generated orthographic shopfront atlas (local asset)",
+      "license": "Project local asset",
+      "nodeContract": ["RepeatWrapping sRGB albedo"]
+    },
+    {
+      "id": "tex_lyari_facade",
+      "category": "textures",
+      "label": "Lyari Weathered Residential Plaster Facade",
+      "priority": 1,
+      "path": "/assets/textures/karachi_lyari_facade.jpg",
+      "status": "ready",
+      "available": true,
+      "targetTriangles": 0,
+      "source": "Generated seamless photographic facade (local asset)",
+      "license": "Project local asset",
+      "nodeContract": ["RepeatWrapping sRGB albedo"]
+    },
+    {
+      "id": "tex_clifton_villa",
+      "category": "textures",
+      "label": "Clifton Coastal Villa Stucco Facade",
+      "priority": 1,
+      "path": "/assets/textures/karachi_clifton_villa.jpg",
+      "status": "ready",
+      "available": true,
+      "targetTriangles": 0,
+      "source": "Generated seamless photographic facade (local asset)",
+      "license": "Project local asset",
+      "nodeContract": ["RepeatWrapping sRGB albedo"]
+    },
+    {
+      "id": "tex_port_container",
+      "category": "textures",
+      "label": "Karachi Port Corrugated Shipping Container",
+      "priority": 1,
+      "path": "/assets/textures/karachi_port_container.jpg",
+      "status": "ready",
+      "available": true,
+      "targetTriangles": 0,
+      "source": "Generated seamless photographic metal (local asset)",
+      "license": "Project local asset",
+      "nodeContract": ["RepeatWrapping sRGB albedo"]
+    },
+    {
+      "id": "tex_char_atlas",
+      "category": "textures",
+      "label": "South Asian Face & Clothing Fabric Atlas",
+      "priority": 1,
+      "path": "/assets/textures/karachi_char_atlas.jpg",
+      "status": "ready",
+      "available": true,
+      "targetTriangles": 0,
+      "source": "Generated orthographic character UV atlas (local asset)",
+      "license": "Project local asset",
+      "nodeContract": ["ClampToEdge sRGB atlas"]
+    },
+    {
       "id": "veh_mehran",
       "category": "vehicles",
-      "label": "Suzuki Mehran (VX/VXR)",
+      "label": "Khyber 800 Hatch",
       "priority": 1,
       "path": "/assets/vehicles/mehran.glb",
       "status": "missing",
@@ -110,7 +188,7 @@
     {
       "id": "veh_cd70",
       "category": "vehicles",
-      "label": "Honda CD 70 Motorcycle",
+      "label": "Commuter 70 Motorcycle",
       "priority": 3,
       "path": "/assets/vehicles/cd70.glb",
       "status": "missing",
@@ -123,7 +201,7 @@
     {
       "id": "veh_bus",
       "category": "vehicles",
-      "label": "Pakistani Decorated Bus (W-11)",
+      "label": "W-11 Decorated Karachi Coach",
       "priority": 4,
       "path": "/assets/vehicles/bus_w11.glb",
       "status": "missing",
@@ -136,7 +214,7 @@
     {
       "id": "veh_corolla",
       "category": "vehicles",
-      "label": "Toyota Corolla Sedan",
+      "label": "Indus Classic Sedan",
       "priority": 5,
       "path": "/assets/vehicles/corolla.glb",
       "status": "missing",
@@ -149,7 +227,7 @@
     {
       "id": "veh_civic",
       "category": "vehicles",
-      "label": "Honda Civic",
+      "label": "Clifton RS Sport Sedan",
       "priority": 6,
       "path": "/assets/vehicles/civic.glb",
       "status": "missing",
@@ -162,7 +240,7 @@
     {
       "id": "veh_alto",
       "category": "vehicles",
-      "label": "Suzuki Alto",
+      "label": "Saddar Kei Hatch",
       "priority": 7,
       "path": "/assets/vehicles/alto.glb",
       "status": "missing",
@@ -175,7 +253,7 @@
     {
       "id": "veh_yamaha",
       "category": "vehicles",
-      "label": "Yamaha YBR Motorcycle",
+      "label": "Street 125 Motorcycle",
       "priority": 8,
       "path": "/assets/vehicles/yamaha.glb",
       "status": "missing",

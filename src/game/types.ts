@@ -17,11 +17,22 @@ export type VehicleId =
   | 'cd70'
   | 'yamaha'
   | 'bus'
-  | 'qingqi';
+  | 'qingqi'
+  | 'boat';
 
 export type WeatherMode = 'clear' | 'haze' | 'rain';
 export type TimePreset = 'morning' | 'noon' | 'golden' | 'night';
-export type GraphicsQuality = 'low' | 'medium' | 'ultra';
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
+
+export interface GraphicsScalabilitySettings {
+  shadows: 'off' | 'low' | 'medium' | 'high';
+  viewDistance: 'near' | 'medium' | 'far' | 'ultra';
+  antiAliasing: boolean;
+  postProcessing: boolean;
+  effects: 'low' | 'medium' | 'high';
+  resolutionScale: number;
+  targetFps: 30 | 45 | 60 | 0;
+}
 export type CameraPreset = 'chase' | 'wide' | 'close' | 'hood';
 export type MobileSteerMode = 'buttons' | 'joystick';
 export type SurfaceType = 'asphalt' | 'sand' | 'offroad';
@@ -37,6 +48,7 @@ export type NpcAiState =
   | 'waiting'
   | 'interacting'
   | 'scared'
+  | 'reporting'
   | 'fleeing'
   | 'fighting'
   | 'defending'
@@ -65,7 +77,7 @@ export interface VehicleSpec {
   id: VehicleId;
   name: string;
   urdu: string;
-  category: 'car' | 'bike' | 'bus' | 'rickshaw';
+  category: 'car' | 'bike' | 'bus' | 'rickshaw' | 'boat';
   price: number;
   maxSpeed: number; // m/s (~25-36 = 90-130 km/h arcade feel)
   acceleration: number; // m/s^2
@@ -78,7 +90,7 @@ export interface VehicleSpec {
   seatY: number;
   defaultColor: string;
   colors: string[];
-  engineType: 'car' | 'bike' | 'bus' | 'rickshaw';
+  engineType: 'car' | 'bike' | 'bus' | 'rickshaw' | 'boat';
   description: string;
 }
 
@@ -128,9 +140,12 @@ export interface CityCollider {
   halfW?: number;
   halfD?: number;
   rotationY?: number;
+  // Optional cylindrical radius for circular roundabout islands
+  radius?: number;
 }
 
 export interface SaveData {
+  version?: number;
   money: number;
   unlockedVehicles: VehicleId[];
   selectedVehicle: VehicleId;
@@ -143,6 +158,7 @@ export interface SaveData {
   timePreset: TimePreset;
   weather: WeatherMode;
   graphicsQuality: GraphicsQuality;
+  graphicsSettings?: GraphicsScalabilitySettings;
   mobileSteerMode: MobileSteerMode;
   mouseSensitivity: number;
   invertMouseY: boolean;
@@ -180,9 +196,12 @@ export interface AssetStatusSnapshot {
 export interface MinimapEntity {
   x: number;
   z: number;
-  kind: 'vehicle' | 'mission' | 'pickup' | 'npc' | 'landmark' | 'police' | 'spray' | 'stunt' | 'fare' | 'speedtrap';
+  kind: 'vehicle' | 'mission' | 'pickup' | 'npc' | 'landmark' | 'police' | 'spray' | 'stunt' | 'fare' | 'speedtrap' | 'player';
   color?: string;
   label?: string;
+  heading?: number;
+  coneDist?: number;
+  coneHalfFov?: number;
 }
 
 export interface MinimapRoad {
@@ -210,6 +229,7 @@ export interface HudSnapshot {
   autoCycle: boolean;
   weather: WeatherMode;
   graphicsQuality: GraphicsQuality;
+  graphicsSettings: GraphicsScalabilitySettings;
   cameraPreset: CameraPreset;
   mobileSteerMode: MobileSteerMode;
   mouseSensitivity: number;
@@ -220,7 +240,7 @@ export interface HudSnapshot {
   assetsTotal: number;
   muted: boolean;
   contextPrompt: string | null;
-  contextAction: 'enter' | 'talk' | null;
+  contextAction: 'enter' | 'talk' | 'chai' | null;
   activeMission: {
     id: string;
     title: string;
@@ -287,6 +307,14 @@ export interface HudSnapshot {
   wantedStars: number;
   wantedEvading: boolean;
   wantedCooldownPct: number;
+  wantedSearch?: {
+    x: number;
+    z: number;
+    radius: number;
+    suspectUnknown: boolean;
+    dispatching: boolean;
+    apbLabel: string | null;
+  } | null;
   radioStation: RadioStationId;
   radioStationLabel: string;
   canToggleFare: boolean;
@@ -329,6 +357,8 @@ export interface HudSnapshot {
     isFlipped: boolean;
     lastImpactImpulse: number;
   } | null;
+  mpOnlineCount?: number;
+  contextLost?: boolean;
 }
 
 export interface VirtualInputState {

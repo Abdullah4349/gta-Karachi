@@ -38,8 +38,8 @@ export const OPEN_WORLD_EXTENT = 3200;
 
 export function wgs84ToLocal(lat: number, lng: number, scale = WORLD_GEO_SCALE): LocalPoint {
   return {
-    x: (lng - KARACHI_ORIGIN.lng) * METRES_PER_DEG_LNG * scale,
-    z: -(lat - KARACHI_ORIGIN.lat) * METRES_PER_DEG_LAT * scale,
+    x: (lng - KARACHI_ORIGIN.lng) * METRES_PER_DEG_LNG * scale || 0,
+    z: -(lat - KARACHI_ORIGIN.lat) * METRES_PER_DEG_LAT * scale || 0,
   };
 }
 
@@ -124,16 +124,19 @@ export const KARACHI_NEIGHBORHOODS: KarachiNeighborhood[] = RAW_NEIGHBORHOODS.ma
 });
 
 // Real Arabian Sea shoreline WGS84 polyline ordered west -> east
-// (Manora / Keamari Harbour -> Clifton -> Sea View -> DHA Phase 8 -> Gizri/Korangi Creek)
+// (Sandspit / Manora -> Keamari Harbour Mouth -> Clifton Block 2 -> Sea View -> DHA Phase 6/8 -> Korangi Creek)
 export const ARABIAN_SEA_COASTLINE_WGS84: Array<[number, number]> = [
   [24.8260, 66.9350],
   [24.8170, 66.9680],
-  [24.8145, 66.9860],
-  [24.8215, 66.9990],
-  [24.8085, 67.0155],
+  [24.8105, 66.9760],
+  [24.8155, 66.9870],
+  [24.8210, 66.9990],
+  [24.8135, 67.0085],
+  [24.8065, 67.0175],
   [24.7975, 67.0285],
   [24.7905, 67.0385],
-  [24.7775, 67.0580],
+  [24.7830, 67.0490],
+  [24.7765, 67.0595],
   [24.7695, 67.0790],
   [24.7680, 67.1080],
   [24.7740, 67.1520],
@@ -162,6 +165,175 @@ export function getCoastlineZ(x: number): number {
   return last.z;
 }
 
+export interface CoastalWaterBody {
+  id: string;
+  name: string;
+  depth: number;
+  polygon: LocalPoint[];
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+// Researched real Karachi harbor, lagoon, creek & estuary water polygons (WGS84)
+const RAW_COASTAL_WATER_BODIES: Array<{
+  id: string;
+  name: string;
+  depth: number;
+  coords: Array<[number, number]>;
+}> = [
+  {
+    id: 'water_karachi_harbour',
+    name: 'Karachi Harbour & Manora Channel',
+    depth: 1.8,
+    coords: [
+      [24.8435, 66.9760],
+      [24.8415, 66.9895],
+      [24.8325, 66.9845],
+      [24.8225, 66.9772],
+      [24.8125, 66.9742],
+      [24.8050, 66.9705],
+      [24.8065, 66.9600],
+      [24.8205, 66.9595],
+      [24.8345, 66.9655],
+    ],
+  },
+  {
+    id: 'water_chinna_creek',
+    name: 'Chinna Creek Lagoon',
+    depth: 1.2,
+    coords: [
+      [24.8332, 66.9965],
+      [24.8312, 67.0110],
+      [24.8285, 67.0205],
+      [24.8225, 67.0185],
+      [24.8235, 67.0070],
+      [24.8215, 66.9985],
+      [24.8275, 66.9945],
+    ],
+  },
+  {
+    id: 'water_boat_basin',
+    name: 'Boat Basin Marina',
+    depth: 1.1,
+    coords: [
+      [24.8218, 67.0138],
+      [24.8222, 67.0226],
+      [24.8158, 67.0228],
+      [24.8142, 67.0142],
+    ],
+  },
+  {
+    id: 'water_lyari_estuary',
+    name: 'Lyari River Estuary',
+    depth: 0.9,
+    coords: [
+      [24.8635, 66.9858],
+      [24.8535, 66.9852],
+      [24.8442, 66.9835],
+      [24.8442, 66.9778],
+      [24.8545, 66.9795],
+      [24.8635, 66.9802],
+    ],
+  },
+  {
+    id: 'water_gizri_creek',
+    name: 'Gizri Creek & DHA Marina Basin',
+    depth: 1.5,
+    coords: [
+      [24.8260, 67.0715],
+      [24.8240, 67.0920],
+      [24.8050, 67.0965],
+      [24.7810, 67.0885],
+      [24.7690, 67.0840],
+      [24.7695, 67.0735],
+      [24.7860, 67.0730],
+      [24.8045, 67.0695],
+      [24.8185, 67.0685],
+    ],
+  },
+  {
+    id: 'water_korangi_creek',
+    name: 'Korangi & Ibrahim Hyderi Creek',
+    depth: 1.6,
+    coords: [
+      [24.8160, 67.1140],
+      [24.8120, 67.1560],
+      [24.7920, 67.1680],
+      [24.7710, 67.1520],
+      [24.7675, 67.1120],
+      [24.7880, 67.1085],
+      [24.8045, 67.1105],
+    ],
+  },
+];
+
+export const KARACHI_COASTAL_WATER_LOCAL: CoastalWaterBody[] = RAW_COASTAL_WATER_BODIES.map((wb) => {
+  const polygon = wb.coords.map(([lat, lng]) => wgs84ToLocal(lat, lng, WORLD_GEO_SCALE));
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of polygon) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  return {
+    id: wb.id,
+    name: wb.name,
+    depth: wb.depth,
+    polygon,
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+  };
+});
+
+export function pointInPolygon(x: number, z: number, poly: LocalPoint[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, zi = poly[i].z;
+    const xj = poly[j].x, zj = poly[j].z;
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-9) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function isPointInCoastalWater(x: number, z: number, margin = 0): boolean {
+  if (z >= getCoastlineZ(x) - margin) return true;
+  for (const wb of KARACHI_COASTAL_WATER_LOCAL) {
+    if (x < wb.minX - margin || x > wb.maxX + margin || z < wb.minZ - margin || z > wb.maxZ + margin) {
+      continue;
+    }
+    if (pointInPolygon(x, z, wb.polygon)) return true;
+    if (
+      margin > 0 &&
+      (pointInPolygon(x + margin, z, wb.polygon) ||
+        pointInPolygon(x - margin, z, wb.polygon) ||
+        pointInPolygon(x, z + margin, wb.polygon) ||
+        pointInPolygon(x, z - margin, wb.polygon))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getWaterDepthAt(x: number, z: number): number {
+  const oceanDist = z - getCoastlineZ(x);
+  let depth = oceanDist > 0 ? Math.min(2.2, 0.25 + oceanDist * 0.045) : 0;
+  for (const wb of KARACHI_COASTAL_WATER_LOCAL) {
+    if (x < wb.minX || x > wb.maxX || z < wb.minZ || z > wb.maxZ) continue;
+    if (pointInPolygon(x, z, wb.polygon)) {
+      depth = Math.max(depth, wb.depth);
+    }
+  }
+  return depth;
+}
+
 export function findNearestNeighborhood(x: number, z: number): {
   neighborhood: KarachiNeighborhood;
   distanceM: number;
@@ -187,6 +359,9 @@ export interface ImportedBuilding {
   w: number;
   d: number;
   h: number;
+  rotationY?: number;
+  polygon?: LocalPoint[];
+  buildingType?: string;
   source: string;
 }
 
@@ -195,6 +370,13 @@ export interface ImportedRoad {
   name?: string;
   highway?: string;
   width: number;
+  lanes?: number;
+  oneway?: boolean;
+  onewayDir?: 1 | -1 | 0;
+  surface?: string;
+  bridge?: boolean;
+  tunnel?: boolean;
+  layer?: number;
   points: LocalPoint[];
 }
 
@@ -212,6 +394,50 @@ export interface ImportedGeoDataset {
   buildings: ImportedBuilding[];
   roads: ImportedRoad[];
   pois: ImportedPoi[];
+}
+
+function computePolygonObb(ring: LocalPoint[]): { x: number; z: number; w: number; d: number; rotationY: number } {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let longest = 0;
+  let angle = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+    if (i < ring.length - 1) {
+      const dx = ring[i + 1].x - p.x;
+      const dz = ring[i + 1].z - p.z;
+      const len = Math.hypot(dx, dz);
+      if (len > longest) {
+        longest = len;
+        angle = Math.atan2(dx, dz);
+      }
+    }
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const cos = Math.cos(-angle);
+  const sin = Math.sin(-angle);
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const p of ring) {
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    const u = dx * cos - dz * sin;
+    const v = dx * sin + dz * cos;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  return {
+    x: cx,
+    z: cz,
+    w: Math.min(110, Math.max(3, maxU - minU)),
+    d: Math.min(110, Math.max(3, maxV - minV)),
+    rotationY: angle,
+  };
 }
 
 export function importKarachiGeoJson(
@@ -239,7 +465,11 @@ export function importKarachiGeoJson(
       const pts: LocalPoint[] = [];
       for (const coord of geom.coordinates) {
         if (Array.isArray(coord) && coord.length >= 2) {
-          pts.push(wgs84ToLocal(Number(coord[1]), Number(coord[0]), WORLD_GEO_SCALE));
+          const lat = Number(coord[1]);
+          const lng = Number(coord[0]);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            pts.push(wgs84ToLocal(lat, lng, WORLD_GEO_SCALE));
+          }
         }
       }
       if (pts.length >= 2) {
@@ -253,42 +483,78 @@ export function importKarachiGeoJson(
                 ? 13
                 : hw === 'tertiary'
                   ? 10.5
-                  : 8;
+                  : hw === 'service'
+                    ? 6.5
+                    : hw === 'footway' || hw === 'path'
+                      ? 3.0
+                      : 8.5;
+        const onewayRaw = String(props.oneway ?? '').toLowerCase();
+        const onewayDir: 1 | -1 | 0 =
+          onewayRaw === '-1' || onewayRaw === 'reverse'
+            ? -1
+            : onewayRaw === 'yes' || onewayRaw === 'true' || onewayRaw === '1'
+              ? 1
+              : 0;
+        const lanesRaw = Number(props.lanes);
+        const layerRaw = Number(props.layer);
         roads.push({
           id: String(props.id ?? `road_${idx}`),
           name: typeof props.name === 'string' ? props.name : undefined,
           highway: hw,
           width,
+          lanes: Number.isFinite(lanesRaw) && lanesRaw >= 1 ? Math.round(lanesRaw) : undefined,
+          oneway: onewayDir !== 0,
+          onewayDir,
+          surface: typeof props.surface === 'string' ? props.surface : undefined,
+          bridge: Boolean(props.bridge && props.bridge !== 'no'),
+          tunnel: Boolean(props.tunnel && props.tunnel !== 'no'),
+          layer: Number.isFinite(layerRaw) ? Math.round(layerRaw) : undefined,
           points: pts,
         });
       }
-    } else if (geom.type === 'Polygon' && Array.isArray(geom.coordinates) && Array.isArray(geom.coordinates[0])) {
-      const ring = geom.coordinates[0] as Array<number[]>;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (const coord of ring) {
-        if (!Array.isArray(coord) || coord.length < 2) continue;
-        const p = wgs84ToLocal(Number(coord[1]), Number(coord[0]), WORLD_GEO_SCALE);
-        minX = Math.min(minX, p.x);
-        maxX = Math.max(maxX, p.x);
-        minZ = Math.min(minZ, p.z);
-        maxZ = Math.max(maxZ, p.z);
-      }
-      if (Number.isFinite(minX) && maxX - minX > 1 && maxZ - minZ > 1) {
-        const levels = Number(props['building:levels'] ?? props.levels ?? 0);
-        const hRaw = Number(props.height ?? (levels > 0 ? levels * 3.4 : 11));
-        buildings.push({
-          id: String(props.id ?? `bldg_${idx}`),
-          x: (minX + maxX) / 2,
-          z: (minZ + maxZ) / 2,
-          w: Math.min(85, Math.max(4, maxX - minX)),
-          d: Math.min(85, Math.max(4, maxZ - minZ)),
-          h: Math.min(125, Math.max(4, Number.isFinite(hRaw) ? hRaw : 11)),
-          source: sourceLabel,
-        });
-      }
+    } else if (
+      (geom.type === 'Polygon' || geom.type === 'MultiPolygon') &&
+      Array.isArray(geom.coordinates)
+    ) {
+      const rings: Array<Array<number[]>> =
+        geom.type === 'Polygon'
+          ? [geom.coordinates[0] as Array<number[]>]
+          : (geom.coordinates as Array<Array<Array<number[]>>>).map((poly) => poly[0]).filter(Boolean);
+
+      rings.forEach((rawRing, rIdx) => {
+        if (!Array.isArray(rawRing) || rawRing.length < 3) return;
+        const localRing: LocalPoint[] = [];
+        for (const coord of rawRing) {
+          if (!Array.isArray(coord) || coord.length < 2) continue;
+          const lat = Number(coord[1]);
+          const lng = Number(coord[0]);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            localRing.push(wgs84ToLocal(lat, lng, WORLD_GEO_SCALE));
+          }
+        }
+        if (localRing.length < 3) return;
+        const obb = computePolygonObb(localRing);
+        if (obb.w > 1 && obb.d > 1) {
+          const levels = Number(props['building:levels'] ?? props.levels ?? 0);
+          const hRaw = Number(props.height ?? (levels > 0 ? levels * 3.5 : 11));
+          const ring = [...localRing];
+          const first = ring[0];
+          const last = ring[ring.length - 1];
+          if (ring.length >= 4 && first.x === last.x && first.z === last.z) ring.pop();
+          buildings.push({
+            id: String(props.id ?? `bldg_${idx}`) + (rIdx > 0 ? `_${rIdx}` : ''),
+            x: obb.x,
+            z: obb.z,
+            w: obb.w,
+            d: obb.d,
+            h: Math.min(125, Math.max(4, Number.isFinite(hRaw) ? hRaw : 11)),
+            rotationY: obb.rotationY,
+            polygon: ring.length >= 3 ? ring : undefined,
+            buildingType: typeof props.building === 'string' && props.building !== 'yes' ? props.building : undefined,
+            source: sourceLabel,
+          });
+        }
+      });
     } else if (geom.type === 'Point' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
       const p = wgs84ToLocal(Number(geom.coordinates[1]), Number(geom.coordinates[0]), WORLD_GEO_SCALE);
       pois.push({

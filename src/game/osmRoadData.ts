@@ -6,7 +6,24 @@
  * Empress Market (24.8615° N, 67.0289° E) via geoCoords.ts.
  */
 
-import { ImportedGeoDataset, LocalPoint, localToWgs84, WORLD_GEO_SCALE, wgs84ToLocal } from './geoCoords';
+import {
+  findNearestNeighborhood,
+  getCoastlineZ,
+  ImportedGeoDataset,
+  isPointInCoastalWater,
+  LocalPoint,
+  localToWgs84,
+  WORLD_GEO_SCALE,
+  wgs84ToLocal,
+} from './geoCoords';
+import {
+  KARACHI_FLYOVERS,
+  KARACHI_ROUNDABOUTS,
+  snapFlyoversToRoadNetwork,
+} from './karachiStructures';
+import { RoadGraph } from './roadGraph';
+
+export { KARACHI_FLYOVERS, KARACHI_ROUNDABOUTS };
 
 export type OsmHighwayClass =
   | 'motorway'
@@ -15,7 +32,8 @@ export type OsmHighwayClass =
   | 'secondary'
   | 'tertiary'
   | 'residential'
-  | 'service';
+  | 'service'
+  | 'footway';
 
 export interface OsmRoadEdge {
   id: string;
@@ -24,12 +42,18 @@ export interface OsmRoadEdge {
   width: number; // total carriageway width (m)
   lanes: number;
   oneway: boolean;
+  onewayDir?: 1 | -1 | 0;
+  surface?: string;
+  bridge?: boolean;
+  tunnel?: boolean;
+  layer?: number;
+  junction?: string;
   points: LocalPoint[];
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
-  source: 'baseline' | 'overpass' | 'geojson';
+  source: 'baseline' | 'overpass' | 'geojson' | 'synthetic';
 }
 
 export interface OsmBuildingFootprint {
@@ -40,8 +64,24 @@ export interface OsmBuildingFootprint {
   d: number;
   h: number;
   rotationY: number;
+  polygon?: LocalPoint[];
+  buildingType?: string;
   styleHint: 'colonial' | 'commercial' | 'residential' | 'industrial' | 'coastal';
   source: 'overpass' | 'geojson';
+}
+
+export interface OsmPolygonFeature {
+  id: string;
+  name?: string;
+  polygon: LocalPoint[];
+}
+
+export interface OsmPoiFeature {
+  id: string;
+  name: string;
+  kind: string;
+  x: number;
+  z: number;
 }
 
 export interface OsmTileRecord {
@@ -50,7 +90,21 @@ export interface OsmTileRecord {
   fetchedAt: number;
   roads: OsmRoadEdge[];
   buildings: OsmBuildingFootprint[];
-  source: 'overpass' | 'cached';
+  parks?: OsmPolygonFeature[];
+  water?: OsmPolygonFeature[];
+  pois?: OsmPoiFeature[];
+  source: 'overpass' | 'cached' | 'bundled';
+}
+
+export interface BundledOsmManifest {
+  version: number;
+  source: string;
+  license: string;
+  extractedAt: string;
+  osmBaseTimestamp?: string;
+  sectorSize: number;
+  totals: { roads: number; buildings: number; parks: number; water: number; pois: number; sectors: number };
+  sectors: Array<{ key: string; sx: number; sz: number; path: string; roads: number; buildings: number; parks: number; water: number; pois: number }>;
 }
 
 export type OsmFetchState = 'baseline' | 'fetching' | 'live' | 'cached' | 'rate_limited' | 'offline';
@@ -99,12 +153,14 @@ export function getRoadWidthForClass(hw: OsmHighwayClass): number {
       return 8.5;
     case 'service':
       return 6.5;
+    case 'footway':
+      return 3.0;
   }
 }
 
 export function getRoadLanesForClass(hw: OsmHighwayClass): number {
   if (hw === 'motorway' || hw === 'trunk') return 4;
-  if (hw === 'primary' || hw === 'secondary') return 2;
+  if (hw === 'footway') return 1;
   return 2;
 }
 
@@ -117,6 +173,7 @@ function normalizeHighway(raw: unknown): OsmHighwayClass | null {
   if (s === 'tertiary' || s === 'tertiary_link') return 'tertiary';
   if (s === 'residential' || s === 'unclassified' || s === 'living_street') return 'residential';
   if (s === 'service') return 'service';
+  if (s === 'footway' || s === 'pedestrian' || s === 'path') return 'footway';
   return null;
 }
 
@@ -134,15 +191,54 @@ function computeBounds(points: LocalPoint[]) {
   return { minX, maxX, minZ, maxZ };
 }
 
+function smoothRoadPoints(points: LocalPoint[], cornerOffset = 7.5): LocalPoint[] {
+  if (points.length < 3) return points;
+  const out: LocalPoint[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+    const dx1 = curr.x - prev.x;
+    const dz1 = curr.z - prev.z;
+    const dx2 = next.x - curr.x;
+    const dz2 = next.z - curr.z;
+    const l1 = Math.hypot(dx1, dz1);
+    const l2 = Math.hypot(dx2, dz2);
+    if (l1 < 2 || l2 < 2) {
+      out.push(curr);
+      continue;
+    }
+    const dot = (dx1 * dx2 + dz1 * dz2) / (l1 * l2);
+    // Only bevel noticeable turns (> ~18 deg)
+    if (dot > 0.95) {
+      out.push(curr);
+      continue;
+    }
+    const d1 = Math.min(cornerOffset, l1 * 0.32);
+    const d2 = Math.min(cornerOffset, l2 * 0.32);
+    const pIn = { x: curr.x - (dx1 / l1) * d1, z: curr.z - (dz1 / l1) * d1 };
+    const pOut = { x: curr.x + (dx2 / l2) * d2, z: curr.z + (dz2 / l2) * d2 };
+    const pMid = {
+      x: 0.25 * pIn.x + 0.5 * curr.x + 0.25 * pOut.x,
+      z: 0.25 * pIn.z + 0.5 * curr.z + 0.25 * pOut.z,
+    };
+    out.push(pIn, pMid, pOut);
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
 function makeBaselineRoad(
   id: string,
   name: string,
   highway: OsmHighwayClass,
   latLngs: Array<[number, number]>,
   widthOverride?: number,
-  oneway = false
+  oneway = false,
+  bridge = false
 ): OsmRoadEdge {
-  const points = latLngs.map(([lat, lng]) => wgs84ToLocal(lat, lng, WORLD_GEO_SCALE));
+  const rawPoints = latLngs.map(([lat, lng]) => wgs84ToLocal(lat, lng, WORLD_GEO_SCALE));
+  const points = smoothRoadPoints(rawPoints, 8.0);
   const width = widthOverride ?? getRoadWidthForClass(highway);
   return {
     id,
@@ -151,15 +247,37 @@ function makeBaselineRoad(
     width,
     lanes: getRoadLanesForClass(highway),
     oneway,
+    ...(bridge ? { bridge: true } : {}),
     points,
     ...computeBounds(points),
     source: 'baseline',
   };
 }
 
-// ===== Authentic Embedded OpenStreetMap Arterial & Street Baseline (WGS84) =====
-// Guarantees an instant zero-latency real Greater Karachi street network before any live Overpass response arrives.
-export const BASELINE_KARACHI_ROADS: OsmRoadEdge[] = [
+function makeLocalMasterRoad(
+  id: string,
+  name: string,
+  highway: OsmHighwayClass,
+  points: LocalPoint[],
+  widthOverride?: number
+): OsmRoadEdge {
+  const width = widthOverride ?? getRoadWidthForClass(highway);
+  return {
+    id,
+    name,
+    highway,
+    width,
+    lanes: getRoadLanesForClass(highway),
+    oneway: false,
+    points,
+    ...computeBounds(points),
+    source: 'synthetic',
+  };
+}
+
+// ===== Engineered Master Karachi Arterial Network (WGS84 Anchored) =====
+// Replaces legacy fragmented streets with smooth, continuously connected, landmark-accurate corridors.
+const MASTER_ARTERIAL_ROADS: OsmRoadEdge[] = [
   // Core Historic Saddar & Empress Market streets
   makeBaselineRoad('osm_ma_jinnah', 'M.A. Jinnah Road', 'primary', [
     [24.8495, 66.9965], // Tower
@@ -404,6 +522,242 @@ export const BASELINE_KARACHI_ROADS: OsmRoadEdge[] = [
     [24.8775, 67.0392],
     [24.8794, 67.0432],
   ], 12),
+
+  // Coastal & DHA Waterfront Arterials (Keamari, Boat Basin, Clifton, Sea View & DHA Phases 4-8)
+  makeBaselineRoad('osm_abdullah_shah_ghazi', 'Abdullah Shah Ghazi Road', 'secondary', [
+    [24.8286, 67.0328], // Teen Talwar
+    [24.8195, 67.0285], // Clifton Block 2/5
+    [24.8112, 67.0265], // Shrine terrace
+    [24.8058, 67.0242], // Bagh Ibn-e-Qasim west
+    [24.7995, 67.0285], // Sea View corner
+  ], 13.5),
+
+  makeBaselineRoad('osm_boat_basin_corniche', 'Boat Basin Corniche Loop', 'secondary', [
+    [24.8286, 67.0328], // Teen Talwar
+    [24.8240, 67.0238], // Boat Basin North
+    [24.8228, 67.0132], // Boat Basin West Jetty
+    [24.8148, 67.0122], // Clifton Block 2 Coast
+    [24.8086, 67.0165], // Sea View Avenue link
+  ], 12.5),
+
+  makeBaselineRoad('osm_keamari_promenade', 'Keamari Harbour & Manora Drive', 'secondary', [
+    [24.8195, 66.9795], // Keamari Terminal
+    [24.8140, 66.9775], // Keamari Jetty
+    [24.8055, 66.9750], // Harbour Channel East
+  ], 11.5),
+
+  makeBaselineRoad('osm_khayaban_e_ittehad', 'Khayaban-e-Ittehad (DHA)', 'primary', [
+    [24.8322, 67.0558], // Submarine Chowk
+    [24.8165, 67.0435], // DHA Phase 2/6
+    [24.7995, 67.0472], // Phase 6 Commercial
+    [24.7832, 67.0545], // Sea View / Ittehad Shore
+  ], 16),
+
+  makeBaselineRoad('osm_khayaban_e_shamsheer', 'Khayaban-e-Shamsheer (DHA)', 'secondary', [
+    [24.8058, 67.0612], // Sunset Blvd / Phase 5
+    [24.7955, 67.0510], // Phase 5 Stadium
+    [24.7905, 67.0385], // Sea View Clocktower
+  ], 13.5),
+
+  makeBaselineRoad('osm_khayaban_e_jami', 'Khayaban-e-Jami & Gizri Creek Rd', 'primary', [
+    [24.8294, 67.0445], // Gizri Bridge West
+    [24.8165, 67.0555], // Phase 4 Commercial
+    [24.8045, 67.0655], // Creek Marina overlook
+    [24.7865, 67.0692], // DHA Phase 8 Waterfront
+  ], 14),
+
+  // Outer Ring Expressways & Cross-City Connectors covering North, East, West & Harbor
+  makeBaselineRoad('osm_northern_ring', 'North Karachi – Gulshan Ring Expressway', 'trunk', [
+    [24.9785, 67.0650], // North Karachi
+    [24.9585, 67.0920], // Sohrab Goth North
+    [24.9360, 67.1220], // Scheme 33
+    [24.9182, 67.1310], // Gulistan-e-Jauhar
+    [24.8925, 67.1965], // Malir Link
+  ], 19),
+
+  makeBaselineRoad('osm_malir_landhi_link', 'Malir – Landhi – Korangi Avenue', 'primary', [
+    [24.8925, 67.1965], // Malir
+    [24.8680, 67.1945], // Model / Airport East
+    [24.8435, 67.1930], // Landhi
+    [24.8322, 67.1295], // Korangi Industrial
+  ], 15.5),
+
+  makeBaselineRoad('osm_mauripur_hawkesbay', 'Mauripur – Hawkesbay Coastal Highway', 'primary', [
+    [24.8495, 66.9965], // Tower
+    [24.8535, 66.9765], // Sher Shah South
+    [24.8460, 66.9420], // Mauripur
+    [24.8350, 66.9050], // Sandspit West approach
+  ], 15.5),
+
+  makeBaselineRoad('osm_gizri_korangi_bridge', 'Gizri – Korangi Creek Crossing', 'primary', [
+    [24.8294, 67.0445], // Gizri Bridge
+    [24.8345, 67.0660], // Defence Crossing
+    [24.8318, 67.1105], // Korangi Creek Link
+  ], 15, false, true),
+
+  // Cross-corridors passing under Baloch Colony, Nagan Chowrangi, Water Pump & connecting Chowrangis
+  makeBaselineRoad('osm_shaheed_millat', 'Shaheed-e-Millat Road', 'primary', [
+    [24.8475, 67.0810], // Express / Mehmoodabad
+    [24.8655, 67.0752], // Under Baloch Colony Flyover
+    [24.8758, 67.0652], // Tariq Rd / Khalid bin Waleed crossing
+    [24.8855, 67.0558], // Jail Chowrangi
+  ], 14.5),
+
+  makeBaselineRoad('osm_sher_shah_suri', 'Sher Shah Suri Road (North Nazimabad)', 'primary', [
+    [24.9112, 67.0315], // Nazimabad
+    [24.9313, 67.0372], // KDA Chowrangi
+    [24.9427, 67.0476], // Five Star Chowrangi
+    [24.9536, 67.0576], // Sakhi Hassan Chowrangi
+    [24.9643, 67.0675], // Nagan Chowrangi Flyover
+    [24.9785, 67.0650], // North Karachi Power House
+  ], 16),
+
+  makeBaselineRoad('osm_noor_jahan', 'Shahrah-e-Noor Jahan', 'secondary', [
+    [24.9388, 67.0435], // North Nazimabad Block H
+    [24.9427, 67.0476], // Five Star Chowrangi
+    [24.9385, 67.0680], // Under Water Pump Flyover
+    [24.9345, 67.0878], // Lucky One / Rashid Minhas
+  ], 13.5),
+
+  makeBaselineRoad('osm_jauhar_link', 'Jauhar Chowrangi – Airport Corridor', 'primary', [
+    [24.9182, 67.1310], // Gulistan-e-Jauhar Block 15
+    [24.9065, 67.1380], // Jauhar Chowrangi
+    [24.8842, 67.1365], // Natha Khan Flyover
+  ], 14),
+
+  makeBaselineRoad('osm_charminar_cross', 'Allama Iqbal / Bahadurabad Cross Rd', 'secondary', [
+    [24.8855, 67.0558], // Jail Chowrangi
+    [24.8821, 67.0680], // Char Minar Chowrangi
+    [24.8780, 67.0790], // Bahadurabad East
+    [24.8712, 67.0908], // Karsaz / National Stadium link
+  ], 13),
+
+  makeBaselineRoad('osm_nagan_suri_cross', 'Sohrab Goth – Nagan Chowrangi Link', 'primary', [
+    [24.9690, 67.0480], // Buffer Zone West
+    [24.9643, 67.0675], // Under Nagan Chowrangi Flyover
+    [24.9585, 67.0920], // Northern Ring
+  ], 14),
+];
+
+// Snap every flyover center and heading tangent cleanly onto its host arterial polyline
+snapFlyoversToRoadNetwork(MASTER_ARTERIAL_ROADS);
+
+const LANDMARK_PLAZA_EXCLUSIONS: Array<{ x: number; z: number; r: number }> = [
+  { ...wgs84ToLocal(24.8619, 67.0294, WORLD_GEO_SCALE), r: 22 }, // Empress Market building footprint
+  { ...wgs84ToLocal(24.8754, 67.0409, WORLD_GEO_SCALE), r: 34 }, // Mazar-e-Quaid terrace
+  ...KARACHI_ROUNDABOUTS.map((rb) => ({ x: rb.x, z: rb.z, r: rb.outerRadius + 4 })),
+];
+
+function buildCitywideMasterGridRoads(arterials: OsmRoadEdge[]): OsmRoadEdge[] {
+  const out: OsmRoadEdge[] = [];
+  const minBound = -2520;
+  const maxBound = 2520;
+  const step = 110; // Clean 110m engineered blocks across entire playable Karachi map
+  const sampleStep = 22;
+
+  const isNearParallelArterial = (px: number, pz: number, dirX: number, dirZ: number): boolean => {
+    for (const art of arterials) {
+      const thresh = art.width * 0.5 + 16;
+      if (px < art.minX - thresh || px > art.maxX + thresh || pz < art.minZ - thresh || pz > art.maxZ + thresh) {
+        continue;
+      }
+      for (let i = 0; i < art.points.length - 1; i++) {
+        const a = art.points[i];
+        const b = art.points[i + 1];
+        const vx = b.x - a.x;
+        const vz = b.z - a.z;
+        const lenSq = vx * vx + vz * vz || 1;
+        const t = Math.max(0, Math.min(1, ((px - a.x) * vx + (pz - a.z) * vz) / lenSq));
+        const d = Math.hypot(px - (a.x + vx * t), pz - (a.z + vz * t));
+        if (d < thresh) {
+          const segLen = Math.sqrt(lenSq);
+          const dot = Math.abs((vx / segLen) * dirX + (vz / segLen) * dirZ);
+          // Skip only if nearly parallel along the same corridor; allow clean cross-intersections!
+          if (dot > 0.84) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const isBlockedGridPoint = (px: number, pz: number, dirX: number, dirZ: number): boolean => {
+    if (isPointInCoastalWater(px, pz, 11)) return true;
+    for (const pl of LANDMARK_PLAZA_EXCLUSIONS) {
+      if (Math.hypot(px - pl.x, pz - pl.z) < pl.r) return true;
+    }
+    if (isNearParallelArterial(px, pz, dirX, dirZ)) return true;
+    return false;
+  };
+
+  const buildAxis = (isHorizontal: boolean) => {
+    let lineIdx = 0;
+    for (let fixed = minBound; fixed <= maxBound; fixed += step) {
+      lineIdx++;
+      const dirX = isHorizontal ? 1 : 0;
+      const dirZ = isHorizontal ? 0 : 1;
+      const isAvenue = lineIdx % 4 === 0;
+      const isCollector = !isAvenue && lineIdx % 2 === 0;
+      const hw: OsmHighwayClass = isAvenue ? 'secondary' : isCollector ? 'tertiary' : 'residential';
+      const width = isAvenue ? 13.0 : isCollector ? 10.5 : 8.5;
+
+      let runStart: LocalPoint | null = null;
+      let lastValid: LocalPoint | null = null;
+      let runIdx = 0;
+
+      const flush = () => {
+        if (runStart && lastValid) {
+          const totalLen = Math.hypot(lastValid.x - runStart.x, lastValid.z - runStart.z);
+          if (totalLen >= step * 0.5) {
+            // Split long corridors into ~440m connected segments snapping cleanly at exact grid nodes
+            const segChunk = step * 4;
+            let cursor = isHorizontal ? runStart.x : runStart.z;
+            const endCoord = isHorizontal ? lastValid.x : lastValid.z;
+            while (cursor < endCoord - 10) {
+              const nextEnd = Math.min(endCoord, cursor + segChunk);
+              const pA = isHorizontal ? { x: cursor, z: fixed } : { x: fixed, z: cursor };
+              const pB = isHorizontal ? { x: nextEnd, z: fixed } : { x: fixed, z: nextEnd };
+              const prefix = isAvenue ? 'Boulevard' : isCollector ? 'Avenue' : 'Street';
+              const axisLabel = isHorizontal ? `East-West ${prefix} ${lineIdx}` : `North-South ${prefix} ${lineIdx}`;
+              out.push(
+                makeLocalMasterRoad(
+                  `master_${isHorizontal ? 'h' : 'v'}_${lineIdx}_${runIdx++}`,
+                  axisLabel,
+                  hw,
+                  [pA, pB],
+                  width
+                )
+              );
+              cursor = nextEnd;
+            }
+          }
+        }
+        runStart = null;
+        lastValid = null;
+      };
+
+      for (let t = minBound; t <= maxBound; t += sampleStep) {
+        const px = isHorizontal ? t : fixed;
+        const pz = isHorizontal ? fixed : t;
+        if (isBlockedGridPoint(px, pz, dirX, dirZ)) {
+          flush();
+          continue;
+        }
+        const pt = { x: px, z: pz };
+        if (!runStart) runStart = pt;
+        lastValid = pt;
+      }
+      flush();
+    }
+  };
+
+  buildAxis(true);
+  buildAxis(false);
+  return out;
+}
+
+export const BASELINE_KARACHI_ROADS: OsmRoadEdge[] = [
+  ...MASTER_ARTERIAL_ROADS,
+  ...buildCitywideMasterGridRoads(MASTER_ARTERIAL_ROADS),
 ];
 
 // Working 3-phase traffic signals placed at real iconic Karachi intersections
@@ -541,22 +895,37 @@ function parseOverpassJson(
       // Keep local roads lean and skip tiny alleys under 3m total length
       const bounds = computeBounds(pts);
       if (Math.hypot(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) < 4) continue;
+      const onewayRaw = String(el.tags.oneway ?? '').toLowerCase();
+      const junction = el.tags.junction ? el.tags.junction.toLowerCase() : undefined;
+      const onewayDir: 1 | -1 | 0 =
+        onewayRaw === '-1' || onewayRaw === 'reverse'
+          ? -1
+          : onewayRaw === 'yes' || onewayRaw === 'true' || onewayRaw === '1' || junction === 'roundabout'
+            ? 1
+            : 0;
+      const layerNum = Number(el.tags.layer);
       roads.push({
         id: `ov_${el.id}`,
         name: el.tags.name ?? el.tags['name:en'] ?? hw,
         highway: hw,
         width: getRoadWidthForClass(hw),
         lanes: getRoadLanesForClass(hw),
-        oneway: el.tags.oneway === 'yes',
+        oneway: onewayDir !== 0,
+        onewayDir,
+        ...(el.tags.surface ? { surface: el.tags.surface } : {}),
+        ...(el.tags.bridge && el.tags.bridge !== 'no' ? { bridge: true } : {}),
+        ...(el.tags.tunnel && el.tags.tunnel !== 'no' ? { tunnel: true } : {}),
+        ...(Number.isFinite(layerNum) && layerNum !== 0 ? { layer: Math.round(layerNum) } : {}),
+        ...(junction ? { junction } : {}),
         points: pts,
         ...bounds,
         source: 'overpass',
       });
-    } else if (el.tags.building && pts.length >= 4 && buildings.length < 260) {
+    } else if (el.tags.building && pts.length >= 4 && buildings.length < 360) {
       const b = computeBounds(pts);
       const w = b.maxX - b.minX;
       const d = b.maxZ - b.minZ;
-      if (w < 3 || d < 3 || w > 95 || d > 95) continue;
+      if (w < 3 || d < 3 || w > 110 || d > 110) continue;
       const levels = Number(el.tags['building:levels'] ?? 0);
       const rawH = Number(el.tags.height ?? 0);
       const h = Number.isFinite(rawH) && rawH >= 3
@@ -571,6 +940,10 @@ function parseOverpassJson(
           : bType === 'industrial' || bType === 'warehouse'
             ? 'industrial'
             : 'residential';
+      const ring = pts.length > 14 ? pts.filter((_, i) => i % Math.ceil(pts.length / 12) === 0) : [...pts];
+      if (ring.length >= 4 && ring[0].x === ring[ring.length - 1].x && ring[0].z === ring[ring.length - 1].z) {
+        ring.pop();
+      }
       buildings.push({
         id: `ovb_${sectorKey}_${el.id}`,
         x: (b.minX + b.maxX) * 0.5,
@@ -579,6 +952,8 @@ function parseOverpassJson(
         d,
         h,
         rotationY: 0,
+        polygon: ring.length >= 3 ? ring : undefined,
+        buildingType: bType !== 'yes' ? bType : undefined,
         styleHint,
         source: 'overpass',
       });
@@ -588,11 +963,17 @@ function parseOverpassJson(
   return { roads, buildings };
 }
 
-// ===== Spatial Road Graph & Live Streaming Store =====
+// ===== Spatial Road Graph & Offline-First Streaming Store =====
 
 export class OsmKarachiStore {
   public readonly baselineRoads: OsmRoadEdge[] = BASELINE_KARACHI_ROADS;
+  private readonly roadGraph = new RoadGraph<OsmRoadEdge>(100, 18);
   private liveTiles = new Map<string, OsmTileRecord>();
+  private bundledManifest: BundledOsmManifest | null = null;
+  private bundledManifestSet = new Set<string>();
+  private bundledFetchPromise: Promise<void> | null = null;
+  private bundledInFlight = new Set<string>();
+  private bundledAbort: AbortController | null = null;
   private importedDatasets: ImportedGeoDataset[] = [];
   private importedRoads: OsmRoadEdge[] = [];
   private importedBuildings: OsmBuildingFootprint[] = [];
@@ -603,32 +984,140 @@ export class OsmKarachiStore {
   private lastTileKey = '0,0';
   private lastError: string | null = null;
   private onTileUpdated: ((tileKey: string) => void) | null = null;
+  private synthesizedSectors = new Set<string>();
 
   constructor(onTileUpdated?: (tileKey: string) => void) {
     this.onTileUpdated = onTileUpdated ?? null;
+    this.bundledAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.roadGraph.addEdges(this.baselineRoads);
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      void this.initBundledSectors();
+    }
   }
 
   public setOnTileUpdated(cb: (tileKey: string) => void): void {
     this.onTileUpdated = cb;
   }
 
+  private bundledQueue: Array<() => Promise<void>> = [];
+  private bundledActiveCount = 0;
+
+  private enqueueBundledFetch<T>(task: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const run = async () => {
+        this.bundledActiveCount++;
+        try {
+          resolve(await task());
+        } catch (err) {
+          reject(err);
+        } finally {
+          this.bundledActiveCount--;
+          const next = this.bundledQueue.shift();
+          if (next) void next();
+        }
+      };
+      if (this.bundledActiveCount < 2) {
+        void run();
+      } else {
+        this.bundledQueue.push(run);
+      }
+    });
+  }
+
+  private async initBundledSectors(): Promise<void> {
+    if (this.bundledFetchPromise) return this.bundledFetchPromise;
+    this.bundledFetchPromise = (async () => {
+      try {
+        const resp = await fetch('/assets/osm/manifest.json');
+        if (!resp.ok) return;
+        const manifest = (await resp.json()) as BundledOsmManifest;
+        if (!manifest || !Array.isArray(manifest.sectors)) return;
+        this.bundledManifest = manifest;
+        this.bundledManifestSet = new Set(manifest.sectors.map((s) => s.key));
+        // Preload Empress Market core [0,0] first, letting worldStreamer stream neighbors gently
+        await this.loadBundledSector(0, 0);
+      } catch {
+        // Silently remain on embedded arterial baseline when offline/test env
+      }
+    })();
+    return this.bundledFetchPromise;
+  }
+
+  public async loadBundledSector(sx: number, sz: number): Promise<boolean> {
+    const key = `${sx},${sz}`;
+    if (this.liveTiles.has(key) || this.bundledInFlight.has(key)) return false;
+    if (this.bundledManifest && !this.bundledManifestSet.has(key)) return false;
+
+    this.bundledInFlight.add(key);
+    return this.enqueueBundledFetch(async () => {
+      try {
+        if (this.liveTiles.has(key)) return false;
+        if (this.bundledManifest && !this.bundledManifestSet.has(key)) return false;
+        const fileKey = `${sx}_${sz}`;
+        const resp = await fetch(`/assets/osm/sectors/${fileKey}.json`, {
+          signal: this.bundledAbort?.signal,
+        });
+        if (!resp.ok) return false;
+        const data = (await resp.json()) as {
+          roads?: OsmRoadEdge[];
+          buildings?: OsmBuildingFootprint[];
+          parks?: OsmPolygonFeature[];
+          water?: OsmPolygonFeature[];
+          pois?: OsmPoiFeature[];
+        };
+        if (!data || (!Array.isArray(data.roads) && !Array.isArray(data.buildings))) return false;
+        const rec: OsmTileRecord = {
+          key,
+          version: TILE_SCHEMA_VERSION,
+          fetchedAt: Date.now(),
+          // Old fragmented OSM road stubs are retired in favor of the clean engineered master network;
+          // retain real building footprints, parks, water bodies, and POIs.
+          roads: [],
+          buildings: Array.isArray(data.buildings) ? data.buildings : [],
+          parks: Array.isArray(data.parks) ? data.parks : [],
+          water: Array.isArray(data.water) ? data.water : [],
+          pois: Array.isArray(data.pois) ? data.pois : [],
+          source: 'bundled',
+        };
+        this.liveTiles.set(key, rec);
+        this.fetchState = 'cached';
+        this.lastError = null;
+        this.onTileUpdated?.(key);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this.bundledInFlight.delete(key);
+      }
+    });
+  }
+
   public addImportedDataset(ds: ImportedGeoDataset): void {
     this.importedDatasets.push(ds);
+    const addedRoads: OsmRoadEdge[] = [];
     for (const r of ds.roads) {
       if (r.points.length < 2) continue;
       const hw = normalizeHighway(r.highway) ?? 'secondary';
-      this.importedRoads.push({
+      const edge: OsmRoadEdge = {
         id: `geo_${r.id}`,
         name: r.name ?? hw,
         highway: hw,
         width: r.width || getRoadWidthForClass(hw),
-        lanes: getRoadLanesForClass(hw),
-        oneway: false,
+        lanes: r.lanes ?? getRoadLanesForClass(hw),
+        oneway: Boolean(r.oneway),
+        onewayDir: r.onewayDir ?? (r.oneway ? 1 : 0),
+        surface: r.surface,
+        bridge: r.bridge,
+        tunnel: r.tunnel,
+        layer: r.layer,
         points: r.points,
         ...computeBounds(r.points),
         source: 'geojson',
-      });
+      };
+      this.importedRoads.push(edge);
+      addedRoads.push(edge);
     }
+    this.roadGraph.addEdges(addedRoads);
     for (const b of ds.buildings) {
       this.importedBuildings.push({
         id: `geob_${b.id}`,
@@ -637,7 +1126,9 @@ export class OsmKarachiStore {
         w: b.w,
         d: b.d,
         h: b.h,
-        rotationY: 0,
+        rotationY: b.rotationY ?? 0,
+        polygon: b.polygon,
+        buildingType: b.buildingType,
         styleHint: 'commercial',
         source: 'geojson',
       });
@@ -662,15 +1153,21 @@ export class OsmKarachiStore {
     this.lastTileKey = key;
 
     if (!force && this.liveTiles.has(key)) {
-      this.fetchState = this.liveTiles.get(key)!.source === 'cached' ? 'cached' : 'live';
+      this.fetchState = this.liveTiles.get(key)!.source === 'overpass' ? 'live' : 'cached';
       return false;
     }
 
-    // 1. Check IndexedDB cache first (fast, offline-safe, avoids Overpass quota)
+    // 1. Offline-first: load bundled real Karachi OSM sector JSON if available
+    if (!force && (await this.loadBundledSector(sx, sz))) {
+      return true;
+    }
+
+    // 2. Check IndexedDB cache (buildings/parks only; master road network replaces old fragmented OSM stubs)
     if (!force) {
       const cached = await readCachedTile(key);
-      if (cached && cached.roads.length > 0) {
-        this.liveTiles.set(key, cached);
+      if (cached && cached.buildings.length > 0) {
+        const cleanedCached: OsmTileRecord = { ...cached, roads: [] };
+        this.liveTiles.set(key, cleanedCached);
         this.fetchState = 'cached';
         this.lastError = null;
         this.onTileUpdated?.(key);
@@ -678,7 +1175,7 @@ export class OsmKarachiStore {
       }
     }
 
-    // 2. Throttle live Overpass queries: max 1 in-flight + per-sector cooldown
+    // 3. Throttle optional live Overpass queries: max 1 in-flight + per-sector cooldown
     const lastAttempt = this.cooldowns.get(key) ?? 0;
     if (!force && Date.now() - lastAttempt < SECTOR_COOLDOWN_MS) return false;
     if (this.fetchInFlight) return false;
@@ -693,12 +1190,11 @@ export class OsmKarachiStore {
     const minZ = sz * sectorSize - sectorSize * 0.55;
     const maxZ = sz * sectorSize + sectorSize * 0.55;
 
-    // Remember: +Z is south (lower latitude), -Z is north (higher latitude)
     const sw = localToWgs84(minX, maxZ, WORLD_GEO_SCALE);
     const ne = localToWgs84(maxX, minZ, WORLD_GEO_SCALE);
     const bbox = `${sw.lat.toFixed(5)},${sw.lng.toFixed(5)},${ne.lat.toFixed(5)},${ne.lng.toFixed(5)}`;
 
-    const query = `[out:json][timeout:18];(way["highway"~"motorway|trunk|primary|secondary|tertiary|residential"](${bbox});way["building"](${bbox}););(._;>;);out body qt;`;
+    const query = `[out:json][timeout:18];(way["building"](${bbox}););(._;>;);out body qt;`;
 
     this.activeAbort?.abort();
     const ctrl = new AbortController();
@@ -732,13 +1228,13 @@ export class OsmKarachiStore {
       if (!json || !Array.isArray(json.elements)) {
         this.fetchState = hitRateLimit ? 'rate_limited' : 'offline';
         this.lastError = hitRateLimit
-          ? 'Overpass rate limit (429) — using arterial baseline'
-          : 'Live Overpass unreachable — using baseline';
+          ? 'Overpass rate limit (429) — using bundled/baseline OSM'
+          : 'Live Overpass unreachable — using bundled/baseline OSM';
         return false;
       }
 
       const parsed = parseOverpassJson(json.elements, key);
-      if (parsed.roads.length === 0 && parsed.buildings.length === 0) {
+      if (parsed.buildings.length === 0) {
         this.fetchState = 'baseline';
         return false;
       }
@@ -747,7 +1243,7 @@ export class OsmKarachiStore {
         key,
         version: TILE_SCHEMA_VERSION,
         fetchedAt: Date.now(),
-        roads: parsed.roads,
+        roads: [],
         buildings: parsed.buildings,
         source: 'overpass',
       };
@@ -765,26 +1261,134 @@ export class OsmKarachiStore {
 
   public async clearCache(): Promise<void> {
     this.liveTiles.clear();
+    this.synthesizedSectors.clear();
     this.cooldowns.clear();
+    this.roadGraph.clear();
+    this.roadGraph.addEdges(this.baselineRoads);
+    this.roadGraph.addEdges(this.importedRoads);
     this.fetchState = 'baseline';
     this.lastError = null;
     await clearTileDb();
   }
 
-  public getRoadsInBounds(minX: number, maxX: number, minZ: number, maxZ: number): OsmRoadEdge[] {
-    const out: OsmRoadEdge[] = [];
-    const check = (r: OsmRoadEdge) => {
-      if (r.maxX >= minX && r.minX <= maxX && r.maxZ >= minZ && r.minZ <= maxZ) {
-        out.push(r);
-      }
+  /**
+   * Deterministically synthesizes a coastal-aware connected local street grid inside sparse
+   * sectors or open pockets not already served by real OSM streets, so traffic, minimap, and
+   * urban building blocks stay cohesive citywide.
+   */
+  public synthesizeSectorLocalGrid(sx: number, sz: number, sectorSize = 500): OsmRoadEdge[] {
+    const key = `${sx},${sz}`;
+    if (this.synthesizedSectors.has(key)) return [];
+    this.synthesizedSectors.add(key);
+
+    const cx = sx * sectorSize;
+    const cz = sz * sectorSize;
+    if (cz - sectorSize * 0.5 > getCoastlineZ(cx) + 40) return [];
+
+    const minX = cx - sectorSize * 0.5;
+    const maxX = cx + sectorSize * 0.5;
+    const minZ = cz - sectorSize * 0.5;
+    const maxZ = cz + sectorSize * 0.5;
+
+    const { neighborhood: nb } = findNearestNeighborhood(cx, cz);
+    const spacing =
+      nb.style === 'colonial' || nb.style === 'dense_residential'
+        ? 82
+        : nb.style === 'industrial' || nb.style === 'civic'
+          ? 112
+          : 92;
+
+    const added: OsmRoadEdge[] = [];
+    const sampleStep = 16;
+
+    const emitRunsForAxis = (fixedValues: number[], isHorizontal: boolean) => {
+      fixedValues.forEach((fixedCoord, lineIdx) => {
+        let run: LocalPoint[] = [];
+        const flushRun = (runIdx: number) => {
+          if (run.length >= 3) {
+            const first = { ...run[0] };
+            const last = { ...run[run.length - 1] };
+            const dx = last.x - first.x;
+            const dz = last.z - first.z;
+            const totalLen = Math.hypot(dx, dz);
+            if (totalLen >= 48) {
+              // Extend ends up to 20m so local cross-streets meet nearby arterials & intersect cleanly
+              const ux = dx / totalLen;
+              const uz = dz / totalLen;
+              const extStartX = first.x - ux * 20;
+              const extStartZ = first.z - uz * 20;
+              if (!isPointInCoastalWater(extStartX, extStartZ, 6)) {
+                first.x = extStartX;
+                first.z = extStartZ;
+              }
+              const extEndX = last.x + ux * 20;
+              const extEndZ = last.z + uz * 20;
+              if (!isPointInCoastalWater(extEndX, extEndZ, 6)) {
+                last.x = extEndX;
+                last.z = extEndZ;
+              }
+
+              const isCollector = lineIdx % 2 === 0;
+              const hw: OsmHighwayClass = isCollector ? 'tertiary' : 'residential';
+              const width = isCollector ? 10.5 : 8.5;
+              const edge: OsmRoadEdge = {
+                id: `synth_${sx}_${sz}_${isHorizontal ? 'h' : 'v'}_${lineIdx}_${runIdx}`,
+                name: `${nb.name} ${isHorizontal ? 'Street' : 'Lane'} ${lineIdx + 1}`,
+                highway: hw,
+                width,
+                lanes: 2,
+                oneway: false,
+                points: [first, last],
+                ...computeBounds([first, last]),
+                source: 'synthetic',
+              };
+              added.push(edge);
+            }
+          }
+          run = [];
+        };
+
+        let runCount = 0;
+        const startVar = (isHorizontal ? minX : minZ) + 16;
+        const endVar = (isHorizontal ? maxX : maxZ) - 16;
+        for (let t = startVar; t <= endVar; t += sampleStep) {
+          const px = isHorizontal ? t : fixedCoord;
+          const pz = isHorizontal ? fixedCoord : t;
+          if (isPointInCoastalWater(px, pz, 12)) {
+            flushRun(runCount++);
+            continue;
+          }
+          if (LANDMARK_PLAZA_EXCLUSIONS.some((pl) => Math.hypot(px - pl.x, pz - pl.z) < pl.r)) {
+            flushRun(runCount++);
+            continue;
+          }
+          // Skip areas already densely covered by real OSM / arterial streets
+          if (this.roadGraph.isNearRoad(px, pz, 26, true)) {
+            flushRun(runCount++);
+            continue;
+          }
+          run.push({ x: px, z: pz });
+        }
+        flushRun(runCount);
+      });
     };
 
-    for (const r of this.baselineRoads) check(r);
-    for (const tile of this.liveTiles.values()) {
-      for (const r of tile.roads) check(r);
+    const hLines: number[] = [];
+    const vLines: number[] = [];
+    for (let z = minZ + spacing * 0.5; z < maxZ - 20; z += spacing) hLines.push(Math.round(z));
+    for (let x = minX + spacing * 0.5; x < maxX - 20; x += spacing) vLines.push(Math.round(x));
+
+    emitRunsForAxis(hLines, true);
+    emitRunsForAxis(vLines, false);
+
+    if (added.length > 0) {
+      this.roadGraph.addEdges(added);
     }
-    for (const r of this.importedRoads) check(r);
-    return out;
+    return added;
+  }
+
+  public getRoadsInBounds(minX: number, maxX: number, minZ: number, maxZ: number): OsmRoadEdge[] {
+    return this.roadGraph.queryInBounds(minX, maxX, minZ, maxZ);
   }
 
   public getBuildingsInBounds(minX: number, maxX: number, minZ: number, maxZ: number): OsmBuildingFootprint[] {
@@ -800,32 +1404,65 @@ export class OsmKarachiStore {
     return out;
   }
 
-  public isNearAnyRoad(x: number, z: number, margin: number): boolean {
-    const checkList = (list: OsmRoadEdge[]) => {
-      for (const r of list) {
-        const pad = r.width * 0.5 + margin;
-        if (x < r.minX - pad || x > r.maxX + pad || z < r.minZ - pad || z > r.maxZ + pad) continue;
-        for (let i = 0; i < r.points.length - 1; i++) {
-          const a = r.points[i];
-          const b = r.points[i + 1];
-          const vx = b.x - a.x;
-          const vz = b.z - a.z;
-          const lenSq = vx * vx + vz * vz || 1;
-          const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / lenSq));
-          const px = a.x + vx * t;
-          const pz = a.z + vz * t;
-          if (Math.hypot(x - px, z - pz) < pad) return true;
+  public getParksInBounds(minX: number, maxX: number, minZ: number, maxZ: number): OsmPolygonFeature[] {
+    const out: OsmPolygonFeature[] = [];
+    const seen = new Set<string>();
+    for (const tile of this.liveTiles.values()) {
+      if (!tile.parks) continue;
+      for (const pk of tile.parks) {
+        if (pk.polygon.length < 3 || seen.has(pk.id)) continue;
+        const p0 = pk.polygon[0];
+        if (p0.x >= minX && p0.x < maxX && p0.z >= minZ && p0.z < maxZ) {
+          seen.add(pk.id);
+          out.push(pk);
         }
       }
-      return false;
-    };
-
-    if (checkList(this.baselineRoads)) return true;
-    for (const tile of this.liveTiles.values()) {
-      if (checkList(tile.roads)) return true;
     }
-    if (checkList(this.importedRoads)) return true;
-    return false;
+    return out;
+  }
+
+  public getWaterInBounds(minX: number, maxX: number, minZ: number, maxZ: number): OsmPolygonFeature[] {
+    const out: OsmPolygonFeature[] = [];
+    const seen = new Set<string>();
+    for (const tile of this.liveTiles.values()) {
+      if (!tile.water) continue;
+      for (const wt of tile.water) {
+        if (wt.polygon.length < 3 || seen.has(wt.id)) continue;
+        const p0 = wt.polygon[0];
+        if (p0.x >= minX && p0.x < maxX && p0.z >= minZ && p0.z < maxZ) {
+          seen.add(wt.id);
+          out.push(wt);
+        }
+      }
+    }
+    return out;
+  }
+
+  public isNearAnyRoad(x: number, z: number, margin: number, ignoreFootways = true): boolean {
+    return this.roadGraph.isNearRoad(x, z, margin, ignoreFootways);
+  }
+
+  public isOrientedBoxClearOfRoads(
+    cx: number,
+    cz: number,
+    w: number,
+    d: number,
+    rotationY: number,
+    clearance = 1.5
+  ): boolean {
+    return this.roadGraph.isOrientedBoxClearOfRoads(cx, cz, w, d, rotationY, clearance);
+  }
+
+  public fitOrientedBoxClearOfRoads(
+    cx: number,
+    cz: number,
+    w: number,
+    d: number,
+    rotationY: number,
+    clearance = 0.45,
+    minSize = 4.2
+  ): { x: number; z: number; w: number; d: number } | null {
+    return this.roadGraph.fitOrientedBoxClearOfRoads(cx, cz, w, d, rotationY, clearance, minSize);
   }
 
   public findNearestRoadPoint(x: number, z: number): {
@@ -836,72 +1473,45 @@ export class OsmKarachiStore {
     name: string;
     dist: number;
   } {
-    let bestD = Infinity;
-    let best = { x, z, heading: 0, width: 12, name: 'Karachi Road', dist: 0 };
-
-    const scan = (list: OsmRoadEdge[]) => {
-      for (const r of list) {
-        for (let i = 0; i < r.points.length - 1; i++) {
-          const a = r.points[i];
-          const b = r.points[i + 1];
-          const vx = b.x - a.x;
-          const vz = b.z - a.z;
-          const lenSq = vx * vx + vz * vz || 1;
-          const t = Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / lenSq));
-          const px = a.x + vx * t;
-          const pz = a.z + vz * t;
-          const d = Math.hypot(x - px, z - pz);
-          if (d < bestD) {
-            bestD = d;
-            best = {
-              x: px,
-              z: pz,
-              heading: Math.atan2(vx, vz),
-              width: r.width,
-              name: r.name,
-              dist: d,
-            };
-          }
-        }
-      }
+    const res = this.roadGraph.findNearestPoint(x, z);
+    return {
+      x: res.x,
+      z: res.z,
+      heading: res.heading,
+      width: res.width,
+      name: res.name,
+      dist: res.dist,
     };
-
-    scan(this.baselineRoads);
-    for (const tile of this.liveTiles.values()) {
-      scan(tile.roads);
-    }
-    return best;
   }
 
   public getTrafficEdgesNear(x: number, z: number, radius = 420): OsmRoadEdge[] {
-    const candidates = this.getRoadsInBounds(x - radius, x + radius, z - radius, z + radius);
-    return candidates.filter((r) => r.points.length >= 2 && r.highway !== 'service');
+    const candidates = this.roadGraph.queryInBounds(x - radius, x + radius, z - radius, z + radius);
+    return candidates.filter(
+      (r) => r.points.length >= 2 && r.highway !== 'service' && r.highway !== 'footway'
+    );
   }
 
   public findConnectedEdge(
     current: OsmRoadEdge,
     endX: number,
     endZ: number,
-    snapRadius = 26
+    snapRadius = 26,
+    incomingHeading?: number
   ): { road: OsmRoadEdge; ptIndex: number; dir: 1 | -1 } | null {
-    const candidates = this.getTrafficEdgesNear(endX, endZ, snapRadius + 20);
-    const matches: Array<{ road: OsmRoadEdge; ptIndex: number; dir: 1 | -1 }> = [];
-    for (const r of candidates) {
-      if (r.id === current.id || r.points.length < 2) continue;
-      for (let i = 0; i < r.points.length; i++) {
-        const p = r.points[i];
-        const d = Math.hypot(p.x - endX, p.z - endZ);
-        if (d <= snapRadius) {
-          const canGoFwd = i + 1 < r.points.length;
-          const canGoBack = i - 1 >= 0;
-          if (canGoFwd) matches.push({ road: r, ptIndex: i + 1, dir: 1 });
-          if (canGoBack) matches.push({ road: r, ptIndex: i - 1, dir: -1 });
-          break;
-        }
-      }
-    }
-    if (matches.length === 0) return null;
-    return matches[Math.floor(Math.random() * matches.length)];
+    const res = this.roadGraph.findConnectedEdge(current, endX, endZ, snapRadius, incomingHeading);
+    if (!res) return null;
+    return { road: res.road, ptIndex: res.ptIndex, dir: res.dir };
+  }
+
+  public findRoadPath(
+    startX: number,
+    startZ: number,
+    goalX: number,
+    goalZ: number,
+    maxHops = 10,
+    laneOffset = 1.4
+  ): Array<{ x: number; z: number }> {
+    return this.roadGraph.findRoadPath(startX, startZ, goalX, goalZ, maxHops, laneOffset);
   }
 
   public getStatus(): OsmStatusSnapshot {
@@ -926,5 +1536,6 @@ export class OsmKarachiStore {
 
   public dispose(): void {
     this.activeAbort?.abort();
+    this.bundledAbort?.abort();
   }
 }
