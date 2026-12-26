@@ -157,6 +157,7 @@ def main() -> int:
         "roads": 0, "railways": 0, "waterways": 0, "coastlines": 0,
         "parks": 0, "water": 0, "landuse": 0, "buildings": 0, "pois": 0,
     }
+    place_candidates = []
 
     # Land use and open spaces are drawn first; roads stay visually on top.
     for index, entry in enumerate(sector_entries):
@@ -224,7 +225,19 @@ def main() -> int:
                 draw.line(points, fill=(105, 165, 185, 255), width=max(1, round(float(waterway.get("width", 1.0)) * px_per_world * 8)))
                 totals["waterways"] += 1
         totals["buildings"] += len(sector.get("buildings", []))
-        totals["pois"] += len(sector.get("pois", []))
+        sector_pois = sector.get("pois", [])
+        totals["pois"] += len(sector_pois)
+        for poi in sector_pois:
+            kind = str(poi.get("kind", "")).lower()
+            if kind in {"city", "town", "suburb", "neighbourhood", "quarter", "locality", "village", "hamlet"}:
+                name = str(poi.get("name", "")).strip()
+                if name:
+                    place_candidates.append({
+                        "name": name,
+                        "kind": kind,
+                        "x": float(poi.get("x", 0.0)),
+                        "z": float(poi.get("z", 0.0)),
+                    })
 
     # Draw district outlines and labels from the exact boundary snapshot used by the extractor.
     label_font = load_font(max(14, round(long_side * 0.010)))
@@ -268,6 +281,43 @@ def main() -> int:
             "normalized": [cx / max(1, width - 1), 1.0 - cy / max(1, height - 1)],
         })
 
+    # Add a restrained set of labelled OSM settlements/neighbourhoods.
+    place_priority = {
+        "city": 0, "suburb": 1, "neighbourhood": 2, "quarter": 3,
+        "town": 4, "locality": 5, "village": 6, "hamlet": 7,
+    }
+    place_candidates.sort(key=lambda item: (place_priority.get(item["kind"], 99), item["name"].lower()))
+    neighbourhood_labels = []
+    seen_names = set()
+    used_positions = []
+    for item in place_candidates:
+        key = item["name"].casefold()
+        if key in seen_names:
+            continue
+        seen_names.add(key)
+        px, py = project({"x": item["x"], "z": item["z"]}, world_bounds, width, height)
+        # Avoid text collisions with district titles and already placed locality labels.
+        if any(math.hypot(px - x, py - y) < 34 for x, y in used_positions):
+            continue
+        used_positions.append((px, py))
+        label = item["name"]
+        text_box = draw.textbbox((0, 0), label, font=small_font)
+        text_w = text_box[2] - text_box[0]
+        text_h = text_box[3] - text_box[1]
+        draw.rounded_rectangle(
+            (px - 3, py - 2, px + text_w + 5, py + text_h + 3),
+            radius=3,
+            fill=(248, 247, 240, 190),
+        )
+        draw.text((px + 1, py), label, font=small_font, fill=(82, 78, 70, 255))
+        neighbourhood_labels.append({
+            "name": item["name"],
+            "kind": item["kind"],
+            "normalized": [px / max(1, width - 1), 1.0 - py / max(1, height - 1)],
+        })
+        if len(neighbourhood_labels) >= 80:
+            break
+
     attribution = "© OpenStreetMap contributors  ·  ODbL 1.0"
     attribution_box = draw.textbbox((0, 0), attribution, font=small_font)
     attribution_w = attribution_box[2] - attribution_box[0]
@@ -296,6 +346,7 @@ def main() -> int:
         "worldGeoScale": SCALE,
         "districtBoundsWgs84": bounds_ll,
         "districtLabels": district_labels,
+        "neighborhoodLabels": neighbourhood_labels,
         "attribution": "© OpenStreetMap contributors",
         "license": "ODbL 1.0",
         "featureCounts": totals,
@@ -306,7 +357,7 @@ def main() -> int:
 
     print(f"Saved map texture: {args.output_png}")
     print(f"Saved map metadata: {args.manifest_out}")
-    print(f"Rendered roads={totals['roads']}, parks={totals['parks']}, water={totals['water']}, buildings={totals['buildings']}, POIs={totals['pois']}")
+    print(f"Rendered roads={totals['roads']}, parks={totals['parks']}, water={totals['water']}, buildings={totals['buildings']}, POIs={totals['pois']}, neighbourhood labels={len(neighbourhood_labels)}")
     return 0
 
 
