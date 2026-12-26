@@ -248,6 +248,9 @@ function parseElements(elements) {
   const buildings = [];
   const parks = [];
   const water = [];
+  const railways = [];
+  const waterways = [];
+  const coastlines = [];
   const pois = [];
   const seenIds = new Set();
 
@@ -259,7 +262,9 @@ function parseElements(elements) {
 
     if (el.type === 'node') {
       const name = el.tags.name || el.tags['name:en'];
-      const kind = el.tags.amenity || el.tags.historic || el.tags.tourism || el.tags.shop;
+      const kind = el.tags.amenity || el.tags.historic || el.tags.tourism || el.tags.shop ||
+        el.tags.railway || el.tags.public_transport || el.tags.healthcare || el.tags.aeroway ||
+        el.tags.leisure || el.tags.man_made || el.tags.emergency;
       if (name && kind && typeof el.lat === 'number' && typeof el.lon === 'number') {
         const pt = wgs84ToLocal(el.lat, el.lon);
         pois.push({ id: `osm_p_${el.id}`, name: String(name), kind: String(kind), x: pt.x, z: pt.z });
@@ -318,9 +323,57 @@ function parseElements(elements) {
         maxX: b.maxX,
         minZ: b.minZ,
         maxZ: b.maxZ,
-        source: 'overpass',
+        source: 'osm',
       });
-    } else if (tags.building && pts.length >= 4) {
+    } else if (
+      tags.railway &&
+      !['abandoned', 'disused', 'razed', 'construction', 'proposed'].includes(String(tags.railway).toLowerCase())
+    ) {
+      const b = polygonBounds(pts);
+      const railKind = String(tags.railway).toLowerCase();
+      const railWidth = Number(tags.width);
+      const width = Number.isFinite(railWidth) && railWidth >= 1 && railWidth <= 30
+        ? round1(railWidth * WORLD_GEO_SCALE)
+        : (railKind === 'narrow_gauge' ? 0.55 : 1.0);
+      railways.push({
+        id: `osm_rw_${el.id}`,
+        name: String(tags.name || tags['name:en'] || railKind),
+        kind: railKind,
+        width,
+        points: simplifyPolyline(pts, 32),
+        ...b,
+        source: 'osm',
+      });
+    } else if (tags.natural === 'coastline') {
+      const b = polygonBounds(pts);
+      coastlines.push({
+        id: `osm_coast_${el.id}`,
+        name: String(tags.name || tags['name:en'] || 'Coastline'),
+        kind: 'coastline',
+        width: 0,
+        points: simplifyPolyline(pts, 64),
+        ...b,
+        source: 'osm',
+      });
+    } else if (
+      tags.waterway &&
+      ['river', 'stream', 'canal', 'drain', 'ditch', 'tidal_channel'].includes(String(tags.waterway).toLowerCase())
+    ) {
+      const b = polygonBounds(pts);
+      const rawWidth = Number(tags.width);
+      const width = Number.isFinite(rawWidth) && rawWidth >= 1 && rawWidth <= 500
+        ? round1(rawWidth * WORLD_GEO_SCALE)
+        : (tags.waterway === 'river' || tags.waterway === 'canal' ? 3.0 : 0.6);
+      waterways.push({
+        id: `osm_wl_${el.id}`,
+        name: String(tags.name || tags['name:en'] || tags.waterway),
+        kind: String(tags.waterway),
+        width,
+        points: simplifyPolyline(pts, 48),
+        ...b,
+        source: 'osm',
+      });
+    } else if ((tags.building || tags['building:part']) && pts.length >= 4) {
       const b = polygonBounds(pts);
       const spanW = b.maxX - b.minX;
       const spanD = b.maxZ - b.minZ;
@@ -342,17 +395,25 @@ function parseElements(elements) {
         ...obb,
         h,
         ...(ring.length >= 3 ? { polygon: ring } : {}),
-        ...(tags.building !== 'yes' ? { buildingType: String(tags.building) } : {}),
+        ...((tags.building || tags['building:part']) !== 'yes'
+          ? { buildingType: String(tags.building || tags['building:part']) }
+          : {}),
         styleHint: styleHintForBuilding(tags, obb.x, obb.z),
-        source: 'overpass',
+        source: 'osm',
       });
     } else if (
-      (tags.leisure === 'park' || tags.leisure === 'garden' || tags.landuse === 'grass' || tags.landuse === 'recreation_ground') &&
+      (['park', 'garden', 'playground'].includes(String(tags.leisure)) ||
+        ['grass', 'recreation_ground', 'forest', 'meadow'].includes(String(tags.landuse))) &&
       pts.length >= 4
     ) {
       const ring = simplifyPolyline(pts, 16);
       if (ring.length >= 3) {
-        parks.push({ id: `osm_pk_${el.id}`, name: tags.name ? String(tags.name) : undefined, polygon: ring });
+        parks.push({
+          id: `osm_pk_${el.id}`,
+          name: tags.name ? String(tags.name) : undefined,
+          kind: String(tags.leisure || tags.landuse || 'park'),
+          polygon: ring,
+        });
       }
     } else if (
       (tags.natural === 'water' || tags.waterway === 'riverbank' || tags.landuse === 'basin') &&
@@ -365,7 +426,7 @@ function parseElements(elements) {
     }
   }
 
-  return { roads, buildings, parks, water, pois };
+  return { roads, buildings, parks, water, railways, waterways, coastlines, pois };
 }
 
 async function fetchOsmApiTile(tile) {
