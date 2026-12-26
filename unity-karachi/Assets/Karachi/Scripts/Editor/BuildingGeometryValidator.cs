@@ -153,7 +153,7 @@ namespace Karachi.Editor
             {
                 if (!BuildPair(g, out render, out collision)) return false;
                 return Valid(render, true) && Valid(collision, false) &&
-                    render.bounds.max.y >= 13.95f &&
+                    render.bounds.max.y >= 11.95f &&
                     Mathf.Abs(render.bounds.max.y - collision.bounds.max.y) < 0.01f;
             }
             finally { Dispose(render); Dispose(collision); }

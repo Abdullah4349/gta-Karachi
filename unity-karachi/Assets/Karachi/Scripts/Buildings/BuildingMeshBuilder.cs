@@ -69,11 +69,11 @@ namespace Karachi.Buildings
             var triangles = new List<int>();
             float baseY = geometry.BaseY;
             float bottomY = baseY + Mathf.Clamp(geometry.MinHeight, 0f, Mathf.Max(0f, geometry.Height - 0.05f));
-            float topY = baseY + geometry.Height;
 
             foreach (var part in geometry.Parts)
             {
                 RoofProfile roof = CreateRoofProfile(geometry, part.Outer);
+                float eaveY = baseY + geometry.Height - (roof.Enabled ? roof.Height : 0f);
                 if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
                 {
                     report?.Add(new BuildingDiagnostic(geometry.Id, "COLLIDER_TRIANGULATION_FAILED",
@@ -99,13 +99,13 @@ namespace Karachi.Buildings
                     triangles.Add(bottomStart + b);
                     triangles.Add(bottomStart + a);
                     AddRoofCollisionTriangle(roofPolygon[a], roofPolygon[b], roofPolygon[c],
-                        roof, topY, vertices, triangles);
+                        roof, eaveY, vertices, triangles);
                 }
 
-                if (roof.Gabled) AddGableCollisionFaces(part.Outer, roof, topY, vertices, triangles);
-                AddCollisionWalls(part.Outer, bottomY, topY, roof, vertices, triangles);
+                if (roof.Gabled) AddGableCollisionFaces(part.Outer, roof, eaveY, vertices, triangles);
+                AddCollisionWalls(part.Outer, bottomY, eaveY, roof, vertices, triangles);
                 for (int h = 0; h < part.Holes.Count; h++)
-                    AddCollisionWalls(part.Holes[h], bottomY, topY, roof, vertices, triangles);
+                    AddCollisionWalls(part.Holes[h], bottomY, eaveY, roof, vertices, triangles);
             }
 
             var mesh = new Mesh
@@ -392,10 +392,10 @@ namespace Karachi.Buildings
             var data = new VertexData();
             float baseY = geometry.BaseY;
             float bottomY = baseY + Mathf.Clamp(geometry.MinHeight, 0f, Mathf.Max(0f, geometry.Height - 0.05f));
-            float topY = baseY + geometry.Height;
             foreach (var part in geometry.Parts)
             {
                 RoofProfile roof = CreateRoofProfile(geometry, part.Outer);
+                float eaveY = baseY + geometry.Height - (roof.Enabled ? roof.Height : 0f);
                 if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
                 {
                     report?.Add(new BuildingDiagnostic(geometry.Id, "MESH_TRIANGULATION_FAILED", "Could not triangulate a valid polygon part with its holes; part was not emitted.", BuildingDiagnosticSeverity.Error));
@@ -408,16 +408,16 @@ namespace Karachi.Buildings
                     Vector2 b = roofPolygon[roofTriangles[t + 1]];
                     Vector2 c = roofPolygon[roofTriangles[t + 2]];
                     if (roof.Enabled)
-                        AddRoofRenderTriangle(data, a, b, c, roof, topY);
+                        AddRoofRenderTriangle(data, a, b, c, roof, eaveY);
                     else
-                        AddTriangle(data, new Vector3(a.x, topY, a.y), new Vector3(b.x, topY, b.y), new Vector3(c.x, topY, c.y), topY);
+                        AddTriangle(data, new Vector3(a.x, eaveY, a.y), new Vector3(b.x, eaveY, b.y), new Vector3(c.x, eaveY, c.y), eaveY);
                     AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
-                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, topY);
-                AddWalls(data, part.Outer, bottomY, topY, roof);
+                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, eaveY);
+                AddWalls(data, part.Outer, bottomY, eaveY, roof);
                 for (int h = 0; h < part.Holes.Count; h++)
-                    AddWalls(data, part.Holes[h], bottomY, topY, roof);
+                    AddWalls(data, part.Holes[h], bottomY, eaveY, roof);
             }
 
             var mesh = new Mesh
