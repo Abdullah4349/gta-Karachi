@@ -32,6 +32,7 @@ jobs:
         run: |
           node --check scripts/build-karachi-osm.mjs
           node --check scripts/audit-karachi-osm.mjs
+          python -m py_compile scripts/extract-karachi-osm.py scripts/build-karachi-world-map.py
 
       - name: Build a synthetic OSM extract
         run: |
