@@ -36,6 +36,18 @@ namespace Karachi.GeoOsm
     }
 
     [Serializable]
+    public class OsmLinearFeature
+    {
+        public string id;
+        public string name;
+        public string kind;
+        public float width;
+        public List<OsmPoint2D> points = new List<OsmPoint2D>();
+        public float minX, maxX, minZ, maxZ;
+        public string source;
+    }
+
+    [Serializable]
     public class OsmBuilding
     {
         public string id;
@@ -58,6 +70,7 @@ namespace Karachi.GeoOsm
     {
         public string id;
         public string name;
+        public string kind;
         public List<OsmPoint2D> polygon = new List<OsmPoint2D>();
     }
 
@@ -82,6 +95,9 @@ namespace Karachi.GeoOsm
         public List<OsmBuilding> buildings = new List<OsmBuilding>();
         public List<OsmPolygonFeature> parks = new List<OsmPolygonFeature>();
         public List<OsmPolygonFeature> water = new List<OsmPolygonFeature>();
+        public List<OsmLinearFeature> railways = new List<OsmLinearFeature>();
+        public List<OsmLinearFeature> waterways = new List<OsmLinearFeature>();
+        public List<OsmLinearFeature> coastlines = new List<OsmLinearFeature>();
         public List<OsmPoi> pois = new List<OsmPoi>();
 
         /// <summary>Unity sector Z flips sign because Three.js +Z is south.</summary>
@@ -99,6 +115,9 @@ namespace Karachi.GeoOsm
         public int buildings;
         public int parks;
         public int water;
+        public int railways;
+        public int waterways;
+        public int coastlines;
         public int pois;
     }
 
@@ -109,6 +128,9 @@ namespace Karachi.GeoOsm
         public int buildings;
         public int parks;
         public int water;
+        public int railways;
+        public int waterways;
+        public int coastlines;
         public int pois;
         public int sectors;
     }
