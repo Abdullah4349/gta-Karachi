@@ -25,6 +25,7 @@
  */
 
 import fs from 'node:fs';
+import readline from 'node:readline';
 import path from 'node:path';
 
 const KARACHI_ORIGIN = { lat: 24.8615, lng: 67.0289 };
@@ -632,19 +633,62 @@ async function main() {
     );
   }
 
-  const allElements = [];
+  const ndjsonIdx = args.indexOf('--input-ndjson');
+  const sectorMap = new Map();
+  const totals = {
+    roads: 0, roadFragments: 0,
+    buildings: 0, buildingsWritten: 0,
+    parks: 0, water: 0, pois: 0,
+    railways: 0, railwayFragments: 0,
+    waterways: 0, waterwayFragments: 0,
+    coastlines: 0, coastlineFragments: 0,
+  };
   let timestampOsmBase = null;
   let extractMetadata = null;
   const fetchedRegions = [];
   const failedRegions = [];
+  let inputRecords = 0;
 
   if (inputIdx !== -1 && args[inputIdx + 1]) {
-    const raw = JSON.parse(fs.readFileSync(path.resolve(args[inputIdx + 1]), 'utf8'));
-    if (Array.isArray(raw.elements)) allElements.push(...raw.elements);
+    const inputPath = path.resolve(args[inputIdx + 1]);
+    const raw = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
     extractMetadata = raw.extract_metadata ?? null;
     timestampOsmBase = raw.osm3s?.timestamp_osm_base ?? extractMetadata?.createdAt ?? null;
-    fetchedRegions.push(path.basename(args[inputIdx + 1]));
+    const elements = Array.isArray(raw.elements) ? raw.elements : [];
+    if (elements.length) {
+      addParsedToSectorMap(sectorMap, parseElements(elements), totals);
+      inputRecords = elements.length;
+    }
+    fetchedRegions.push(path.basename(inputPath));
+  } else if (ndjsonIdx !== -1 && args[ndjsonIdx + 1]) {
+    const inputPath = path.resolve(args[ndjsonIdx + 1]);
+    const metadataPath = path.resolve(
+      getArgValue(args, '--metadata', `${inputPath}.metadata.json`)
+    );
+    if (fs.existsSync(metadataPath)) {
+      extractMetadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+      timestampOsmBase = extractMetadata.createdAt ?? null;
+    }
+
+    const lines = readline.createInterface({
+      input: fs.createReadStream(inputPath, { encoding: 'utf8' }),
+      crlfDelay: Infinity,
+    });
+    for await (const line of lines) {
+      if (!line.trim()) continue;
+      const element = JSON.parse(line);
+      addParsedToSectorMap(sectorMap, parseElements([element]), totals);
+      inputRecords++;
+      if (inputRecords % 100000 === 0) {
+        console.log(
+          `[osm] streamed ${inputRecords.toLocaleString()} OSM records; ` +
+          `${Object.keys(sectorMap).length || sectorMap.size} sectors touched`
+        );
+      }
+    }
+    fetchedRegions.push(path.basename(inputPath));
   } else if (shouldFetch) {
+    const allElements = [];
     for (const tile of fetchTiles) {
       let ok = false;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -668,101 +712,22 @@ async function main() {
       await new Promise((r) => setTimeout(r, 350));
     }
     timestampOsmBase = new Date().toISOString();
+    if (allElements.length) {
+      addParsedToSectorMap(sectorMap, parseElements(allElements), totals);
+      inputRecords = allElements.length;
+    }
   }
 
-  if (allElements.length === 0) {
-    console.error('[osm] No OSM elements fetched/loaded. Aborting without writing fake data.');
-    process.exit(1);
+  if (inputRecords === 0 || sectorMap.size === 0) {
+    throw new Error('No supported OSM features were imported. No sector output was written.');
   }
 
-  const parsed = parseElements(allElements);
   console.log(
-    `[osm] parsed: ${parsed.roads.length} roads, ${parsed.buildings.length} buildings, ` +
-      `${parsed.railways.length} railway ways, ${parsed.waterways.length} waterways, ` +
-      `${parsed.coastlines.length} coastline ways, ${parsed.parks.length} parks, ` +
-      `${parsed.water.length} water polygons, ${parsed.pois.length} POIs`
+    `[osm] imported ${inputRecords.toLocaleString()} records: ${totals.roads} roads, ` +
+    `${totals.buildings} buildings, ${totals.railways} railway ways, ` +
+    `${totals.waterways} waterways, ${totals.coastlines} coastline ways, ` +
+    `${totals.parks} parks, ${totals.water} water polygons, ${totals.pois} POIs`
   );
-
-  // Partition into stable 500-unit sectors. Roads are clipped to each cell so a
-  // cross-sector way is represented by adjoining fragments, not overlapping copies.
-  const sectorMap = new Map();
-  const ensure = (x, z) => {
-    const { sx, sz } = getSectorKey(x, z);
-    return ensureSectorRecord(sectorMap, sx, sz);
-  };
-
-  let roadFragmentsWritten = 0;
-  let railwayFragmentsWritten = 0;
-  let waterwayFragmentsWritten = 0;
-  let coastlineFragmentsWritten = 0;
-  const sectorBounds = (sx, sz) => ({
-    minX: sx * SECTOR_SIZE - SECTOR_SIZE * 0.5,
-    maxX: sx * SECTOR_SIZE + SECTOR_SIZE * 0.5,
-    minZ: sz * SECTOR_SIZE - SECTOR_SIZE * 0.5,
-    maxZ: sz * SECTOR_SIZE + SECTOR_SIZE * 0.5,
-  });
-
-  for (const r of parsed.roads) {
-    const minSx = getSectorKey(r.minX, 0).sx;
-    const maxSx = getSectorKey(r.maxX, 0).sx;
-    const minSz = getSectorKey(0, r.minZ).sz;
-    const maxSz = getSectorKey(0, r.maxZ).sz;
-    for (let sx = minSx; sx <= maxSx; sx++) {
-      for (let sz = minSz; sz <= maxSz; sz++) {
-        const bounds = sectorBounds(sx, sz);
-        const fragments = clipPolylineToBounds(r.points, bounds);
-        for (const points of fragments) {
-          const fragmentBounds = polygonBounds(points);
-          ensureSectorRecord(sectorMap, sx, sz).roads.push({
-            ...r,
-            points,
-            ...fragmentBounds,
-          });
-          roadFragmentsWritten++;
-        }
-      }
-    }
-  }
-  const lineCollections = [
-    ['railways', parsed.railways, 'railwayFragmentsWritten'],
-    ['waterways', parsed.waterways, 'waterwayFragmentsWritten'],
-    ['coastlines', parsed.coastlines, 'coastlineFragmentsWritten'],
-  ];
-  for (const [collectionName, features, counterName] of lineCollections) {
-    for (const feature of features) {
-      const minSx = getSectorKey(feature.minX, 0).sx;
-      const maxSx = getSectorKey(feature.maxX, 0).sx;
-      const minSz = getSectorKey(0, feature.minZ).sz;
-      const maxSz = getSectorKey(0, feature.maxZ).sz;
-      for (let sx = minSx; sx <= maxSx; sx++) {
-        for (let sz = minSz; sz <= maxSz; sz++) {
-          const fragments = clipPolylineToBounds(feature.points, sectorBounds(sx, sz));
-          for (const points of fragments) {
-            const fragmentBounds = polygonBounds(points);
-            ensureSectorRecord(sectorMap, sx, sz)[collectionName].push({
-              ...feature,
-              points,
-              ...fragmentBounds,
-            });
-            if (counterName === 'railwayFragmentsWritten') railwayFragmentsWritten++;
-            else if (counterName === 'waterwayFragmentsWritten') waterwayFragmentsWritten++;
-            else coastlineFragmentsWritten++;
-          }
-        }
-      }
-    }
-  }
-
-  for (const b of parsed.buildings) ensure(b.x, b.z).buildings.push(b);
-  for (const pk of parsed.parks) {
-    const b = polygonBounds(pk.polygon);
-    ensure((b.minX + b.maxX) * 0.5, (b.minZ + b.maxZ) * 0.5).parks.push(pk);
-  }
-  for (const wt of parsed.water) {
-    const b = polygonBounds(wt.polygon);
-    ensure((b.minX + b.maxX) * 0.5, (b.minZ + b.maxZ) * 0.5).water.push(wt);
-  }
-  for (const p of parsed.pois) ensure(p.x, p.z).pois.push(p);
 
   fs.mkdirSync(SECTORS_DIR, { recursive: true });
   const manifestSectors = [];
