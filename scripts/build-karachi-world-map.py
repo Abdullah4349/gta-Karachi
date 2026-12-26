@@ -55,19 +55,20 @@ def project_wgs84(lat: float, lon: float, bounds: dict[str, float], width: int, 
     return max(0, min(width - 1, px)), max(0, min(height - 1, py))
 
 
-def parse_geometry_coords(geometry: dict[str, Any]):
+def parse_geometry_rings(geometry: dict[str, Any]):
     kind = geometry.get("type")
     coords = geometry.get("coordinates", [])
+    polygons = [coords] if kind == "Polygon" else coords if kind == "MultiPolygon" else []
 
-    def walk(value):
-        if isinstance(value, list) and len(value) >= 2 and isinstance(value[0], (float, int)) and isinstance(value[1], (float, int)):
-            yield (float(value[1]), float(value[0]))
-        elif isinstance(value, list):
-            for item in value:
-                yield from walk(item)
-
-    if kind in {"Polygon", "MultiPolygon"}:
-        yield from walk(coords)
+    for polygon in polygons:
+        for ring in polygon:
+            points = [
+                (float(point[1]), float(point[0]))
+                for point in ring
+                if isinstance(point, list) and len(point) >= 2
+            ]
+            if len(points) >= 2:
+                yield points
 
 
 def road_width(highway: str, pixel_scale: float) -> int:
@@ -216,13 +217,18 @@ def main() -> int:
     for feature in boundary.get("features", []):
         props = feature.get("properties") or {}
         name = str(props.get("name") or props.get("osmName") or "District")
-        coords = list(parse_geometry_coords(feature.get("geometry") or {}))
-        if not coords:
+        rings = list(parse_geometry_rings(feature.get("geometry") or {}))
+        if not rings:
             continue
-        projected = [project_wgs84(lat, lon, world_bounds, width, height) for lat, lon in coords]
-        if len(projected) >= 2:
-            # Draw a boundary hull for orientation. Internal coastline rings can appear.
-            draw.line(projected + [projected[0]], fill=(122, 121, 114, 230), width=2)
+        projected_rings = [
+            [project_wgs84(lat, lon, world_bounds, width, height) for lat, lon in ring]
+            for ring in rings
+        ]
+        for projected_ring in projected_rings:
+            if len(projected_ring) >= 2:
+                draw.line(projected_ring + [projected_ring[0]], fill=(122, 121, 114, 230), width=2)
+        # Label position comes from the first outer ring of the district feature.
+        projected = projected_rings[0]
         x_vals = [p[0] for p in projected]
         y_vals = [p[1] for p in projected]
         cx = int(sum(x_vals) / len(x_vals))
