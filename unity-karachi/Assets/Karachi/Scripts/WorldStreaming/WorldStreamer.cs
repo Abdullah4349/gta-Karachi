@@ -149,14 +149,22 @@ namespace Karachi.WorldStreaming
 
         private void ApplyTier(SectorHandle handle, GameObject prefab, SectorLoadTier target)
         {
-            if (handle.tier == target) return;
+            // Unloaded sectors must not retain inactive scene instances. With a larger
+            // city, keeping every visited sector disabled still grows memory indefinitely.
+            if (handle.tier == target &&
+                (target == SectorLoadTier.Unloaded || handle.instance != null))
+            {
+                return;
+            }
+
             handle.tier = target;
 
             if (target == SectorLoadTier.Unloaded)
             {
                 if (handle.instance != null)
                 {
-                    handle.instance.SetActive(false);
+                    Destroy(handle.instance);
+                    handle.instance = null;
                 }
                 return;
             }
