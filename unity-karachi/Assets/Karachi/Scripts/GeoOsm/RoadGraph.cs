@@ -48,10 +48,10 @@ namespace Karachi.GeoOsm
     public sealed class RoadGraph
     {
         private const float CellSize = 40f;
-        // Coordinates are scaled to 0.20 Unity units per real metre.
-        // 0.20 world units is about 1m: enough for rounded shared OSM nodes,
-        // but deliberately much smaller than the old 22.5m snap radius.
-        private const float SnapRadius = 0.20f;
+        // The builder rounds projected OSM coordinates to 0.1 Unity units.
+        // Shared OSM node coordinates therefore match exactly; use a sub-metre
+        // tolerance so close parallel streets are not merged accidentally.
+        private const float SnapRadius = 0.08f;
         private const float MinimumTravelCostPerWorldUnit = 12f / 32f;
 
         public readonly List<RoadGraphNode> Nodes = new List<RoadGraphNode>();
@@ -95,7 +95,9 @@ namespace Karachi.GeoOsm
                     if (prev != null && prev.id != node.id)
                     {
                         float len = Vector3.Distance(prev.position, node.position);
-                        if (len > 0.5f)
+                        // Preserve short urban connector segments; only discard
+                        // effectively zero-length edges produced by duplicate rounded nodes.
+                        if (len > 0.05f)
                         {
                             bool allowForward = r.onewayDir >= 0;
                             bool allowReverse = !r.oneway || r.onewayDir == -1;
