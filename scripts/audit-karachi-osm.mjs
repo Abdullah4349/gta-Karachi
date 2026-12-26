@@ -46,6 +46,17 @@ const linePointStats = {
   coastlines: { outside: 0, checked: 0 },
 };
 let storedRoadVertices = 0;
+const buildingPlacementStats = {
+  checked: 0,
+  validCoordinates: 0,
+  assignedToExpectedSector: 0,
+  outsideAssignedSector: 0,
+  invalidPolygons: 0,
+  duplicateIds: 0,
+  footprintsCrossingSector: 0,
+  centerOutliers: 0,
+};
+const seenBuildingIds = new Set();
 
 function addCoordinate(x, threeZ, origin, scale) {
   if (!Number.isFinite(x) || !Number.isFinite(threeZ)) return;
@@ -92,6 +103,147 @@ function checkLineBounds(line, entry, sectorSize, kind) {
   }
 }
 
+function inspectBuildingPlacement(building, entry, sectorSize) {
+  buildingPlacementStats.checked++;
+
+  const x = Number(building?.x);
+  const z = Number(building?.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) {
+    buildingPlacementStats.invalidPolygons++;
+    return;
+  }
+  buildingPlacementStats.validCoordinates++;
+
+  // Sector JSON uses the original Three.js convention (+Z south). Unity uses
+  // +Z north, so the source sector Z index is the negated Unity sector index.
+  const half = sectorSize * 0.5;
+  const expectedSx = Math.floor((x + half) / sectorSize);
+  const expectedUnitySz = Math.floor((-z + half) / sectorSize);
+  const expectedSourceSz = -expectedUnitySz;
+  if (expectedSx === entry.sx && expectedSourceSz === entry.sz) {
+    buildingPlacementStats.assignedToExpectedSector++;
+  } else {
+    buildingPlacementStats.outsideAssignedSector++;
+  }
+
+  const id = String(building?.id ?? '');
+  if (id) {
+    if (seenBuildingIds.has(id)) buildingPlacementStats.duplicateIds++;
+    else seenBuildingIds.add(id);
+  }
+
+  const polygon = Array.isArray(building?.polygon) ? building.polygon : [];
+  if (polygon.length < 3) {
+    buildingPlacementStats.invalidPolygons++;
+    return;
+  }
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let areaTwice = 0;
+  const unique = new Set();
+  for (let i = 0; i < polygon.length; i++) {
+    const point = polygon[i];
+    const px = Number(point?.x);
+    const pz = Number(point?.z);
+    if (!Number.isFinite(px) || !Number.isFinite(pz)) {
+      buildingPlacementStats.invalidPolygons++;
+      return;
+    }
+
+    minX = Math.min(minX, px);
+    maxX = Math.max(maxX, px);
+    minZ = Math.min(minZ, pz);
+    maxZ = Math.max(maxZ, pz);
+    unique.add(px.toFixed(2) + ',' + pz.toFixed(2));
+
+    const next = polygon[(i + 1) % polygon.length];
+    const nx = Number(next?.x);
+    const nz = Number(next?.z);
+    if (!Number.isFinite(nx) || !Number.isFinite(nz)) {
+      buildingPlacementStats.invalidPolygons++;
+      return;
+    }
+    areaTwice += px * nz - nx * pz;
+  }
+
+  if (unique.size < 3 || Math.abs(areaTwice) * 0.5 < 0.05) {
+    buildingPlacementStats.invalidPolygons++;
+    return;
+  }
+
+  // The stored center is the source footprint's bounds center. Allow 5 Unity
+  // units because the saved polygon may have been simplified to fewer vertices.
+  if (Math.abs(x - (minX + maxX) * 0.5) > 5 ||
+      Math.abs(z - (minZ + maxZ) * 0.5) > 5) {
+    buildingPlacementStats.centerOutliers++;
+  }
+
+  const sectorMinX = entry.sx * sectorSize - half;
+  const sectorMaxX = entry.sx * sectorSize + half;
+  const sectorMinZ = entry.sz * sectorSize - half;
+  const sectorMaxZ = entry.sz * sectorSize + half;
+  if (
+    minX < sectorMinX - 1 || maxX > sectorMaxX + 1 ||
+    minZ < sectorMinZ - 1 || maxZ > sectorMaxZ + 1
+  ) {
+    // A footprint may legitimately cross a sector edge; report rather than
+    // treating that as a wrong centroid assignment.
+    buildingPlacementStats.footprintsCrossingSector++;
+  }
+}
+
+function checkCoordinateContract(manifest) {
+  const projectRoot = process.cwd();
+  const projectionPath = path.join(
+    projectRoot, 'unity-karachi/Assets/Karachi/Scripts/Core/GeoProjection.cs',
+  );
+  const builderPath = path.join(projectRoot, 'scripts/build-karachi-osm.mjs');
+
+  if (!fs.existsSync(projectionPath) || !fs.existsSync(builderPath)) {
+    warnings.push(
+      'Could not read both coordinate source files from the repository root; ' +
+      'manifest-to-code projection parity was not verified.',
+    );
+    return;
+  }
+
+  const projection = fs.readFileSync(projectionPath, 'utf8');
+  const builder = fs.readFileSync(builderPath, 'utf8');
+  const unityChecks = [
+    ['origin latitude', 'OriginLat = 24.8615', Number(manifest.origin?.lat), 24.8615],
+    ['origin longitude', 'OriginLng = 67.0289', Number(manifest.origin?.lng), 67.0289],
+    ['world scale', 'WorldGeoScale = 0.20f', Number(manifest.worldGeoScale), 0.20],
+    ['sector size', 'SectorSize = 500f', Number(manifest.sectorSize), 500],
+    ['latitude metres constant', 'MetresPerDegLat = 110766.0', 110766, 110766],
+  ];
+  for (const [label, sourceText, manifestValue, expected] of unityChecks) {
+    if (!projection.includes(sourceText)) {
+      errors.push('Unity GeoProjection is missing or changed its ' + label + ' constant.');
+    }
+    if (Number.isFinite(manifestValue) && Math.abs(manifestValue - expected) > 1e-8) {
+      errors.push('OSM manifest ' + label + ' (' + manifestValue + ') is not ' + expected + '.');
+    }
+  }
+
+  const builderChecks = [
+    ['origin', 'const KARACHI_ORIGIN = { lat: 24.8615, lng: 67.0289 };'],
+    ['latitude metres constant', 'const METRES_PER_DEG_LAT = 110766;'],
+    ['world scale', 'const WORLD_GEO_SCALE = 0.20;'],
+    ['sector size', 'const SECTOR_SIZE = 500;'],
+  ];
+  for (const [label, sourceText] of builderChecks) {
+    if (!builder.includes(sourceText)) {
+      errors.push('OSM builder is missing or changed its ' + label + ' coordinate constant.');
+    }
+  }
+
+  if (!projection.includes('return new Vector3(threeX, y, -threeZ);')) {
+    errors.push(
+      'Unity GeoProjection no longer flips source Three.js +Z south to Unity +Z north.',
+    );
+  }
+}
+
 if (!fs.existsSync(manifestPath)) {
   console.error(`[osm-audit] Missing manifest: ${manifestPath}`);
   process.exit(1);
@@ -101,6 +253,7 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const origin = manifest.origin ?? { lat: 24.8615, lng: 67.0289 };
 const scale = Number(manifest.worldGeoScale ?? 0.20);
 const sectorSize = Number(manifest.sectorSize ?? 500);
+checkCoordinateContract(manifest);
 
 if (!Array.isArray(manifest.sectors) || manifest.sectors.length === 0) {
   console.error('[osm-audit] Manifest has no sectors.');
@@ -141,6 +294,9 @@ for (const entry of manifest.sectors) {
     }
   }
 
+  for (const building of sector.buildings ?? []) {
+    inspectBuildingPlacement(building, entry, sectorSize);
+  }
 
   for (const kind of ['roads', 'railways', 'waterways', 'coastlines']) {
     for (const feature of sector[kind] ?? []) {
@@ -195,6 +351,32 @@ if (omittedBuildings > 0) {
     `Building loss: manifest reports ${expectedBuildings}, but sector files store ${stored.buildings}; ${omittedBuildings} are missing.`,
   );
 }
+if (buildingPlacementStats.outsideAssignedSector > 0) {
+  errors.push(
+    `Building sector assignment mismatch: ${buildingPlacementStats.outsideAssignedSector}/${buildingPlacementStats.checked} building centers do not belong to their manifest sector.`,
+  );
+}
+if (buildingPlacementStats.invalidPolygons > 0) {
+  errors.push(
+    `Invalid building geometry: ${buildingPlacementStats.invalidPolygons} footprints contain missing, non-finite, degenerate or fewer than three vertices.`,
+  );
+}
+if (buildingPlacementStats.duplicateIds > 0) {
+  errors.push(
+    `Duplicate building IDs: ${buildingPlacementStats.duplicateIds} repeated building IDs were found across sector files.`,
+  );
+}
+if (buildingPlacementStats.centerOutliers > 0) {
+  warnings.push(
+    `Building center/footprint outliers: ${buildingPlacementStats.centerOutliers} stored centers differ from their simplified footprint bounds by more than 5 Unity units.`,
+  );
+}
+if (buildingPlacementStats.footprintsCrossingSector > 0) {
+  warnings.push(
+    `Sector-edge footprints: ${buildingPlacementStats.footprintsCrossingSector} building footprints extend beyond their centroid-assigned sector. These may be legitimate boundary-crossing buildings and should be reviewed before clipping.`,
+  );
+}
+
 const linePointsOutsideTotal = Object.values(linePointStats)
   .reduce((sum, item) => sum + item.outside, 0);
 if (linePointsOutsideTotal > 0) {
@@ -243,6 +425,15 @@ console.log(
 );
 console.log(
   `Source totals: ${manifest.totals?.roads ?? 'n/a'} roads, ${expectedBuildings} buildings, ${manifest.totals?.parks ?? 'n/a'} parks, ${manifest.totals?.water ?? 'n/a'} water polygons, ${manifest.totals?.pois ?? 'n/a'} POIs`,
+);
+console.log(
+  `Building placement: ${buildingPlacementStats.validCoordinates}/${buildingPlacementStats.checked} finite centers; ${buildingPlacementStats.assignedToExpectedSector} assigned to expected sector; ${buildingPlacementStats.outsideAssignedSector} sector mismatches; ${buildingPlacementStats.invalidPolygons} invalid footprints; ${buildingPlacementStats.duplicateIds} duplicate IDs`,
+);
+console.log(
+  `Building footprints crossing sector edges: ${buildingPlacementStats.footprintsCrossingSector}; center/footprint outliers (>5 Unity units): ${buildingPlacementStats.centerOutliers}`,
+);
+console.log(
+  `Coordinate contract: origin ${origin.lat.toFixed(6)}, ${origin.lng.toFixed(6)}; scale ${scale}; sector size ${sectorSize}; source +Z south is flipped to Unity +Z north`,
 );
 console.log(
   `Approx. feature envelope: lat ${fmt(extent.minLat)}..${fmt(extent.maxLat)}, lng ${fmt(extent.minLng)}..${fmt(extent.maxLng)}`,
