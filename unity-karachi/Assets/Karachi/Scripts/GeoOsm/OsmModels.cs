@@ -16,6 +16,24 @@ namespace Karachi.GeoOsm
         public Vector2 ToUnityXZ() => new Vector2(x, -z);
     }
 
+    /// <summary>
+    /// One closed polygon ring. The first point may be repeated at the end in imported data;
+    /// sanitization removes that duplicate before meshing.
+    /// </summary>
+    [Serializable]
+    public class OsmPolygonRing
+    {
+        public List<OsmPoint2D> points = new List<OsmPoint2D>();
+    }
+
+    /// <summary>A single connected building solid: one exterior ring and zero or more courtyards.</summary>
+    [Serializable]
+    public class OsmBuildingPart
+    {
+        public List<OsmPoint2D> outer = new List<OsmPoint2D>();
+        public List<OsmPolygonRing> holes = new List<OsmPolygonRing>();
+    }
+
     [Serializable]
     public class OsmRoad
     {
@@ -56,8 +74,22 @@ namespace Karachi.GeoOsm
         public float w;
         public float d;
         public float rotationY;
+
+        // Legacy field retained for all already-committed sector JSON files.
+        // OSM source height is in metres; new exports also populate heightMeters explicitly.
         public float h = 11f;
+        public float heightMeters;
+        public float minHeightMeters;
+        public float roofHeightMeters;
+        public float baseElevationMeters;
+        public string roofShape = "flat";
+
+        // Legacy single-ring footprint. Used only when parts is empty.
         public List<OsmPoint2D> polygon = new List<OsmPoint2D>();
+
+        // Preferred representation: multiple disconnected solids with optional courtyard rings.
+        public List<OsmBuildingPart> parts = new List<OsmBuildingPart>();
+
         public string buildingType;
         public string styleHint;
         public string source;
