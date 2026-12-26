@@ -53,8 +53,50 @@ const CORE_TILES = [
   { name: 'sea_view_promenade', s: 24.790, w: 67.031, n: 24.802, e: 67.045 },
 ];
 
-const OUT_DIR = path.resolve(process.cwd(), 'public/assets/osm');
+const CLI_ARGS = process.argv.slice(2);
+
+function getArgValue(args, flag, fallback = null) {
+  const index = args.indexOf(flag);
+  return index >= 0 && index + 1 < args.length ? args[index + 1] : fallback;
+}
+
+// Preserve the browser game's existing output path by default. Unity can build
+// the same source data directly into Assets/Karachi/Data/Osm with --out-dir.
+const OUT_DIR = path.resolve(process.cwd(), getArgValue(CLI_ARGS, '--out-dir', 'public/assets/osm'));
 const SECTORS_DIR = path.join(OUT_DIR, 'sectors');
+
+function parseBBox(raw) {
+  if (!raw) return null;
+  const values = raw.split(',').map(Number);
+  if (values.length !== 4 || values.some((v) => !Number.isFinite(v))) {
+    throw new Error('--bbox must be south,west,north,east in decimal degrees.');
+  }
+  const [s, w, n, e] = values;
+  if (s >= n || w >= e || s < -90 || n > 90 || w < -180 || e > 180) {
+    throw new Error('--bbox has invalid geographic bounds.');
+  }
+  return { s, w, n, e };
+}
+
+function buildTilesForBBox(bbox, tileDegrees) {
+  const tiles = [];
+  let row = 0;
+  for (let south = bbox.s; south < bbox.n - 1e-10; south += tileDegrees, row++) {
+    let col = 0;
+    const north = Math.min(bbox.n, south + tileDegrees);
+    for (let west = bbox.w; west < bbox.e - 1e-10; west += tileDegrees, col++) {
+      const east = Math.min(bbox.e, west + tileDegrees);
+      tiles.push({
+        name: `bbox_r${row}_c${col}`,
+        s: south,
+        w: west,
+        n: north,
+        e: east,
+      });
+    }
+  }
+  return tiles;
+}
 
 function round1(n) {
   return Math.round(n * 10) / 10;
@@ -339,20 +381,122 @@ async function fetchOsmApiTile(tile) {
   return json;
 }
 
-function getSectorKey(x, z) {
-  const sx = Math.round(x / SECTOR_SIZE);
-  const sz = Math.round(z / SECTOR_SIZE);
+function getSectorKey(x, threeZ) {
+  // Sector X follows Unity +X. OSM source Z is flipped when converted to Unity,
+  // so derive its sector index from the Unity-side sector formula as well.
+  const half = SECTOR_SIZE * 0.5;
+  const sx = Math.floor((x + half) / SECTOR_SIZE);
+  const unitySz = Math.floor((-threeZ + half) / SECTOR_SIZE);
+  const sz = -unitySz;
   return { sx, sz, key: `${sx}_${sz}` };
 }
 
+function clipSegmentToBounds(a, b, bounds) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dz, dz];
+  const q = [
+    a.x - bounds.minX,
+    bounds.maxX - a.x,
+    a.z - bounds.minZ,
+    bounds.maxZ - a.z,
+  ];
+
+  for (let i = 0; i < 4; i++) {
+    if (Math.abs(p[i]) < 1e-12) {
+      if (q[i] < 0) return null;
+      continue;
+    }
+    const t = q[i] / p[i];
+    if (p[i] < 0) {
+      if (t > t1) return null;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return null;
+      if (t < t1) t1 = t;
+    }
+  }
+
+  if (t1 - t0 < 1e-10) return null;
+  return [
+    { x: round1(a.x + t0 * dx), z: round1(a.z + t0 * dz) },
+    { x: round1(a.x + t1 * dx), z: round1(a.z + t1 * dz) },
+  ];
+}
+
+function clipPolylineToBounds(points, bounds) {
+  const fragments = [];
+  let current = [];
+
+  const flush = () => {
+    if (current.length >= 2) {
+      let length = 0;
+      for (let i = 1; i < current.length; i++) {
+        length += Math.hypot(current[i].x - current[i - 1].x, current[i].z - current[i - 1].z);
+      }
+      if (length > 0.05) fragments.push(current);
+    }
+    current = [];
+  };
+
+  for (let i = 1; i < (points?.length ?? 0); i++) {
+    const clipped = clipSegmentToBounds(points[i - 1], points[i], bounds);
+    if (!clipped) {
+      flush();
+      continue;
+    }
+    const [start, end] = clipped;
+    if (current.length) {
+      const last = current[current.length - 1];
+      const joins = Math.hypot(last.x - start.x, last.z - start.z) <= 0.15;
+      if (!joins) flush();
+    }
+    if (!current.length) current.push(start);
+    const last = current[current.length - 1];
+    if (Math.hypot(last.x - end.x, last.z - end.z) > 0.01) current.push(end);
+  }
+  flush();
+  return fragments;
+}
+
+function ensureSectorRecord(sectorMap, sx, sz) {
+  const key = `${sx}_${sz}`;
+  let rec = sectorMap.get(key);
+  if (!rec) {
+    rec = { sx, sz, key, roads: [], buildings: [], parks: [], water: [], pois: [] };
+    sectorMap.set(key, rec);
+  }
+  return rec;
+}
+
 async function main() {
-  const args = process.argv.slice(2);
+  const args = CLI_ARGS;
   const inputIdx = args.indexOf('--input');
   const shouldFetch = args.includes('--fetch') || inputIdx === -1;
+  const bbox = parseBBox(getArgValue(args, '--bbox'));
+  const tileDegrees = Number(getArgValue(args, '--tile-degrees', '0.01'));
+  const maxTiles = Number(getArgValue(args, '--max-tiles', '600'));
+  const maxBuildingsPerSector = Math.max(0, Math.floor(Number(getArgValue(args, '--max-buildings-per-sector', '0'))));
+  if (!Number.isFinite(tileDegrees) || tileDegrees <= 0 || tileDegrees > 0.25) {
+    throw new Error('--tile-degrees must be greater than 0 and at most 0.25 degrees.');
+  }
+  if (!Number.isFinite(maxTiles) || maxTiles < 1) {
+    throw new Error('--max-tiles must be a positive integer.');
+  }
+  const fetchTiles = bbox ? buildTilesForBBox(bbox, tileDegrees) : CORE_TILES;
+  if (bbox && fetchTiles.length > maxTiles) {
+    throw new Error(
+      `Requested bbox creates ${fetchTiles.length} OSM API tiles (limit ${maxTiles}). ` +
+      'Split the area into smaller regional runs or explicitly raise --max-tiles.'
+    );
+  }
 
   const allElements = [];
   let timestampOsmBase = null;
   const fetchedRegions = [];
+  const failedRegions = [];
 
   if (inputIdx !== -1 && args[inputIdx + 1]) {
     const raw = JSON.parse(fs.readFileSync(path.resolve(args[inputIdx + 1]), 'utf8'));
@@ -360,7 +504,7 @@ async function main() {
     timestampOsmBase = raw.osm3s?.timestamp_osm_base ?? null;
     fetchedRegions.push(path.basename(args[inputIdx + 1]));
   } else if (shouldFetch) {
-    for (const tile of CORE_TILES) {
+    for (const tile of fetchTiles) {
       let ok = false;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -376,7 +520,10 @@ async function main() {
           await new Promise((r) => setTimeout(r, 1000));
         }
       }
-      if (!ok) console.warn(`[osm]   skipped ${tile.name}`);
+      if (!ok) {
+        failedRegions.push(tile.name);
+        console.warn(`[osm]   skipped ${tile.name}`);
+      }
       await new Promise((r) => setTimeout(r, 350));
     }
     timestampOsmBase = new Date().toISOString();
@@ -393,32 +540,38 @@ async function main() {
       `${parsed.parks.length} parks, ${parsed.water.length} water, ${parsed.pois.length} POIs`
   );
 
-  // Partition into 500 Unity-unit sectors (~2.5km real-world each) matching GeoProjection.WorldToSector().
+  // Partition into stable 500-unit sectors. Roads are clipped to each cell so a
+  // cross-sector way is represented by adjoining fragments, not overlapping copies.
   const sectorMap = new Map();
   const ensure = (x, z) => {
-    const { sx, sz, key } = getSectorKey(x, z);
-    let rec = sectorMap.get(key);
-    if (!rec) {
-      rec = { sx, sz, key, roads: [], buildings: [], parks: [], water: [], pois: [] };
-      sectorMap.set(key, rec);
-    }
-    return rec;
+    const { sx, sz } = getSectorKey(x, z);
+    return ensureSectorRecord(sectorMap, sx, sz);
   };
 
+  let roadFragmentsWritten = 0;
   for (const r of parsed.roads) {
-    const minSx = Math.round(r.minX / SECTOR_SIZE);
-    const maxSx = Math.round(r.maxX / SECTOR_SIZE);
-    const minSz = Math.round(r.minZ / SECTOR_SIZE);
-    const maxSz = Math.round(r.maxZ / SECTOR_SIZE);
+    const minSx = getSectorKey(r.minX, 0).sx;
+    const maxSx = getSectorKey(r.maxX, 0).sx;
+    const minSz = getSectorKey(0, r.minZ).sz;
+    const maxSz = getSectorKey(0, r.maxZ).sz;
     for (let sx = minSx; sx <= maxSx; sx++) {
       for (let sz = minSz; sz <= maxSz; sz++) {
-        const key = `${sx}_${sz}`;
-        let rec = sectorMap.get(key);
-        if (!rec) {
-          rec = { sx, sz, key, roads: [], buildings: [], parks: [], water: [], pois: [] };
-          sectorMap.set(key, rec);
+        const bounds = {
+          minX: sx * SECTOR_SIZE - SECTOR_SIZE * 0.5,
+          maxX: sx * SECTOR_SIZE + SECTOR_SIZE * 0.5,
+          minZ: sz * SECTOR_SIZE - SECTOR_SIZE * 0.5,
+          maxZ: sz * SECTOR_SIZE + SECTOR_SIZE * 0.5,
+        };
+        const fragments = clipPolylineToBounds(r.points, bounds);
+        for (const points of fragments) {
+          const fragmentBounds = polygonBounds(points);
+          ensureSectorRecord(sectorMap, sx, sz).roads.push({
+            ...r,
+            points,
+            ...fragmentBounds,
+          });
+          roadFragmentsWritten++;
         }
-        rec.roads.push(r);
       }
     }
   }
@@ -435,13 +588,16 @@ async function main() {
 
   fs.mkdirSync(SECTORS_DIR, { recursive: true });
   const manifestSectors = [];
+  let buildingsWritten = 0;
   for (const rec of sectorMap.values()) {
-    // Keep sectors lean & mobile-friendly (prioritize roads + larger footprints if dense)
-    const buildings = rec.buildings.length > 900
-      ? rec.buildings
+    // Unlimited by default so expansion never silently removes dense-city buildings.
+    // A positive CLI limit is opt-in and is recorded in the manifest as omitted data.
+    const buildings = maxBuildingsPerSector > 0 && rec.buildings.length > maxBuildingsPerSector
+      ? [...rec.buildings]
           .sort((a, b) => b.w * b.d - a.w * a.d)
-          .slice(0, 900)
+          .slice(0, maxBuildingsPerSector)
       : rec.buildings;
+    buildingsWritten += buildings.length;
 
     const payload = {
       sx: rec.sx,
@@ -479,17 +635,33 @@ async function main() {
     regions: fetchedRegions,
     totals: {
       roads: parsed.roads.length,
+      roadFragments: roadFragmentsWritten,
       buildings: parsed.buildings.length,
+      buildingsWritten,
+      buildingsOmitted: parsed.buildings.length - buildingsWritten,
       parks: parsed.parks.length,
       water: parsed.water.length,
       pois: parsed.pois.length,
       sectors: manifestSectors.length,
     },
+    coverage: {
+      mode: inputIdx !== -1 ? 'offline-extract' : (bbox ? 'bbox-tiles' : 'core-tiles'),
+      requestedBounds: bbox,
+      tileDegrees: bbox ? tileDegrees : null,
+      requestedTiles: fetchTiles.length,
+      fetchedTiles: fetchedRegions.length,
+      failedTiles: failedRegions,
+      incomplete: failedRegions.length > 0,
+      buildingLimitPerSector: maxBuildingsPerSector || null,
+    },
     sectors: manifestSectors.sort((a, b) => a.sx - b.sx || a.sz - b.sz),
   };
 
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  console.log(`[osm] wrote ${manifestSectors.length} sectors + manifest.json to public/assets/osm/`);
+  console.log(
+    `[osm] wrote ${manifestSectors.length} sectors + manifest.json to ${OUT_DIR} ` +
+    `(${buildingsWritten}/${parsed.buildings.length} buildings stored; ${roadFragmentsWritten} road fragments)`
+  );
 }
 
 main().catch((err) => {
