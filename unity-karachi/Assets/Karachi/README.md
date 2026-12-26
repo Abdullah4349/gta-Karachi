@@ -38,33 +38,54 @@ This directory is a genuine, modular **Unity 6 (6000.7.1f1) URP** project skelet
 
 ## OSM Data Expansion & Validation
 
-Read [DATA_COVERAGE.md](DATA_COVERAGE.md) before treating the map as a complete Karachi recreation. The currently committed OSM extract is concentrated around central Karachi, Lyari, the western port area, Clifton and Sea View; it does not prove coverage of the outer districts.
+Read DATA_COVERAGE.md before treating the current map as a complete Karachi
+recreation. The committed 20-sector extract is a central-city baseline. The
+feature branch adds a seven-district OSM boundary snapshot and a PBF-to-sector
+pipeline; the expanded JSON is not installed until extraction and strict audit
+complete.
 
-The repository-root data builder supports larger extracts while preserving the browser game's default data output:
+### Build the Greater Karachi extract
 
-```bash
-# Rebuild the original browser-game core extract (default output).
-node scripts/build-karachi-osm.mjs --fetch
+The reproducible extraction uses:
 
-# Build a chosen GIS coverage rectangle into the Unity OSM folder.
-# This replaces that output folder's manifest and sector files; it does not merge.
-node scripts/build-karachi-osm.mjs --fetch \
-  --bbox SOUTH,WEST,NORTH,EAST \
-  --tile-degrees 0.01 \
-  --max-tiles 600 \
-  --out-dir unity-karachi/Assets/Karachi/Data/Osm
+- Geofabrik Pakistan OSM PBF, with MD5 verification.
+- Seven district relation polygons from
+  Assets/Karachi/Data/Boundaries/karachi-districts.geojson.
+- osmium-tool and PyOsmium for clipping and streaming OSM geometry.
+- The existing Node sector builder for the Unity coordinate convention,
+  road/rail/water line clipping, building/park/land-use polygons and POIs.
 
-# Validate counts and road-sector geometry before baking.
-node scripts/audit-karachi-osm.mjs \
-  --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
-```
+On Linux, WSL or Git Bash with Python and Node installed:
 
-The builder no longer drops buildings at a hidden per-sector cap, and clips road
-centerlines to sector bounds. Use an explicit `--max-buildings-per-sector N`
-only when a deliberate, recorded data reduction is needed. Large city-wide
-extracts should be prepared from verified OSM administrative coverage or an
-offline OSM PBF-to-JSON preprocessing workflow (the builder itself reads OSM JSON, not raw PBF), not an arbitrary rectangle. Keep OpenStreetMap
-attribution and the ODbL notice with redistributed extracts.
+    sudo apt-get update
+    sudo apt-get install -y osmium-tool
+    python -m pip install osmium shapely
+    python scripts/extract-karachi-osm.py --out-json build/karachi-districts.osm.ndjson --work-dir build/osm-work
+    node scripts/build-karachi-osm.mjs --input-ndjson build/karachi-districts.osm.ndjson --metadata build/karachi-districts.osm.ndjson.metadata.json --out-dir unity-karachi/Assets/Karachi/Data/Osm
+    node scripts/audit-karachi-osm.mjs --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
+
+The output directory is a replacement target, not a merge target. Build the
+full selected district coverage before replacing the active Unity dataset.
+Do not change the browser game's default public/assets/osm output.
+
+### GitHub Actions
+
+The workflow .github/workflows/karachi-greater-osm-extract.yml runs on a push
+to the feature branch or by manual dispatch. It downloads and clips the OSM
+PBF, streams NDJSON into sectors, runs the strict audit and uploads the
+generated OSM dataset as an artifact. A manual dispatch can opt into committing
+the audited sector JSON files to the selected branch.
+
+The baker now supports any manifest sector count, renders imported railway
+and waterway ribbons, and uses one combined static building MeshCollider per
+sector instead of one BoxCollider GameObject for every building. Coastline
+and land-use features are retained in source sector data for subsequent
+shoreline and district styling work.
+
+Unity Editor validation is still required: run the sector baker, bind the
+WorldStreamer, assign the player Transform, and test roads, collisions,
+shorelines and sector transitions in Play Mode. No Unity compilation or
+Play Mode result is claimed by the GitHub pipeline.
 
 ## Coordinate Convention (Critical)
 - `WorldGeoScale = 0.20` means one real-world metre occupies 0.20 Unity units.
