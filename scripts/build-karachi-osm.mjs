@@ -683,11 +683,16 @@ function addParsedToSectorMap(sectorMap, parsed, totals) {
 
   totals.buildings += parsed.buildings.length;
   for (const building of parsed.buildings) {
-    ensureSectorRecord(sectorMap, getSectorKey(building.x, building.z).sx, getSectorKey(building.x, building.z).sz)
-      .buildings.push(building);
+    // One owner sector per feature: assign by its OSM footprint center once.
+    // The full absolute-world footprint is retained, even when it crosses a sector edge.
+    // WorldStreamer keeps adjacent sectors alive together, so the owner remains loaded
+    // while a player approaches or drives across a boundary; no duplicated building mesh
+    // or collider is authored in the neighbouring sector.
+    const owner = getSectorKey(building.x, building.z);
+    ensureSectorRecord(sectorMap, owner.sx, owner.sz).buildings.push(building);
   }
 
-  totals.parks += parsed.parks.length;
+    totals.parks += parsed.parks.length;
   for (const park of parsed.parks) {
     const bounds = polygonBounds(park.polygon);
     const center = getSectorKey((bounds.minX + bounds.maxX) * 0.5, (bounds.minZ + bounds.maxZ) * 0.5);

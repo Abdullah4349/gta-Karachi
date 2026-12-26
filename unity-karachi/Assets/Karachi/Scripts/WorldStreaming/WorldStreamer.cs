@@ -57,6 +57,7 @@ namespace Karachi.WorldStreaming
             public SectorHandle handle;
             public GameObject prefab;
             public SectorLoadTier target;
+            public int distance;
         }
 
         public Vector2Int CurrentSector { get; private set; }
@@ -73,11 +74,48 @@ namespace Karachi.WorldStreaming
         private void Awake()
         {
             if (sectorsRoot == null) sectorsRoot = transform;
-            _prefabMap.Clear();
-            foreach (var entry in sectorPrefabs)
+            RebuildPrefabMap();
+        }
+
+        /// <summary>
+        /// Rebuilds the sector lookup deterministically. Duplicate coordinate entries keep the
+        /// first serialized prefab and are reported instead of silently replacing it.
+        /// </summary>
+        public void RebuildPrefabMap()
+        {
+            var rebuilt = new Dictionary<Vector2Int, GameObject>();
+            if (sectorPrefabs != null)
             {
-                if (entry.prefab != null) _prefabMap[entry.coord] = entry.prefab;
+                for (int i = 0; i < sectorPrefabs.Count; i++)
+                {
+                    SectorPrefabEntry entry = sectorPrefabs[i];
+                    if (entry.prefab == null)
+                    {
+                        Debug.LogWarning("[WorldStreamer] Sector prefab entry " + i + " is null and was skipped.", this);
+                        continue;
+                    }
+                    if (rebuilt.ContainsKey(entry.coord))
+                    {
+                        Debug.LogError("[WorldStreamer] Duplicate sector coordinate " + entry.coord +
+                            " in sectorPrefabs. The first prefab is retained; remove duplicate bindings.", this);
+                        continue;
+                    }
+                    rebuilt.Add(entry.coord, entry.prefab);
+                }
             }
+
+            // A runtime rebind must not leave instances for removed coordinates behind.
+            var removed = new List<Vector2Int>();
+            foreach (var handlePair in _handles)
+            {
+                if (rebuilt.ContainsKey(handlePair.Key)) continue;
+                if (handlePair.Value.instance != null) Destroy(handlePair.Value.instance);
+                removed.Add(handlePair.Key);
+            }
+            for (int i = 0; i < removed.Count; i++) _handles.Remove(removed[i]);
+
+            _prefabMap.Clear();
+            foreach (var pair in rebuilt) _prefabMap.Add(pair.Key, pair.Value);
         }
 
         private void Update()
@@ -133,10 +171,17 @@ namespace Karachi.WorldStreaming
 
             int near = 0, mid = 0, far = 0, unloaded = 0;
             var pending = new List<SectorUpdate>();
-
-            foreach (var kv in _prefabMap)
+            var orderedCoordinates = new List<Vector2Int>(_prefabMap.Keys);
+            orderedCoordinates.Sort((a, b) =>
             {
-                var coord = kv.Key;
+                int x = a.x.CompareTo(b.x);
+                return x != 0 ? x : a.y.CompareTo(b.y);
+            });
+
+            for (int coordinateIndex = 0; coordinateIndex < orderedCoordinates.Count; coordinateIndex++)
+            {
+                var coord = orderedCoordinates[coordinateIndex];
+                var prefab = _prefabMap[coord];
                 int dist = Mathf.Max(Mathf.Abs(coord.x - center.x), Mathf.Abs(coord.y - center.y));
                 SectorLoadTier target =
                     dist <= nearRadiusSectors ? SectorLoadTier.Near :
@@ -165,8 +210,9 @@ namespace Karachi.WorldStreaming
                     pending.Add(new SectorUpdate
                     {
                         handle = handle,
-                        prefab = kv.Value,
-                        target = target
+                        prefab = prefab,
+                        target = target,
+                        distance = dist
                     });
                 }
             }
@@ -175,6 +221,20 @@ namespace Karachi.WorldStreaming
             MidCount = mid;
             FarCount = far;
             UnloadedCount = unloaded;
+
+            // Load closest sectors first and retire the most distant instances first.
+            pending.Sort((a, b) =>
+            {
+                bool aUnloaded = a.target == SectorLoadTier.Unloaded;
+                bool bUnloaded = b.target == SectorLoadTier.Unloaded;
+                if (aUnloaded != bUnloaded) return aUnloaded ? 1 : -1;
+                int distance = aUnloaded
+                    ? b.distance.CompareTo(a.distance)
+                    : a.distance.CompareTo(b.distance);
+                if (distance != 0) return distance;
+                int x = a.handle.sectorCoord.x.CompareTo(b.handle.sectorCoord.x);
+                return x != 0 ? x : a.handle.sectorCoord.y.CompareTo(b.handle.sectorCoord.y);
+            });
 
             if (pending.Count > 0)
                 _refreshRoutine = StartCoroutine(ApplySectorUpdates(pending));
@@ -222,10 +282,9 @@ namespace Karachi.WorldStreaming
                 return;
             }
 
-            handle.tier = target;
-
             if (target == SectorLoadTier.Unloaded)
             {
+                handle.tier = SectorLoadTier.Unloaded;
                 if (handle.instance != null)
                 {
                     Destroy(handle.instance);
@@ -239,7 +298,23 @@ namespace Karachi.WorldStreaming
                 // OSM meshes are baked with absolute projected Unity X/Z coordinates,
                 // not sector-local vertices. Their root must therefore remain at the
                 // Unity world origin with an identity rotation and scale.
+                string instanceName = "Sector_" + handle.sectorCoord.x + "_" + handle.sectorCoord.y;
+                if (sectorsRoot != null && IsWorldIdentity(sectorsRoot))
+                {
+                    Transform stale = sectorsRoot.Find(instanceName);
+                    if (stale != null)
+                    {
+                        Debug.LogWarning("[WorldStreamer] Removing an orphan duplicate sector instance: " + instanceName, stale);
+                        Destroy(stale.gameObject);
+                    }
+                }
+
                 handle.instance = Instantiate(prefab, Vector3.zero, Quaternion.identity);
+                if (handle.instance == null)
+                {
+                    Debug.LogError("[WorldStreamer] Failed to instantiate sector prefab " + instanceName, this);
+                    return;
+                }
                 handle.instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 handle.instance.transform.localScale = Vector3.one;
 
@@ -262,8 +337,9 @@ namespace Karachi.WorldStreaming
                         this);
                 }
 
-                handle.instance.name = $"Sector_{handle.sectorCoord.x}_{handle.sectorCoord.y}";
+                handle.instance.name = instanceName;
             }
+            handle.tier = target;
             handle.instance.SetActive(true);
 
             // Far sectors force the simplified combined building mesh; near/mid
@@ -278,5 +354,25 @@ namespace Karachi.WorldStreaming
             var colliders = handle.instance.transform.Find("BuildingColliders");
             if (colliders != null) colliders.gameObject.SetActive(target == SectorLoadTier.Near || target == SectorLoadTier.Mid);
         }
+        private void OnDestroy()
+        {
+            if (_refreshRoutine != null)
+            {
+                StopCoroutine(_refreshRoutine);
+                _refreshRoutine = null;
+            }
+
+            // Some instances intentionally remain unparented when sectorsRoot is transformed.
+            // Explicitly destroy every owned instance so scene teardown and hot rebinding cannot leak them.
+            foreach (var pair in _handles)
+            {
+                if (pair.Value.instance == null) continue;
+                Destroy(pair.Value.instance);
+                pair.Value.instance = null;
+            }
+            _handles.Clear();
+            _prefabMap.Clear();
+        }
+
     }
 }

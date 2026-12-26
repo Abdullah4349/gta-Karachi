@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Karachi.Core;
+using Karachi.GeoOsm;
 using Karachi.WorldStreaming;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -18,12 +19,22 @@ namespace Karachi.Editor
         private const string SectorPrefabFolder = "Assets/Karachi/Prefabs/Sectors";
         private const string CityDatabasePath = "Assets/Karachi/ScriptableObjects/KarachiCityDatabase.asset";
 
+        [MenuItem("Tools/Karachi/7. Validate Sector Prefab Coverage")]
+        public static void ValidateCoverageMenu()
+        {
+            string report = BuildCoverageReport(out _, out _, out _, out _, out _);
+            Debug.Log("[KarachiSectorBinder] " + report);
+            EditorUtility.DisplayDialog("Karachi Sector Coverage", report, "OK");
+        }
+
         [MenuItem("Tools/Karachi/6. Create & Bind World Streamer")]
         public static void CreateAndBind()
         {
             var guids = AssetDatabase.FindAssets("t:Prefab", new[] { SectorPrefabFolder });
             var entries = new List<WorldStreamer.SectorPrefabEntry>();
             var seen = new HashSet<Vector2Int>();
+            int duplicateCount = 0;
+            int invalidCount = 0;
 
             foreach (string guid in guids)
             {
@@ -32,7 +43,8 @@ namespace Karachi.Editor
                 if (!TryParseSectorName(assetName, out var coord)) continue;
 
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
-                if (prefab == null || !seen.Add(coord)) continue;
+                if (prefab == null) { invalidCount++; continue; }
+                if (!seen.Add(coord)) { duplicateCount++; continue; }
 
                 entries.Add(new WorldStreamer.SectorPrefabEntry
                 {
@@ -82,13 +94,69 @@ namespace Karachi.Editor
             EditorSceneManager.MarkSceneDirty(target.scene);
             Selection.activeGameObject = target;
 
-            Debug.Log($"[KarachiSectorBinder] Bound {entries.Count} sector prefabs to {target.name}. " +
-                      "Assign the player Transform in the WorldStreamer Inspector before Play mode.");
+            string coverage = BuildCoverageReport(out int expectedCount, out int missingCount,
+                out int extraCount, out int manifestDuplicates, out _);
+            string summary = "Bound " + entries.Count + " prefabs to " + target.name + ". " +
+                coverage + " Duplicate prefab files skipped: " + duplicateCount +
+                ". Invalid prefab assets: " + invalidCount +
+                ". Duplicate manifest coordinates: " + manifestDuplicates + ".";
+            Debug.Log("[KarachiSectorBinder] " + summary +
+                " Assign the player Transform in the WorldStreamer Inspector before Play mode.");
+            if (missingCount > 0 || extraCount > 0 || duplicateCount > 0 || invalidCount > 0 || manifestDuplicates > 0)
+                Debug.LogWarning("[KarachiSectorBinder] Sector prefab coverage is incomplete. Rebake all manifest sectors and validate again.");
             EditorUtility.DisplayDialog(
                 "Karachi World Streamer",
-                $"Successfully bound {entries.Count} sector prefabs.\n\n" +
+                summary + "\n\n" +
                 "Select KarachiWorldStreamer and assign Player Transform in the Inspector before pressing Play.",
                 "OK");
+        }
+
+        private static string BuildCoverageReport(
+            out int expectedCount,
+            out int missingCount,
+            out int extraCount,
+            out int manifestDuplicates,
+            out int duplicatePrefabs)
+        {
+            expectedCount = 0;
+            missingCount = 0;
+            extraCount = 0;
+            manifestDuplicates = 0;
+            duplicatePrefabs = 0;
+
+            var manifest = GeoJsonLoader.LoadManifest();
+            if (manifest?.sectors == null)
+                return "OSM manifest is missing; sector coverage cannot be verified.";
+
+            var expected = new HashSet<Vector2Int>();
+            for (int i = 0; i < manifest.sectors.Count; i++)
+            {
+                var entry = manifest.sectors[i];
+                var coord = new Vector2Int(entry.sx, -entry.sz);
+                if (!expected.Add(coord)) manifestDuplicates++;
+            }
+            expectedCount = expected.Count;
+
+            var actual = new HashSet<Vector2Int>();
+            var guids = AssetDatabase.FindAssets("t:Prefab", new[] { SectorPrefabFolder });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                string name = System.IO.Path.GetFileNameWithoutExtension(path);
+                if (!TryParseSectorName(name, out var coord)) continue;
+                if (!actual.Add(coord)) duplicatePrefabs++;
+            }
+
+            foreach (var coord in expected)
+                if (!actual.Contains(coord)) missingCount++;
+            foreach (var coord in actual)
+                if (!expected.Contains(coord)) extraCount++;
+
+            return "Manifest sectors: " + expectedCount +
+                ". Prefabs found: " + actual.Count +
+                ". Missing: " + missingCount +
+                ". Extra: " + extraCount +
+                ". Duplicate prefab coordinates: " + duplicatePrefabs + ".";
         }
 
         private static bool TryParseSectorName(string assetName, out Vector2Int coord)

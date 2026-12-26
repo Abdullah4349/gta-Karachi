@@ -67,6 +67,8 @@ Category names and object/asset names are stable. Feature processing is sorted b
 
 ## Streaming ownership
 
+Each building feature has one owner sector, chosen by its source OSM center after projection. The complete absolute-world polygon is kept in that owner's prefab, even if its footprint crosses the cell edge. The default Near radius of one sector makes the owning and adjacent sector resident together near a boundary; the pipeline does not duplicate a building render mesh or collider into neighbouring sectors. The prefab binder validates manifest coverage and duplicate coordinate bindings. Stream updates are sorted by load priority and distance for deterministic progressive loading. The streamer destroys removed/orphaned owned instances and clears handles on teardown.
+
 `WorldStreamer` owns one prefab instance per sector key. It must make state transitions idempotent, destroy the sector root on unload, clear all references to the instance, and never move absolute-coordinate sector roots to sector-cell offsets. The baker and validator compare every baked prefab key with the source manifest.
 
 ## Karachi visual archetypes
