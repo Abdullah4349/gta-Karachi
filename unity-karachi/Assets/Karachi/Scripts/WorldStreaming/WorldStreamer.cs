@@ -14,6 +14,9 @@ namespace Karachi.WorldStreaming
         public string key;
         public SectorLoadTier tier = SectorLoadTier.Unloaded;
         public GameObject instance;
+        public LODGroup[] lodGroups;
+        public GameObject detailProps;
+        public GameObject buildingColliders;
     }
 
     /// <summary>
@@ -47,6 +50,8 @@ namespace Karachi.WorldStreaming
 
         private readonly Dictionary<Vector2Int, GameObject> _prefabMap = new Dictionary<Vector2Int, GameObject>();
         private readonly Dictionary<Vector2Int, SectorHandle> _handles = new Dictionary<Vector2Int, SectorHandle>();
+        private readonly List<Vector2Int> _orderedCoordinates = new List<Vector2Int>(256);
+        private readonly List<SectorUpdate> _pendingUpdates = new List<SectorUpdate>(128);
         private Vector2Int _lastCenterSector = new Vector2Int(9999, 9999);
         private float _checkTimer;
         private Coroutine _refreshRoutine;
@@ -116,6 +121,7 @@ namespace Karachi.WorldStreaming
             {
                 if (rebuilt.ContainsKey(handlePair.Key)) continue;
                 if (handlePair.Value.instance != null) Destroy(handlePair.Value.instance);
+                ClearCachedReferences(handlePair.Value);
                 removed.Add(handlePair.Key);
             }
             for (int i = 0; i < removed.Count; i++) _handles.Remove(removed[i]);
@@ -182,17 +188,18 @@ namespace Karachi.WorldStreaming
             }
 
             int near = 0, mid = 0, far = 0, unloaded = 0;
-            var pending = new List<SectorUpdate>();
-            var orderedCoordinates = new List<Vector2Int>(_prefabMap.Keys);
-            orderedCoordinates.Sort((a, b) =>
+            _pendingUpdates.Clear();
+            _orderedCoordinates.Clear();
+            foreach (var coord in _prefabMap.Keys) _orderedCoordinates.Add(coord);
+            _orderedCoordinates.Sort((a, b) =>
             {
                 int x = a.x.CompareTo(b.x);
                 return x != 0 ? x : a.y.CompareTo(b.y);
             });
 
-            for (int coordinateIndex = 0; coordinateIndex < orderedCoordinates.Count; coordinateIndex++)
+            for (int coordinateIndex = 0; coordinateIndex < _orderedCoordinates.Count; coordinateIndex++)
             {
-                var coord = orderedCoordinates[coordinateIndex];
+                var coord = _orderedCoordinates[coordinateIndex];
                 var prefab = _prefabMap[coord];
                 int dist = Mathf.Max(Mathf.Abs(coord.x - center.x), Mathf.Abs(coord.y - center.y));
                 SectorLoadTier target =
@@ -219,7 +226,7 @@ namespace Karachi.WorldStreaming
                     (target != SectorLoadTier.Unloaded && handle.instance == null);
                 if (needsApply)
                 {
-                    pending.Add(new SectorUpdate
+                    _pendingUpdates.Add(new SectorUpdate
                     {
                         handle = handle,
                         prefab = prefab,
@@ -235,7 +242,7 @@ namespace Karachi.WorldStreaming
             UnloadedCount = unloaded;
 
             // Load closest sectors first and retire the most distant instances first.
-            pending.Sort((a, b) =>
+            _pendingUpdates.Sort((a, b) =>
             {
                 bool aUnloaded = a.target == SectorLoadTier.Unloaded;
                 bool bUnloaded = b.target == SectorLoadTier.Unloaded;
@@ -248,8 +255,8 @@ namespace Karachi.WorldStreaming
                 return x != 0 ? x : a.handle.sectorCoord.y.CompareTo(b.handle.sectorCoord.y);
             });
 
-            if (pending.Count > 0)
-                _refreshRoutine = StartCoroutine(ApplySectorUpdates(pending));
+            if (_pendingUpdates.Count > 0)
+                _refreshRoutine = StartCoroutine(ApplySectorUpdates(_pendingUpdates));
         }
 
         private IEnumerator ApplySectorUpdates(List<SectorUpdate> updates)
@@ -302,6 +309,7 @@ namespace Karachi.WorldStreaming
                     Destroy(handle.instance);
                     handle.instance = null;
                 }
+                ClearCachedReferences(handle);
                 return;
             }
 
@@ -350,22 +358,45 @@ namespace Karachi.WorldStreaming
                 }
 
                 handle.instance.name = instanceName;
+                CacheSectorReferences(handle);
             }
+            else if (handle.lodGroups == null)
+            {
+                CacheSectorReferences(handle);
+            }
+
             handle.tier = target;
             handle.instance.SetActive(true);
 
-            // Far sectors force the simplified combined building mesh; near/mid
-            // sectors return to screen-size-driven LOD transitions.
-            var lodGroups = handle.instance.GetComponentsInChildren<LODGroup>(true);
-            for (int i = 0; i < lodGroups.Length; i++)
-                lodGroups[i].ForceLOD(target == SectorLoadTier.Far ? 1 : -1);
+            // Reuse references cached once at sector instantiation; no per-tier component-array allocation.
+            if (handle.lodGroups != null)
+                for (int i = 0; i < handle.lodGroups.Length; i++)
+                    if (handle.lodGroups[i] != null)
+                        handle.lodGroups[i].ForceLOD(target == SectorLoadTier.Far ? 1 : -1);
 
-            // Toggle detailed collider/prop child groups when outside Near/Mid tier
-            var lodDetail = handle.instance.transform.Find("DetailProps");
-            if (lodDetail != null) lodDetail.gameObject.SetActive(target == SectorLoadTier.Near);
-            var colliders = handle.instance.transform.Find("BuildingColliders");
-            if (colliders != null) colliders.gameObject.SetActive(target == SectorLoadTier.Near || target == SectorLoadTier.Mid);
+            if (handle.detailProps != null)
+                handle.detailProps.SetActive(target == SectorLoadTier.Near);
+            if (handle.buildingColliders != null)
+                handle.buildingColliders.SetActive(target == SectorLoadTier.Near || target == SectorLoadTier.Mid);
         }
+        private static void CacheSectorReferences(SectorHandle handle)
+        {
+            if (handle == null || handle.instance == null) return;
+            handle.lodGroups = handle.instance.GetComponentsInChildren<LODGroup>(true);
+            Transform detail = handle.instance.transform.Find("DetailProps");
+            Transform colliders = handle.instance.transform.Find("BuildingColliders");
+            handle.detailProps = detail != null ? detail.gameObject : null;
+            handle.buildingColliders = colliders != null ? colliders.gameObject : null;
+        }
+
+        private static void ClearCachedReferences(SectorHandle handle)
+        {
+            if (handle == null) return;
+            handle.lodGroups = null;
+            handle.detailProps = null;
+            handle.buildingColliders = null;
+        }
+
         private void OnDestroy()
         {
             if (_refreshRoutine != null)
@@ -381,9 +412,12 @@ namespace Karachi.WorldStreaming
                 if (pair.Value.instance == null) continue;
                 Destroy(pair.Value.instance);
                 pair.Value.instance = null;
+                ClearCachedReferences(pair.Value);
             }
             _handles.Clear();
             _prefabMap.Clear();
+            _orderedCoordinates.Clear();
+            _pendingUpdates.Clear();
         }
 
     }

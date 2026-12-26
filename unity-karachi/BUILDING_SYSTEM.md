@@ -61,7 +61,7 @@ Category names and object/asset names are stable. Feature processing is sorted b
 ## Collision policy
 
 - Building collision is generated from the same sanitized outer/hole rings as the visual footprint, but not by reusing a render mesh that contains windows, parapets or decorative trim.
-- Static non-convex collision meshes may be combined by sector/category where topology is closed and PhysX-safe. Dynamic/convex objects use decomposed convex colliders.
+- Static non-convex collision meshes are combined by sector after validating closed OSM geometry. Render and collision mesh assets are written to deterministic paths; rebakes update existing Mesh assets in place via serialized copy so their `.meta` GUIDs and prefab references remain stable. Dynamic/convex objects use decomposed convex colliders.
 - No collider is disabled to hide a geometry error. A diagnostic collider/footprint overlay is editor-only and does not change runtime collision state.
 - Roads, buildings, parks and fallback ground are separate collision domains with explicit layer assignment. Ground fallback bounds are validated against actual ground coverage before authoring.
 
@@ -69,7 +69,7 @@ Category names and object/asset names are stable. Feature processing is sorted b
 
 Each building feature has one owner sector, chosen by its source OSM center after projection. The complete absolute-world polygon is kept in that owner's prefab, even if its footprint crosses the cell edge. The default Near radius of one sector makes the owning and adjacent sector resident together near a boundary; the pipeline does not duplicate a building render mesh or collider into neighbouring sectors. The prefab binder validates manifest coverage and duplicate coordinate bindings. Stream updates are sorted by load priority and distance for deterministic progressive loading. The streamer destroys removed/orphaned owned instances and clears handles on teardown.
 
-`WorldStreamer` owns one prefab instance per sector key. It must make state transitions idempotent, destroy the sector root on unload, clear all references to the instance, and never move absolute-coordinate sector roots to sector-cell offsets. The baker and validator compare every baked prefab key with the source manifest.
+`WorldStreamer` owns one prefab instance per sector key. It must make state transitions idempotent, destroy the sector root on unload, clear all references to the instance, and never move absolute-coordinate sector roots to sector-cell offsets. The baker and validator compare every baked prefab key with the source manifest. Sector mesh combination uses UInt32 index buffers where needed and destroys temporary per-feature meshes after combining; runtime sector tier transitions reuse cached LOD and child-group references instead of repeatedly allocating component arrays.
 
 ## Karachi visual archetypes
 

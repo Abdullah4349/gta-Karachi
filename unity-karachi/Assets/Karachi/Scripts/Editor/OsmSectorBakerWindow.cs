@@ -453,8 +453,16 @@ namespace Karachi.Editor
             string safeName = new string(safeChars);
             string path = folder + "/" + safeName + ".asset";
 
-            if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null)
-                AssetDatabase.DeleteAsset(path);
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null)
+            {
+                // Update the existing asset in place so its .meta GUID stays stable.
+                EditorUtility.CopySerialized(mesh, existing);
+                existing.name = safeName;
+                EditorUtility.SetDirty(existing);
+                DestroyImmediate(mesh);
+                return existing;
+            }
 
             AssetDatabase.CreateAsset(mesh, path);
             return AssetDatabase.LoadAssetAtPath<Mesh>(path);
