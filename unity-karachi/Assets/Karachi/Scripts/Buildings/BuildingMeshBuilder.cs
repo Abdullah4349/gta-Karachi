@@ -1,0 +1,299 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Karachi.Buildings
+{
+    /// <summary>Builds closed, consistently wound building meshes from sanitized OSM polygon topology.</summary>
+    public static class BuildingMeshBuilder
+    {
+        private sealed class VertexData
+        {
+            public readonly List<Vector3> Vertices = new List<Vector3>();
+            public readonly List<Vector2> Uvs = new List<Vector2>();
+            public readonly List<int> Triangles = new List<int>();
+        }
+
+        public static Mesh BuildRenderMesh(BuildingGeometry geometry, string meshName, BuildingBuildReport report = null)
+        {
+            return BuildClosedMesh(geometry, meshName, report);
+        }
+
+        public static Mesh BuildCollisionMesh(BuildingGeometry geometry, string meshName, BuildingBuildReport report = null)
+        {
+            // Collision uses the same exact footprint/solid envelope but carries no facade data or render LOD.
+            return BuildClosedMesh(geometry, meshName, report);
+        }
+
+        public static Mesh BuildLegacyPolygon(IList<Karachi.GeoOsm.OsmPoint2D> polygon, float height, float baseY, string meshName)
+        {
+            var geometry = new BuildingGeometry
+            {
+                Id = meshName,
+                Height = height,
+                BaseY = baseY,
+                Category = BuildingCategory.Residential,
+                RoofType = BuildingRoofType.Flat
+            };
+            var part = new BuildingPolygonPart();
+            if (polygon != null)
+                for (int i = 0; i < polygon.Count; i++)
+                    if (polygon[i] != null) part.Outer.Add(new Vector2(polygon[i].x, -polygon[i].z));
+            geometry.Parts.Add(part);
+            if (!BuildingPolygonSanitizer.TrySanitize(geometry, out var clean)) return new Mesh { name = meshName };
+            return BuildRenderMesh(clean, meshName);
+        }
+
+        private static Mesh BuildClosedMesh(BuildingGeometry input, string meshName, BuildingBuildReport report)
+        {
+            if (!BuildingPolygonSanitizer.TrySanitize(input, out var geometry, report))
+                return new Mesh { name = meshName };
+
+            var data = new VertexData();
+            float baseY = geometry.BaseY;
+            float topY = baseY + geometry.Height;
+            foreach (var part in geometry.Parts)
+            {
+                if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
+                {
+                    report?.Add(new BuildingDiagnostic(geometry.Id, "MESH_TRIANGULATION_FAILED", "Could not triangulate a valid polygon part with its holes; part was not emitted.", BuildingDiagnosticSeverity.Error));
+                    continue;
+                }
+
+                for (int t = 0; t < roofTriangles.Count; t += 3)
+                {
+                    Vector2 a = roofPolygon[roofTriangles[t]];
+                    Vector2 b = roofPolygon[roofTriangles[t + 1]];
+                    Vector2 c = roofPolygon[roofTriangles[t + 2]];
+                    AddTriangle(data, new Vector3(a.x, topY, a.y), new Vector3(b.x, topY, b.y), new Vector3(c.x, topY, c.y), topY);
+                    AddTriangle(data, new Vector3(c.x, baseY, c.y), new Vector3(b.x, baseY, b.y), new Vector3(a.x, baseY, a.y), baseY);
+                }
+
+                AddWalls(data, part.Outer, baseY, topY);
+                for (int h = 0; h < part.Holes.Count; h++)
+                    AddWalls(data, part.Holes[h], baseY, topY);
+            }
+
+            var mesh = new Mesh
+            {
+                name = meshName,
+                indexFormat = data.Vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16
+            };
+            if (data.Vertices.Count == 0) return mesh;
+            mesh.SetVertices(data.Vertices);
+            mesh.SetUVs(0, data.Uvs);
+            mesh.SetTriangles(data.Triangles, 0, true);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            report?.GetType();
+            if (report != null) report.RenderVertices += mesh.vertexCount;
+            return mesh;
+        }
+
+        private static void AddWalls(VertexData data, IList<Vector2> ring, float baseY, float topY)
+        {
+            float distance = 0f;
+            for (int i = 0; i < ring.Count; i++)
+            {
+                Vector2 a = ring[i];
+                Vector2 b = ring[(i + 1) % ring.Count];
+                float edgeLength = Vector2.Distance(a, b);
+                if (edgeLength <= 0.0001f) continue;
+                Vector3 a0 = new Vector3(a.x, baseY, a.y);
+                Vector3 b0 = new Vector3(b.x, baseY, b.y);
+                Vector3 a1 = new Vector3(a.x, topY, a.y);
+                Vector3 b1 = new Vector3(b.x, topY, b.y);
+
+                // Ring winding is normalized by sanitizer: outer CW and holes CCW.
+                // The same edge order yields outward-facing shell and courtyard walls.
+                AddTriangle(data, a0, b0, a1, distance, 0f);
+                AddTriangle(data, b0, b1, a1, distance + edgeLength, topY - baseY);
+                distance += edgeLength;
+            }
+        }
+
+        private static void AddTriangle(VertexData data, Vector3 a, Vector3 b, Vector3 c, float v)
+        {
+            AddTriangle(data, a, b, c, 0f, v);
+        }
+
+        private static void AddTriangle(VertexData data, Vector3 a, Vector3 b, Vector3 c, float u, float v)
+        {
+            int start = data.Vertices.Count;
+            data.Vertices.Add(a);
+            data.Vertices.Add(b);
+            data.Vertices.Add(c);
+            data.Uvs.Add(new Vector2(a.x * 0.12f + u, a.y * 0.12f + v));
+            data.Uvs.Add(new Vector2(b.x * 0.12f + u, b.y * 0.12f + v));
+            data.Uvs.Add(new Vector2(c.x * 0.12f + u, c.y * 0.12f + v));
+            data.Triangles.Add(start);
+            data.Triangles.Add(start + 1);
+            data.Triangles.Add(start + 2);
+        }
+
+        private static bool TryTriangulate(BuildingPolygonPart part, out List<Vector2> polygon, out List<int> triangles)
+        {
+            polygon = new List<Vector2>();
+            triangles = new List<int>();
+            if (part == null || part.Outer.Count < 3) return false;
+
+            polygon.AddRange(part.Outer);
+            var holes = new List<List<Vector2>>(part.Holes);
+            holes.Sort((a, b) => RightmostX(b).CompareTo(RightmostX(a)));
+            for (int h = 0; h < holes.Count; h++)
+            {
+                if (!TryBridgeHole(polygon, holes, h, out polygon)) return false;
+            }
+            return EarClip(polygon, triangles);
+        }
+
+        private static bool TryBridgeHole(List<Vector2> outer, List<List<Vector2>> allHoles, int holeIndex, out List<Vector2> merged)
+        {
+            merged = outer;
+            List<Vector2> hole = allHoles[holeIndex];
+            int hi = 0;
+            for (int i = 1; i < hole.Count; i++)
+                if (hole[i].x > hole[hi].x || (Mathf.Approximately(hole[i].x, hole[hi].x) && hole[i].y < hole[hi].y))
+                    hi = i;
+
+            int bestOuter = -1;
+            float bestDistance = float.MaxValue;
+            for (int oi = 0; oi < outer.Count; oi++)
+            {
+                Vector2 candidate = outer[oi];
+                float distance = (candidate - hole[hi]).sqrMagnitude;
+                if (distance >= bestDistance) continue;
+                if (!BridgeVisible(hole[hi], candidate, outer, hole, allHoles)) continue;
+                bestDistance = distance;
+                bestOuter = oi;
+            }
+            if (bestOuter < 0) return false;
+
+            merged = new List<Vector2>(outer.Count + hole.Count + 2);
+            for (int i = 0; i <= bestOuter; i++) merged.Add(outer[i]);
+            merged.Add(hole[hi]);
+            for (int step = 1; step < hole.Count; step++)
+                merged.Add(hole[(hi + step) % hole.Count]);
+            merged.Add(hole[hi]);
+            merged.Add(outer[bestOuter]);
+            for (int i = bestOuter + 1; i < outer.Count; i++) merged.Add(outer[i]);
+            return true;
+        }
+
+        private static bool BridgeVisible(Vector2 h, Vector2 o, IList<Vector2> outer, IList<Vector2> hole, IList<List<Vector2>> allHoles)
+        {
+            if ((h - o).sqrMagnitude < 0.0001f) return false;
+            if (BridgeCrossesRing(h, o, outer) || BridgeCrossesRing(h, o, hole)) return false;
+            for (int i = 0; i < allHoles.Count; i++)
+                if (!ReferenceEquals(allHoles[i], hole) && BridgeCrossesRing(h, o, allHoles[i])) return false;
+
+            Vector2 midpoint = (h + o) * 0.5f;
+            if (!BuildingPolygonSanitizer.PointInRing(midpoint, outer)) return false;
+            for (int i = 0; i < allHoles.Count; i++)
+                if (BuildingPolygonSanitizer.PointInRing(midpoint, allHoles[i])) return false;
+            return true;
+        }
+
+        private static bool BridgeCrossesRing(Vector2 a, Vector2 b, IList<Vector2> ring)
+        {
+            for (int i = 0; i < ring.Count; i++)
+            {
+                Vector2 c = ring[i];
+                Vector2 d = ring[(i + 1) % ring.Count];
+                if ((c - a).sqrMagnitude < 0.0001f || (d - a).sqrMagnitude < 0.0001f ||
+                    (c - b).sqrMagnitude < 0.0001f || (d - b).sqrMagnitude < 0.0001f) continue;
+                if (BuildingPolygonSanitizer.RingsIntersect(new[] { a, b, c }, new[] { c, d, a })) return true;
+            }
+            return false;
+        }
+
+        private static bool EarClip(List<Vector2> points, List<int> triangles)
+        {
+            if (points.Count < 3) return false;
+            var indices = new List<int>(points.Count);
+            for (int i = 0; i < points.Count; i++) indices.Add(i);
+            int guard = points.Count * points.Count * 2;
+            while (indices.Count > 3 && guard-- > 0)
+            {
+                bool clipped = false;
+                for (int i = 0; i < indices.Count; i++)
+                {
+                    int prev = indices[(i + indices.Count - 1) % indices.Count];
+                    int curr = indices[i];
+                    int next = indices[(i + 1) % indices.Count];
+                    Vector2 a = points[prev], b = points[curr], c = points[next];
+                    if (Cross(b - a, c - b) >= -0.00001f) continue;
+
+                    bool contains = false;
+                    for (int j = 0; j < indices.Count; j++)
+                    {
+                        int candidate = indices[j];
+                        if (candidate == prev || candidate == curr || candidate == next) continue;
+                        Vector2 p = points[candidate];
+                        if ((p - a).sqrMagnitude < 0.000001f ||
+                            (p - b).sqrMagnitude < 0.000001f ||
+                            (p - c).sqrMagnitude < 0.000001f) continue;
+                        if (PointInTriangleStrict(p, a, b, c))
+                        {
+                            contains = true;
+                            break;
+                        }
+                    }
+                    if (contains) continue;
+
+                    triangles.Add(prev);
+                    triangles.Add(curr);
+                    triangles.Add(next);
+                    indices.RemoveAt(i);
+                    clipped = true;
+                    break;
+                }
+
+                if (!clipped)
+                {
+                    // Weakly-simple bridge polygons can have a zero-area bridge corner.
+                    bool removed = false;
+                    for (int i = 0; i < indices.Count; i++)
+                    {
+                        Vector2 a = points[indices[(i + indices.Count - 1) % indices.Count]];
+                        Vector2 b = points[indices[i]];
+                        Vector2 c = points[indices[(i + 1) % indices.Count]];
+                        if ((a - b).sqrMagnitude < 0.000001f || (b - c).sqrMagnitude < 0.000001f ||
+                            Mathf.Abs(Cross(b - a, c - b)) < 0.00001f)
+                        {
+                            indices.RemoveAt(i);
+                            removed = true;
+                            break;
+                        }
+                    }
+                    if (!removed) return false;
+                }
+            }
+            if (indices.Count != 3) return false;
+            Vector2 p0 = points[indices[0]], p1 = points[indices[1]], p2 = points[indices[2]];
+            if (Mathf.Abs(Cross(p1 - p0, p2 - p1)) < 0.00001f) return false;
+            triangles.Add(indices[0]);
+            triangles.Add(indices[1]);
+            triangles.Add(indices[2]);
+            return true;
+        }
+
+        private static bool PointInTriangleStrict(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            float c1 = Cross(b - a, p - a);
+            float c2 = Cross(c - b, p - b);
+            float c3 = Cross(a - c, p - c);
+            const float eps = 0.00001f;
+            return c1 < -eps && c2 < -eps && c3 < -eps;
+        }
+
+        private static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+        private static float RightmostX(IList<Vector2> ring)
+        {
+            float result = float.NegativeInfinity;
+            for (int i = 0; i < ring.Count; i++) result = Mathf.Max(result, ring[i].x);
+            return result;
+        }
+    }
+}
