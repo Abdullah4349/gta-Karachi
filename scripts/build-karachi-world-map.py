@@ -18,7 +18,8 @@ METRES_PER_DEG_LAT = 110766.0
 METRES_PER_DEG_LNG = math.cos(math.radians(ORIGIN_LAT)) * 111320.0
 
 BACKGROUND = (240, 238, 230, 255)
-WATER = (181, 213, 222, 255)
+SEA = (181, 213, 222, 255)
+WATER = (201, 224, 231, 255)
 PARK = (199, 218, 179, 255)
 INDUSTRIAL = (223, 215, 201, 255)
 RESIDENTIAL = (232, 227, 216, 255)
@@ -55,20 +56,23 @@ def project_wgs84(lat: float, lon: float, bounds: dict[str, float], width: int, 
     return max(0, min(width - 1, px)), max(0, min(height - 1, py))
 
 
-def parse_geometry_rings(geometry: dict[str, Any]):
+def parse_geometry_polygons(geometry: dict[str, Any]):
     kind = geometry.get("type")
     coords = geometry.get("coordinates", [])
     polygons = [coords] if kind == "Polygon" else coords if kind == "MultiPolygon" else []
 
     for polygon in polygons:
+        rings = []
         for ring in polygon:
             points = [
                 (float(point[1]), float(point[0]))
                 for point in ring
                 if isinstance(point, list) and len(point) >= 2
             ]
-            if len(points) >= 2:
-                yield points
+            if len(points) >= 3:
+                rings.append(points)
+        if rings:
+            yield rings
 
 
 def road_width(highway: str, pixel_scale: float) -> int:
@@ -129,9 +133,22 @@ def main() -> int:
         height = long_side
         width = max(512, round(long_side * world_width / world_height))
 
-    image = Image.new("RGBA", (width, height), BACKGROUND)
+    image = Image.new("RGBA", (width, height), SEA)
     draw = ImageDraw.Draw(image, "RGBA")
     px_per_world = width / world_width
+
+    boundary = json.loads(args.boundary.read_text(encoding="utf-8"))
+    # Fill the selected administrative land area so coastline and Arabian Sea
+    # remain visually distinct. Inner rings are preserved as water cutouts.
+    for feature in boundary.get("features", []):
+        for rings in parse_geometry_polygons(feature.get("geometry") or {}):
+            outer = [project_wgs84(lat, lon, world_bounds, width, height) for lat, lon in rings[0]]
+            if len(outer) >= 3:
+                draw.polygon(outer, fill=BACKGROUND)
+            for hole in rings[1:]:
+                hole_points = [project_wgs84(lat, lon, world_bounds, width, height) for lat, lon in hole]
+                if len(hole_points) >= 3:
+                    draw.polygon(hole_points, fill=SEA)
 
     print(f"Rendering Greater Karachi map: {width}x{height}")
     sectors_dir = args.osm_dir / "sectors"
@@ -210,25 +227,28 @@ def main() -> int:
         totals["pois"] += len(sector.get("pois", []))
 
     # Draw district outlines and labels from the exact boundary snapshot used by the extractor.
-    boundary = json.loads(args.boundary.read_text(encoding="utf-8"))
     label_font = load_font(max(14, round(long_side * 0.010)))
     small_font = load_font(max(12, round(long_side * 0.006)))
     district_labels = []
     for feature in boundary.get("features", []):
         props = feature.get("properties") or {}
         name = str(props.get("name") or props.get("osmName") or "District")
-        rings = list(parse_geometry_rings(feature.get("geometry") or {}))
-        if not rings:
+        polygon_groups = list(parse_geometry_polygons(feature.get("geometry") or {}))
+        if not polygon_groups:
             continue
-        projected_rings = [
-            [project_wgs84(lat, lon, world_bounds, width, height) for lat, lon in ring]
-            for ring in rings
+        projected_groups = [
+            [
+                [project_wgs84(lat, lon, world_bounds, width, height) for lat, lon in ring]
+                for ring in rings
+            ]
+            for rings in polygon_groups
         ]
-        for projected_ring in projected_rings:
-            if len(projected_ring) >= 2:
-                draw.line(projected_ring + [projected_ring[0]], fill=(122, 121, 114, 230), width=2)
+        for projected_group in projected_groups:
+            for projected_ring in projected_group:
+                if len(projected_ring) >= 2:
+                    draw.line(projected_ring + [projected_ring[0]], fill=(122, 121, 114, 230), width=2)
         # Label position comes from the first outer ring of the district feature.
-        projected = projected_rings[0]
+        projected = projected_groups[0][0]
         x_vals = [p[0] for p in projected]
         y_vals = [p[1] for p in projected]
         cx = int(sum(x_vals) / len(x_vals))
