@@ -76,12 +76,12 @@ namespace Karachi.Editor
             // Cube faces, with each face split into two triangles.
             int[] cubeTriangles =
             {
-                0, 2, 1, 0, 3, 2,       // bottom
-                4, 5, 6, 4, 6, 7,       // roof
-                0, 1, 5, 0, 5, 4,       // side
-                1, 2, 6, 1, 6, 5,
-                2, 3, 7, 2, 7, 6,
-                3, 0, 4, 3, 4, 7
+                0, 1, 2, 0, 2, 3,       // bottom (-Y)
+                4, 6, 5, 4, 7, 6,       // roof (+Y)
+                0, 5, 1, 0, 4, 5,       // side (-Z)
+                1, 6, 2, 1, 5, 6,       // side (+X)
+                2, 7, 3, 2, 6, 7,       // side (+Z)
+                3, 4, 0, 3, 7, 4        // side (-X)
             };
 
             foreach (var building in buildings)
