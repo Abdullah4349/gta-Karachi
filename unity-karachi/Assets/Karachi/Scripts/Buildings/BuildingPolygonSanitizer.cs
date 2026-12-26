@@ -107,6 +107,21 @@ namespace Karachi.Buildings
                     if (report != null) report.RejectedFeatures++;
                     return false;
                 }
+
+                for (int previous = 0; previous < result.Parts.Count; previous++)
+                {
+                    IList<Vector2> previousOuter = result.Parts[previous].Outer;
+                    if (RingsIntersect(part.Outer, previousOuter) ||
+                        PointInRing(part.Outer[0], previousOuter) ||
+                        PointInRing(previousOuter[0], part.Outer))
+                    {
+                        Add(report, source.Id, "GEOMETRY_PARTS_OVERLAP",
+                            "Multipart component " + i + " overlaps or contains an earlier exterior component.");
+                        if (report != null) report.RejectedFeatures++;
+                        return false;
+                    }
+                }
+
                 result.Parts.Add(part);
                 for (int p = 0; p < part.Outer.Count; p++)
                 {
@@ -115,17 +130,14 @@ namespace Karachi.Buildings
                     if (!hasBounds) { bounds = new Bounds(world, Vector3.zero); hasBounds = true; }
                     else bounds.Encapsulate(world);
                 }
-                if (report != null)
-                {
-                    report.AcceptedParts++;
-                    report.AcceptedHoles += part.Holes.Count;
-                }
             }
 
             if (report != null)
             {
-                report.AcceptedFeatures += result.Parts.Count > 0 ? 1 : 0;
-                report.RejectedFeatures += result.Parts.Count > 0 ? 0 : 1;
+                report.AcceptedFeatures++;
+                report.AcceptedParts += result.Parts.Count;
+                for (int i = 0; i < result.Parts.Count; i++)
+                    report.AcceptedHoles += result.Parts[i].Holes.Count;
             }
             if (result.Parts.Count == 0) return false;
             result.Bounds = hasBounds ? bounds : new Bounds();

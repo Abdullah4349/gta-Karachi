@@ -35,6 +35,8 @@ namespace Karachi.Editor
             Run("Exterior/hole containment", TestInvalidHole);
             Run("Overlapping multipart components rejected", TestOverlappingParts);
             Run("Collider component uses generated mesh and remains solid", TestColliderComponent);
+            Run("Building layer collides with Player and Vehicles", TestPhysicsLayerMatrix);
+            Run("Far LOD preserves the concave OSM footprint", TestLowLodFootprint);
             Run("Streamer lifecycle hooks", TestStreamerContract);
 
             string summary = "Building geometry validation complete.\n\nPassed: " + passed +
@@ -238,6 +240,45 @@ namespace Karachi.Editor
                 if (target != null) UnityEngine.Object.DestroyImmediate(target);
                 Dispose(mesh);
             }
+        }
+
+        private static bool TestPhysicsLayerMatrix()
+        {
+            int buildings = LayerMask.NameToLayer("Buildings");
+            int player = LayerMask.NameToLayer("Player");
+            int vehicles = LayerMask.NameToLayer("Vehicles");
+            if (buildings < 0 || player < 0 || vehicles < 0) return false;
+            return !Physics.GetIgnoreLayerCollision(buildings, player) &&
+                !Physics.GetIgnoreLayerCollision(buildings, vehicles);
+        }
+
+        private static bool TestLowLodFootprint()
+        {
+            var source = new Karachi.GeoOsm.OsmBuilding
+            {
+                id = "fixture_low_lod_concave",
+                heightMeters = 50f,
+                h = 10f,
+                roofShape = "flat"
+            };
+            source.polygon.AddRange(new[]
+            {
+                new Karachi.GeoOsm.OsmPoint2D { x = 0f, z = 0f },
+                new Karachi.GeoOsm.OsmPoint2D { x = 0f, z = -8f },
+                new Karachi.GeoOsm.OsmPoint2D { x = 3f, z = -8f },
+                new Karachi.GeoOsm.OsmPoint2D { x = 3f, z = -3f },
+                new Karachi.GeoOsm.OsmPoint2D { x = 8f, z = -3f },
+                new Karachi.GeoOsm.OsmPoint2D { x = 8f, z = 0f }
+            });
+
+            Mesh low = null;
+            try
+            {
+                low = KarachiMeshBuilders.BuildBuildingLowLod(
+                    new List<Karachi.GeoOsm.OsmBuilding> { source }, "fixture_low_lod");
+                return Valid(low, true) && Mathf.Abs(TopCapArea(low, 10f) - 39f) < 0.05f;
+            }
+            finally { Dispose(low); }
         }
 
         private static bool TestStreamerContract()

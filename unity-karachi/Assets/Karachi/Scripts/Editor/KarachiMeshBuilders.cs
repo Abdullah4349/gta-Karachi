@@ -63,71 +63,62 @@ namespace Karachi.Editor
         /// </summary>
         public static Mesh BuildBuildingLowLod(IList<OsmBuilding> buildings, string meshName)
         {
-            var mesh = new Mesh
+            var combined = new Mesh
             {
                 name = meshName,
                 indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
             };
-            if (buildings == null || buildings.Count == 0) return mesh;
+            if (buildings == null || buildings.Count == 0) return combined;
 
-            var vertices = new List<Vector3>(buildings.Count * 8);
-            var triangles = new List<int>(buildings.Count * 36);
-            var uvs = new List<Vector2>(buildings.Count * 8);
+            // Far LOD removes facade detail, not geographic footprint fidelity. Rebuild from
+            // the same sanitized OSM parts/holes so no oriented boxes bridge gaps or courtyards.
+            var ordered = new List<OsmBuilding>(buildings);
+            ordered.Sort((a, b) => string.CompareOrdinal(a?.id ?? string.Empty, b?.id ?? string.Empty));
 
-            // Cube faces, with each face split into two triangles.
-            int[] cubeTriangles =
+            var combines = new List<CombineInstance>(ordered.Count);
+            var temporaryMeshes = new List<Mesh>(ordered.Count);
+            var report = new BuildingBuildReport();
+
+            try
             {
-                0, 1, 2, 0, 2, 3,       // bottom (-Y)
-                4, 6, 5, 4, 7, 6,       // roof (+Y)
-                0, 5, 1, 0, 4, 5,       // side (-Z)
-                1, 6, 2, 1, 5, 6,       // side (+X)
-                2, 7, 3, 2, 6, 7,       // side (+Z)
-                3, 4, 0, 3, 7, 4        // side (-X)
-            };
-
-            foreach (var building in buildings)
-            {
-                if (building == null || building.w <= 0f || building.d <= 0f || building.h <= 0f)
-                    continue;
-
-                int baseIndex = vertices.Count;
-                float halfW = building.w * 0.5f;
-                float halfD = building.d * 0.5f;
-                var center = building.CenterUnity(0f);
-                // rotationY is measured in source (+Z south) coordinates.
-                // The box is converted to Unity (+Z north), so yaw is negated once.
-                var rotation = Quaternion.Euler(0f, -building.rotationY * Mathf.Rad2Deg, 0f);
-
-                Vector3[] local =
+                for (int i = 0; i < ordered.Count; i++)
                 {
-                    new Vector3(-halfW, 0f, -halfD),
-                    new Vector3( halfW, 0f, -halfD),
-                    new Vector3( halfW, 0f,  halfD),
-                    new Vector3(-halfW, 0f,  halfD),
-                    new Vector3(-halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale), -halfD),
-                    new Vector3( halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale), -halfD),
-                    new Vector3( halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale),  halfD),
-                    new Vector3(-halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale),  halfD)
-                };
+                    OsmBuilding source = ordered[i];
+                    if (!BuildingGeometryAdapter.TryConvert(source, out var geometry, report))
+                        continue;
 
-                for (int i = 0; i < local.Length; i++)
-                {
-                    Vector3 point = center + rotation * local[i];
-                    vertices.Add(point);
-                    uvs.Add(new Vector2(point.x * 0.025f, point.z * 0.025f));
+                    Mesh featureMesh = BuildingMeshBuilder.BuildRenderMesh(
+                        geometry, meshName + "_" + (source.id ?? i.ToString()), report);
+                    if (featureMesh == null || featureMesh.vertexCount == 0)
+                    {
+                        if (featureMesh != null) UnityEngine.Object.DestroyImmediate(featureMesh);
+                        continue;
+                    }
+
+                    temporaryMeshes.Add(featureMesh);
+                    combines.Add(new CombineInstance
+                    {
+                        mesh = featureMesh,
+                        transform = Matrix4x4.identity
+                    });
                 }
 
-                for (int i = 0; i < cubeTriangles.Length; i++)
-                    triangles.Add(baseIndex + cubeTriangles[i]);
+                if (combines.Count == 0) return combined;
+                combined.CombineMeshes(combines.ToArray(), true, false);
+                combined.RecalculateBounds();
+                return combined;
             }
-
-            if (vertices.Count == 0) return mesh;
-            mesh.SetVertices(vertices);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(triangles, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            return mesh;
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(combined);
+                throw;
+            }
+            finally
+            {
+                for (int i = 0; i < temporaryMeshes.Count; i++)
+                    if (temporaryMeshes[i] != null)
+                        UnityEngine.Object.DestroyImmediate(temporaryMeshes[i]);
+            }
         }
 
         public static Mesh BuildLinearRibbon(IList<OsmPoint2D> points, float width, float yOffset, string meshName)

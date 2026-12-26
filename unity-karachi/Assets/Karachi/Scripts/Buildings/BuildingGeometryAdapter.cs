@@ -118,7 +118,7 @@ namespace Karachi.Buildings
                 return BuildingCategory.Commercial;
             if (value.Contains("mosque") || value.Contains("church") || value.Contains("temple") ||
                 value.Contains("school") || value.Contains("hospital") || value.Contains("civic") ||
-                value.Contains("monument"))
+                value.Contains("monument") || style == "colonial")
                 return BuildingCategory.Landmarks;
             return BuildingCategory.Residential;
         }
