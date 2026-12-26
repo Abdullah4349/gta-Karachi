@@ -20,8 +20,8 @@ namespace Karachi.Gameplay
 
         [Header("Follow Smoothing")]
         [Min(0.01f)] public float positionSmoothTime = 0.08f;
-        [Min(0.01f)] public float yawSmoothTime = 0.10f;
-        [Min(0.1f)] public float rotationSmoothSpeed = 16f;
+        [Min(0.01f)] public float yawSmoothTime = 0.14f;
+        [Min(0.1f)] public float rotationSmoothSpeed = 12f;
         [Min(1f)] public float maxFollowSpeed = 120f;
 
         private float _yaw;
@@ -108,11 +108,15 @@ namespace Karachi.Gameplay
                 dt);
 
             Vector3 lookPoint = pivot + (preset == CameraPreset.Hood ? target.forward * 25f : Vector3.zero);
-            Vector3 lookDirection = lookPoint - transform.position;
 
-            if (lookDirection.sqrMagnitude > 0.0001f)
+            // Build orientation from the same ideal camera pose as desiredPosition.
+            // Using the lagging current position here makes the look direction swing
+            // differently from the chase offset during continuous vehicle turns.
+            Vector3 desiredLookDirection = lookPoint - desiredPosition;
+
+            if (desiredLookDirection.sqrMagnitude > 0.0001f)
             {
-                Quaternion desiredRotation = Quaternion.LookRotation(lookDirection, Vector3.up);
+                Quaternion desiredRotation = Quaternion.LookRotation(desiredLookDirection, Vector3.up);
                 float rotationBlend = 1f - Mathf.Exp(-rotationSmoothSpeed * dt);
                 transform.rotation = Quaternion.Slerp(transform.rotation, desiredRotation, rotationBlend);
             }
