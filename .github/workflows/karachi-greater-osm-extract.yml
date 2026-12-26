@@ -93,7 +93,7 @@ jobs:
           retention-days: 30
 
       - name: Commit audited dataset to the feature branch
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.commit_generated_data }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_generated_data) }}
         run: |
           target="unity-karachi/Assets/Karachi/Data/Osm"
           mkdir -p "$target"
