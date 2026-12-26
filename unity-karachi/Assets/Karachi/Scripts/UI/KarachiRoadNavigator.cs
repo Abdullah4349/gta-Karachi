@@ -45,11 +45,8 @@ namespace Karachi.UI
         {
             if (mapController != null)
                 mapController.onDestinationSelected.AddListener(OnDestinationSelected);
-        }
 
-        private void Start()
-        {
-            if (buildOnStart)
+            if (buildOnStart && !_graphReady && !_isBuilding)
                 BeginBuild();
         }
 
@@ -62,6 +59,7 @@ namespace Karachi.UI
             {
                 StopCoroutine(_buildRoutine);
                 _buildRoutine = null;
+                _isBuilding = false;
             }
         }
 
