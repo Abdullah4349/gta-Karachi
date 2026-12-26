@@ -184,16 +184,21 @@ To create the interactive full-map UI in your gameplay scene:
 6. Assign the panel's CanvasGroup (recommended) or the map panel object.
 7. Add optional district label Text objects and set each label's district name
    to match the map metadata.
-8. Connect a UI button to ToggleMap(). Connect the controller's
-   On Destination Selected UnityEvent to the navigation/mission system that
-   should respond to map clicks.
+8. Add KarachiMapRouteGraphic to a stretched UI child covering the RawImage,
+   assign it to the controller's Route Graphic field, and set its color/width.
+9. Add KarachiRoadNavigator to an active scene object. Assign the world-map
+   controller, player Transform and optional status Text. Keep Build On Start
+   enabled to build the city road graph in small frame batches.
+10. Connect a UI button to ToggleMap(). The navigator subscribes to the
+    controller's On Destination Selected event and calculates a route.
 
-The controller tracks the player location, displays the destination marker,
-and raises a world-coordinate destination event on map clicks. It does not yet
-draw a turn-by-turn route line or provide spoken directions; those require
-connecting a route service to the event. The existing RoadGraph A* foundation
-is available, but a city-scale runtime navigation service still needs profiling
-and integration.
+The controller tracks the player and destination markers and draws a route
+overlay. KarachiRoadNavigator loads only the roads arrays from the 657 sector
+files, builds a city road graph incrementally, snaps start/destination to
+nearby road nodes and uses A* to draw the route on the full map. The path is a
+road-network route, not turn-by-turn voice guidance; route quality depends on
+OSM connectivity, bridge/layer tags and the selected road snap radius. Profile
+the initial graph build and route queries in Unity before production use.
 
 ## 6. Known limitations and remaining production work
 
@@ -215,8 +220,9 @@ and integration.
   Mazar-e-Quaid, Frere Hall, Mohatta Palace, Masjid-e-Tooba, Dolmen Mall,
   Bahria Icon Tower and other landmarks remain separate art/placement work.
 - The existing Unity minimap is camera-based. The new full map controller
-  supports a live player marker and destination selection; a profiled,
-  city-scale pathfinding service and route visualization remain to be connected.
+  supports a live player marker, destination selection and route overlay. The
+  A* navigator is integrated against the OSM road graph but still needs Unity
+  profiling and route-quality testing on the full sector set.
 - The repository's cloud workflow cannot run Unity Editor. The project has not
   been compiled or opened in Unity here. Prefab baking, scene setup, Play Mode,
   visual boundary checks, continuous driving across the expanded districts,
