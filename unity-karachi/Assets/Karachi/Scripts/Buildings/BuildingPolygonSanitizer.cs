@@ -34,9 +34,12 @@ namespace Karachi.Buildings
                 RoofHeight = source.RoofHeight
             };
 
-            if (source.Height <= source.MinHeight + 0.05f || float.IsNaN(source.Height) || float.IsInfinity(source.Height))
+            if (!IsFinite(source.Height) || !IsFinite(source.BaseY) ||
+                !IsFinite(source.MinHeight) || !IsFinite(source.RoofHeight) ||
+                source.Height <= source.MinHeight + 0.05f)
             {
-                Add(report, source.Id, "GEOMETRY_HEIGHT_INVALID", "Building height must exceed its minimum-height offset.");
+                Add(report, source.Id, "GEOMETRY_HEIGHT_INVALID",
+                    "Building height, base, minimum-height and roof-height values must be finite, and total height must exceed min_height.");
                 if (report != null) report.RejectedFeatures++;
                 return false;
             }
@@ -70,7 +73,7 @@ namespace Karachi.Buildings
                 part.Outer.AddRange(outer);
 
                 bool holesValid = true;
-                for (int h = 0; h < input.Holes.Count; h++)
+                for (int h = 0; input.Holes != null && h < input.Holes.Count; h++)
                 {
                     if (!TryCleanRing(input.Holes[h], false, out var hole, out string holeError))
                     {
@@ -264,9 +267,25 @@ namespace Karachi.Buildings
             float cdA = Cross(d - c, a - c);
             float cdB = Cross(d - c, b - c);
             const float eps = 0.0001f;
-            if (((abC > eps && abD < -eps) || (abC < -eps && abD > eps)) &&
-                ((cdA > eps && cdB < -eps) || (cdA < -eps && cdB > eps))) return true;
-            return false;
+
+            bool properCrossing =
+                ((abC > eps && abD < -eps) || (abC < -eps && abD > eps)) &&
+                ((cdA > eps && cdB < -eps) || (cdA < -eps && cdB > eps));
+            if (properCrossing) return true;
+
+            // Treat non-adjacent endpoint contact and collinear overlap as invalid topology too.
+            return (Mathf.Abs(abC) <= eps && OnSegment(a, b, c, eps)) ||
+                (Mathf.Abs(abD) <= eps && OnSegment(a, b, d, eps)) ||
+                (Mathf.Abs(cdA) <= eps && OnSegment(c, d, a, eps)) ||
+                (Mathf.Abs(cdB) <= eps && OnSegment(c, d, b, eps));
+        }
+
+        private static bool OnSegment(Vector2 a, Vector2 b, Vector2 point, float epsilon)
+        {
+            return point.x >= Mathf.Min(a.x, b.x) - epsilon &&
+                point.x <= Mathf.Max(a.x, b.x) + epsilon &&
+                point.y >= Mathf.Min(a.y, b.y) - epsilon &&
+                point.y <= Mathf.Max(a.y, b.y) + epsilon;
         }
 
         private static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;

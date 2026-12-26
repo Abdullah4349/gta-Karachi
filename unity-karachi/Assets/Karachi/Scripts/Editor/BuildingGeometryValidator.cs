@@ -33,6 +33,7 @@ namespace Karachi.Editor
             Run("Duplicate/collinear vertices", TestDuplicateVertices);
             Run("Self-intersection rejection", TestSelfIntersection);
             Run("Exterior/hole containment", TestInvalidHole);
+            Run("Overlapping multipart components rejected", TestOverlappingParts);
             Run("Collider component uses generated mesh and remains solid", TestColliderComponent);
             Run("Streamer lifecycle hooks", TestStreamerContract);
 
@@ -190,6 +191,19 @@ namespace Karachi.Editor
                 new Vector2(0,3), new Vector2(2,-2), new Vector2(-3,1),
                 new Vector2(3,1), new Vector2(-2,-2));
             return !BuildingPolygonSanitizer.TrySanitize(g, out _);
+        }
+
+        private static bool TestOverlappingParts()
+        {
+            var geometry = Create("overlapping_parts",
+                new Vector2(0,0), new Vector2(0,6), new Vector2(6,6), new Vector2(6,0));
+            var overlapping = new BuildingPolygonPart();
+            overlapping.Outer.AddRange(new[]
+            {
+                new Vector2(4,2), new Vector2(4,8), new Vector2(10,8), new Vector2(10,2)
+            });
+            geometry.Parts.Add(overlapping);
+            return !BuildingPolygonSanitizer.TrySanitize(geometry, out _);
         }
 
         private static bool TestInvalidHole()

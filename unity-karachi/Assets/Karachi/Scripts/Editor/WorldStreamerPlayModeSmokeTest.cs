@@ -20,7 +20,8 @@ namespace Karachi.Editor
         private const string StepKey = "Karachi.Buildings.StreamSmoke.Step";
         private const string TimeKey = "Karachi.Buildings.StreamSmoke.Time";
         private const string ResultKey = "Karachi.Buildings.StreamSmoke.Result";
-        private const string PreviousSceneHandleKey = "Karachi.Buildings.StreamSmoke.PreviousSceneHandle";
+        private const string PreviousScenePathKey = "Karachi.Buildings.StreamSmoke.PreviousScenePath";
+        private const string PreviousSceneNameKey = "Karachi.Buildings.StreamSmoke.PreviousSceneName";
         private const string RootName = "__Karachi_StreamSmoke_Root";
         private const string PlayerName = "__Karachi_StreamSmoke_Player";
         private const string TemplateName = "__Karachi_StreamSmoke_Template";
@@ -50,7 +51,8 @@ namespace Karachi.Editor
             }
 
             Scene previousScene = EditorSceneManager.GetActiveScene();
-            EditorPrefs.SetInt(PreviousSceneHandleKey, previousScene.handle);
+            EditorPrefs.SetString(PreviousScenePathKey, previousScene.path ?? string.Empty);
+            EditorPrefs.SetString(PreviousSceneNameKey, previousScene.name ?? string.Empty);
             EditorPrefs.SetString(ResultKey, string.Empty);
             EditorPrefs.SetInt(StepKey, 0);
             EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
@@ -262,10 +264,13 @@ namespace Karachi.Editor
                 !EditorPrefs.GetBool(ActiveKey, false))
                 return;
 
-            int previousHandle = EditorPrefs.GetInt(PreviousSceneHandleKey, -1);
-            Scene previous = previousHandle >= 0
-                ? SceneManager.GetSceneByHandle(previousHandle)
+            string previousPath = EditorPrefs.GetString(PreviousScenePathKey, string.Empty);
+            string previousName = EditorPrefs.GetString(PreviousSceneNameKey, string.Empty);
+            Scene previous = !string.IsNullOrEmpty(previousPath)
+                ? SceneManager.GetSceneByPath(previousPath)
                 : default;
+            if (!previous.IsValid() && !string.IsNullOrEmpty(previousName))
+                previous = SceneManager.GetSceneByName(previousName);
             if (previous.IsValid() && previous.isLoaded)
                 EditorSceneManager.SetActiveScene(previous);
 
@@ -282,7 +287,8 @@ namespace Karachi.Editor
             EditorPrefs.SetBool(ActiveKey, false);
             EditorPrefs.DeleteKey(StepKey);
             EditorPrefs.DeleteKey(TimeKey);
-            EditorPrefs.DeleteKey(PreviousSceneHandleKey);
+            EditorPrefs.DeleteKey(PreviousScenePathKey);
+            EditorPrefs.DeleteKey(PreviousSceneNameKey);
 
             Debug.Log("[Karachi Stream Test] Final result:\n" + result);
             EditorUtility.DisplayDialog("Karachi Sector Streaming Test", result, "OK");
