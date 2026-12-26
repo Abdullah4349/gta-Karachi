@@ -41,6 +41,7 @@ namespace Karachi.Editor
             Run("Collider component uses generated mesh and remains solid", TestColliderComponent, totals);
             Run("Building layer collides with Player and Vehicles", TestPhysicsLayerMatrix, totals);
             Run("Far LOD preserves the concave OSM footprint", TestLowLodFootprint, totals);
+            Run("Facade floor/window dimensions respect world scale", TestFacadeScale, totals);
             Run("Streamer lifecycle hooks", TestStreamerContract, totals);
 
             string summary = "Building geometry validation complete.\n\nPassed: " + totals.Passed +

@@ -27,7 +27,7 @@ namespace Karachi.Buildings
             float scale = GeoProjection.WorldGeoScale;
             float floorHeight = Mathf.Max(0.3f * scale, profile.floorHeight * scale);
             float windowWidth = profile.windowWidth * scale;
-            float windowHeight = profile.windowHeight * scale;
+            float windowHeightUnits = profile.windowHeight * scale;
             float windowSpacing = Mathf.Max(1.5f * scale, profile.windowSpacing * scale);
             float windowSill = profile.windowSillHeight * scale;
             float shopfrontHeight = profile.shopfrontHeight * scale;
@@ -83,7 +83,7 @@ namespace Karachi.Buildings
                             {
                                 bottom = geometry.BaseY + geometry.MinHeight +
                                     floor * floorHeight + windowSill;
-                                windowHeight = windowHeight;
+                                windowHeight = windowHeightUnits;
                             }
 
                             if (bottom + windowHeight > facadeTop - 0.08f * scale) continue;
