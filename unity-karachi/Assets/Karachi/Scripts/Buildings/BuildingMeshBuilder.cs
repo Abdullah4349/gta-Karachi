@@ -60,6 +60,109 @@ namespace Karachi.Buildings
             return BuildRenderMesh(clean, meshName);
         }
 
+        /// <summary>
+        /// Lower-vertex far-distance representation. It deliberately flattens roof details but
+        /// retains exact OSM exterior/hole/multipart topology and full building height.
+        /// Wall vertices are separated from cap vertices to preserve hard facade normals.
+        /// </summary>
+        public static Mesh BuildLowDetailMesh(BuildingGeometry input, string meshName)
+        {
+            if (!BuildingPolygonSanitizer.TrySanitize(input, out var geometry))
+                return new Mesh { name = meshName };
+
+            var vertices = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var triangles = new List<int>();
+            float bottomY = geometry.BaseY + Mathf.Clamp(
+                geometry.MinHeight, 0f, Mathf.Max(0f, geometry.Height - 0.05f));
+            float topY = geometry.BaseY + geometry.Height;
+
+            foreach (var part in geometry.Parts)
+            {
+                if (!TryTriangulate(part, out var polygon, out var capTriangles))
+                    return new Mesh { name = meshName };
+
+                var capIndices = new Dictionary<Vector2, int>(polygon.Count);
+                for (int i = 0; i < polygon.Count; i++)
+                {
+                    Vector2 point = polygon[i];
+                    if (capIndices.ContainsKey(point)) continue;
+
+                    int topIndex = vertices.Count;
+                    vertices.Add(new Vector3(point.x, topY, point.y));
+                    vertices.Add(new Vector3(point.x, bottomY, point.y));
+                    uvs.Add(new Vector2(point.x * 0.12f, point.y * 0.12f));
+                    uvs.Add(new Vector2(point.x * 0.12f, point.y * 0.12f));
+                    capIndices.Add(point, topIndex);
+                }
+
+                for (int t = 0; t < capTriangles.Count; t += 3)
+                {
+                    int a = capIndices[polygon[capTriangles[t]]];
+                    int b = capIndices[polygon[capTriangles[t + 1]]];
+                    int c = capIndices[polygon[capTriangles[t + 2]]];
+                    triangles.Add(a);
+                    triangles.Add(b);
+                    triangles.Add(c);
+                    triangles.Add(c + 1);
+                    triangles.Add(b + 1);
+                    triangles.Add(a + 1);
+                }
+
+                AddLowDetailWalls(part.Outer, bottomY, topY, vertices, uvs, triangles);
+                for (int h = 0; h < part.Holes.Count; h++)
+                    AddLowDetailWalls(part.Holes[h], bottomY, topY, vertices, uvs, triangles);
+            }
+
+            var mesh = new Mesh
+            {
+                name = meshName,
+                indexFormat = vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16
+            };
+            if (vertices.Count == 0) return mesh;
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(triangles, 0, true);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddLowDetailWalls(
+            IList<Vector2> ring,
+            float bottomY,
+            float topY,
+            List<Vector3> vertices,
+            List<Vector2> uvs,
+            List<int> triangles)
+        {
+            for (int i = 0; i < ring.Count; i++)
+            {
+                Vector2 a = ring[i];
+                Vector2 b = ring[(i + 1) % ring.Count];
+                float edgeLength = Vector2.Distance(a, b);
+                if (edgeLength <= 0.0001f) continue;
+
+                int start = vertices.Count;
+                vertices.Add(new Vector3(a.x, bottomY, a.y));
+                vertices.Add(new Vector3(b.x, bottomY, b.y));
+                vertices.Add(new Vector3(a.x, topY, a.y));
+                vertices.Add(new Vector3(b.x, topY, b.y));
+
+                uvs.Add(new Vector2(0f, 0f));
+                uvs.Add(new Vector2(edgeLength * 0.12f, 0f));
+                uvs.Add(new Vector2(0f, (topY - bottomY) * 0.12f));
+                uvs.Add(new Vector2(edgeLength * 0.12f, (topY - bottomY) * 0.12f));
+
+                triangles.Add(start);
+                triangles.Add(start + 1);
+                triangles.Add(start + 2);
+                triangles.Add(start + 1);
+                triangles.Add(start + 3);
+                triangles.Add(start + 2);
+            }
+        }
+
         private static Mesh BuildClosedCollisionMesh(BuildingGeometry input, string meshName, BuildingBuildReport report)
         {
             if (!BuildingPolygonSanitizer.TrySanitize(input, out var geometry, report))
@@ -290,72 +393,6 @@ namespace Karachi.Buildings
         {
             if (points.Count == 0 || (points[points.Count - 1] - point).sqrMagnitude > 0.000001f)
                 points.Add(point);
-        }
-
-        private static void AddGableRenderFaces(VertexData data, IList<Vector2> outer, RoofProfile roof, float eaveY)
-        {
-            Vector2 polygonCenter = Vector2.zero;
-            for (int i = 0; i < outer.Count; i++) polygonCenter += outer[i];
-            polygonCenter /= outer.Count;
-            float tolerance = Mathf.Max(0.15f, roof.HalfU * 0.01f);
-            for (int i = 0; i < outer.Count; i++)
-            {
-                Vector2 a = outer[i];
-                Vector2 b = outer[(i + 1) % outer.Count];
-                float ua = Vector2.Dot(a, roof.AxisU);
-                float ub = Vector2.Dot(b, roof.AxisU);
-                if (Mathf.Abs(ua - ub) > tolerance) continue;
-                if (Mathf.Abs(ua - roof.MinU) > tolerance && Mathf.Abs(ua - roof.MaxU) > tolerance) continue;
-                Vector2 ridge = roof.AxisU * ua + roof.AxisV * roof.CenterV;
-                AddGableTriangle(data,
-                    new Vector3(a.x, eaveY, a.y),
-                    new Vector3(b.x, eaveY, b.y),
-                    new Vector3(ridge.x, eaveY + roof.Height, ridge.y),
-                    polygonCenter);
-            }
-        }
-
-        private static void AddGableTriangle(VertexData data, Vector3 a, Vector3 b, Vector3 c, Vector2 polygonCenter)
-        {
-            Vector3 faceCenter = (a + b + c) / 3f;
-            Vector3 outward = new Vector3(faceCenter.x - polygonCenter.x, 0f, faceCenter.z - polygonCenter.y).normalized;
-            if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) < 0f)
-            {
-                Vector3 temp = b; b = c; c = temp;
-            }
-            AddTriangle(data, a, b, c, 0f, a.y);
-        }
-
-        private static void AddGableCollisionFaces(
-            IList<Vector2> outer, RoofProfile roof, float eaveY,
-            List<Vector3> vertices, List<int> triangles)
-        {
-            Vector2 polygonCenter = Vector2.zero;
-            for (int i = 0; i < outer.Count; i++) polygonCenter += outer[i];
-            polygonCenter /= outer.Count;
-            float tolerance = Mathf.Max(0.15f, roof.HalfU * 0.01f);
-            for (int i = 0; i < outer.Count; i++)
-            {
-                Vector2 a = outer[i];
-                Vector2 b = outer[(i + 1) % outer.Count];
-                float ua = Vector2.Dot(a, roof.AxisU);
-                float ub = Vector2.Dot(b, roof.AxisU);
-                if (Mathf.Abs(ua - ub) > tolerance) continue;
-                if (Mathf.Abs(ua - roof.MinU) > tolerance && Mathf.Abs(ua - roof.MaxU) > tolerance) continue;
-                Vector2 ridge = roof.AxisU * ua + roof.AxisV * roof.CenterV;
-                Vector3 va = new Vector3(a.x, eaveY, a.y);
-                Vector3 vb = new Vector3(b.x, eaveY, b.y);
-                Vector3 vc = new Vector3(ridge.x, eaveY + roof.Height, ridge.y);
-                Vector3 faceCenter = (va + vb + vc) / 3f;
-                Vector3 outward = new Vector3(faceCenter.x - polygonCenter.x, 0f, faceCenter.z - polygonCenter.y).normalized;
-                if (Vector3.Dot(Vector3.Cross(vb - va, vc - va), outward) < 0f)
-                {
-                    Vector3 temp = vb; vb = vc; vc = temp;
-                }
-                int start = vertices.Count;
-                vertices.Add(va); vertices.Add(vb); vertices.Add(vc);
-                triangles.Add(start); triangles.Add(start + 1); triangles.Add(start + 2);
-            }
         }
 
         private static void AddCollisionWalls(

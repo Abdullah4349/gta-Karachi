@@ -274,11 +274,27 @@ namespace Karachi.Editor
             Mesh low = null;
             try
             {
-                low = KarachiMeshBuilders.BuildBuildingLowLod(
-                    new List<Karachi.GeoOsm.OsmBuilding> { source }, "fixture_low_lod");
-                return Valid(low, true) && Mathf.Abs(TopCapArea(low, 10f) - 39f) < 0.05f;
+                Mesh high = null;
+                try
+                {
+                    var geometry = Create("fixture_low_lod_high",
+                        new Vector2(0,0), new Vector2(0,8), new Vector2(3,8),
+                        new Vector2(3,3), new Vector2(8,3), new Vector2(8,0));
+                    high = BuildingMeshBuilder.BuildRenderMesh(geometry, "fixture_high_lod");
+                    low = KarachiMeshBuilders.BuildBuildingLowLod(
+                        new List<Karachi.GeoOsm.OsmBuilding> { source }, "fixture_low_lod");
+                    return Valid(low, true) && Valid(high, true) &&
+                        Mathf.Abs(TopCapArea(low, 10f) - 39f) < 0.05f &&
+                        low.vertexCount < high.vertexCount;
+                }
+                finally
+                {
+                    Dispose(low);
+                    Dispose(high);
+                    low = null;
+                }
             }
-            finally { Dispose(low); }
+            finally { if (low != null) Dispose(low); }
         }
 
         private static bool TestStreamerContract()

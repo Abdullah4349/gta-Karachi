@@ -70,25 +70,21 @@ namespace Karachi.Editor
             };
             if (buildings == null || buildings.Count == 0) return combined;
 
-            // Far LOD removes facade detail, not geographic footprint fidelity. Rebuild from
-            // the same sanitized OSM parts/holes so no oriented boxes bridge gaps or courtyards.
             var ordered = new List<OsmBuilding>(buildings);
             ordered.Sort((a, b) => string.CompareOrdinal(a?.id ?? string.Empty, b?.id ?? string.Empty));
-
             var combines = new List<CombineInstance>(ordered.Count);
             var temporaryMeshes = new List<Mesh>(ordered.Count);
-            var report = new BuildingBuildReport();
 
             try
             {
                 for (int i = 0; i < ordered.Count; i++)
                 {
                     OsmBuilding source = ordered[i];
-                    if (!BuildingGeometryAdapter.TryConvert(source, out var geometry, report))
+                    if (!BuildingGeometryAdapter.TryConvert(source, out var geometry))
                         continue;
 
-                    Mesh featureMesh = BuildingMeshBuilder.BuildRenderMesh(
-                        geometry, meshName + "_" + (source.id ?? i.ToString()), report);
+                    Mesh featureMesh = BuildingMeshBuilder.BuildLowDetailMesh(
+                        geometry, meshName + "_" + (source.id ?? i.ToString()));
                     if (featureMesh == null || featureMesh.vertexCount == 0)
                     {
                         if (featureMesh != null) UnityEngine.Object.DestroyImmediate(featureMesh);
@@ -96,11 +92,7 @@ namespace Karachi.Editor
                     }
 
                     temporaryMeshes.Add(featureMesh);
-                    combines.Add(new CombineInstance
-                    {
-                        mesh = featureMesh,
-                        transform = Matrix4x4.identity
-                    });
+                    combines.Add(new CombineInstance { mesh = featureMesh, transform = Matrix4x4.identity });
                 }
 
                 if (combines.Count == 0) return combined;
