@@ -74,9 +74,11 @@ complete selected boundary before replacing the active OSM dataset.
 5. Assign the player Transform and save the scene.
 
 The baker builds combined road/building meshes, one combined static building
-MeshCollider per sector, railway/waterway ribbons and optional water polygon
-meshes. The WorldStreamer destroys out-of-range sector instances to keep
-visited sectors from accumulating in memory.
+MeshCollider per sector, simplified oriented-box building LOD meshes for far
+views, railway/waterway ribbons and optional water polygon meshes. Temporary
+per-feature meshes are released after combination. The WorldStreamer forces
+the simplified building LOD for far sectors and destroys out-of-range sector
+instances to keep visited sectors from accumulating in memory.
 
 ### Full-city world map UI
 
