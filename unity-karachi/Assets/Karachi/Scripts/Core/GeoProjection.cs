@@ -21,6 +21,8 @@ namespace Karachi.Core
 
         public const float WorldGeoScale = 0.20f;
         public const float OpenWorldExtent = 3200f;
+        // SectorSize is measured in Unity world units, not ground metres.
+        // At 0.20 Unity units per metre, 500 Unity units represent 2,500 real metres.
         public const float SectorSize = 500f;
 
         /// <summary>Converts WGS84 lat/lng to Unity world XZ (+X East, +Z North).</summary>
@@ -69,7 +71,7 @@ namespace Karachi.Core
             return new Vector3(Mathf.Cos(headingRad), 0f, -Mathf.Sin(headingRad));
         }
 
-        /// <summary>Computes Unity sector coordinates from world position (500m sectors).</summary>
+        /// <summary>Computes Unity sector coordinates from world position (500 Unity-unit sectors, approximately 2.5km on the ground).</summary>
         public static Vector2Int WorldToSector(Vector3 worldPos)
         {
             int sx = Mathf.FloorToInt((worldPos.x + SectorSize * 0.5f) / SectorSize);
