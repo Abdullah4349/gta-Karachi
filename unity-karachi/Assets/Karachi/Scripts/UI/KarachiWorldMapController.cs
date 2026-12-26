@@ -18,6 +18,7 @@ namespace Karachi.UI
         public sealed class MapLabel
         {
             public Text label;
+            [Tooltip("Match a district or neighbourhood name stored in map-manifest.json.")]
             public string districtName;
             [Tooltip("When enabled, this normalized north-up position is read from the atlas manifest.")]
             public bool useNormalizedPosition = true;
@@ -57,6 +58,7 @@ namespace Karachi.UI
         {
             public AtlasWorldBounds worldBounds;
             public AtlasDistrictLabel[] districtLabels;
+            public AtlasDistrictLabel[] neighborhoodLabels;
         }
 
         [Serializable]
@@ -237,19 +239,29 @@ namespace Karachi.UI
             foreach (MapLabel item in districtLabels ?? Array.Empty<MapLabel>())
             {
                 if (item == null || string.IsNullOrEmpty(item.districtName)) continue;
-                for (int i = 0; i < metadata.districtLabels.Length; i++)
+                AtlasDistrictLabel label = FindAtlasLabel(metadata.districtLabels, item.districtName);
+                if (label == null)
+                    label = FindAtlasLabel(metadata.neighborhoodLabels, item.districtName);
+
+                if (label?.normalized != null && label.normalized.Length >= 2)
                 {
-                    AtlasDistrictLabel label = metadata.districtLabels[i];
-                    if (label == null || !string.Equals(label.name, item.districtName, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    if (label.normalized != null && label.normalized.Length >= 2)
-                    {
-                        item.normalizedPosition = new Vector2(label.normalized[0], label.normalized[1]);
-                        item.useNormalizedPosition = true;
-                    }
-                    break;
+                    item.normalizedPosition = new Vector2(label.normalized[0], label.normalized[1]);
+                    item.useNormalizedPosition = true;
                 }
             }
+        }
+
+        private static AtlasDistrictLabel FindAtlasLabel(AtlasDistrictLabel[] labels, string targetName)
+        {
+            if (labels == null) return null;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                AtlasDistrictLabel item = labels[i];
+                if (item != null &&
+                    string.Equals(item.name, targetName, StringComparison.OrdinalIgnoreCase))
+                    return item;
+            }
+            return null;
         }
 
         private void RefreshDistrictLabels()
