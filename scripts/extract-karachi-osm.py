@@ -45,7 +45,7 @@ EXPECTED_DISTRICTS = {
 POI_TAG_KEYS = (
     "amenity", "historic", "tourism", "shop", "railway",
     "public_transport", "leisure", "man_made", "aeroway",
-    "healthcare", "office", "craft", "emergency",
+    "healthcare", "office", "craft", "emergency", "place",
 )
 
 def run(command: list[str]) -> None:
