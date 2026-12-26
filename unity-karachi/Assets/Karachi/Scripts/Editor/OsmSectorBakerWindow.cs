@@ -180,8 +180,13 @@ namespace Karachi.Editor
             if (mesh == null) return null;
 
             const string folder = "Assets/Karachi/GeneratedMeshes";
-            string safeName = string.Concat(assetName.Select(c =>
-                char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_'));
+            char[] safeChars = assetName.ToCharArray();
+            for (int i = 0; i < safeChars.Length; i++)
+            {
+                char c = safeChars[i];
+                if (!char.IsLetterOrDigit(c) && c != '_' && c != '-') safeChars[i] = '_';
+            }
+            string safeName = new string(safeChars);
             string path = folder + "/" + safeName + ".asset";
 
             if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null)
