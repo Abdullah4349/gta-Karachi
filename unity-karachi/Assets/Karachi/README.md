@@ -81,6 +81,40 @@ loads/unloads in small batches (three sector changes per frame by default),
 forces simplified building LOD for far sectors and destroys out-of-range
 sector instances to keep visited sectors from accumulating in memory.
 
+#### Sector mesh coordinate contract
+
+The current baker creates **absolute world-space OSM vertices** inside each
+sector mesh. The OSM sector key controls streaming membership; it is not an
+additional transform to apply to the mesh. In particular:
+
+- Do not move, rotate or scale the generated sector prefab root.
+- Do not position a sector instance at `(sx * SectorSize, 0, sz * SectorSize)`;
+  its vertices already contain their projected world coordinates.
+- Keep `WorldStreamer.sectorsRoot` at world position `(0,0,0)`, rotation
+  `(0,0,0)`, and scale `(1,1,1)`. The streamer anchors instances at world
+  origin and only parents them under an identity-transformed root. If the root
+  is transformed, instances remain world-anchored and a warning is logged.
+
+This avoids applying a parent translation, rotation or scale for a second time
+to every road and building. The sector source Z index is also mirrored when
+converted to Unity: a source sector `(sx, sz)` maps to Unity sector
+`(sx, -sz)`.
+
+#### Building placement audit
+
+The strict OSM audit now checks the coordinate constants against both
+`GeoProjection.cs` and `build-karachi-osm.mjs`, and reports finite building
+centers, expected-sector assignment, invalid/degenerate footprints, duplicate
+building IDs, footprints crossing sector edges, and center/footprint outliers.
+Run it from the repository root:
+
+    node scripts/audit-karachi-osm.mjs --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
+
+Sector-edge footprint crossings are reported separately because a legitimate
+OSM building can straddle a sector boundary; do not clip or move it blindly.
+The audit does not replace Unity Editor inspection of baked meshes, colliders,
+scene transforms or Play Mode.
+
 ### Full-city world map UI
 
 The atlas is Assets/Karachi/Textures/GreaterKarachiWorldMap.png; coordinate
