@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using Karachi.Core;
 using UnityEngine;
@@ -32,6 +33,7 @@ namespace Karachi.WorldStreaming
         public int nearRadiusSectors = 1;
         public int midRadiusSectors = 2;
         public int farRadiusSectors = 3;
+        [Min(1)] public int maxSectorChangesPerFrame = 3;
 
         [Header("Baked Sector Prefabs (optional direct binding)")]
         public List<SectorPrefabEntry> sectorPrefabs = new List<SectorPrefabEntry>();
@@ -47,6 +49,14 @@ namespace Karachi.WorldStreaming
         private readonly Dictionary<Vector2Int, SectorHandle> _handles = new Dictionary<Vector2Int, SectorHandle>();
         private Vector2Int _lastCenterSector = new Vector2Int(9999, 9999);
         private float _checkTimer;
+        private Coroutine _refreshRoutine;
+
+        private struct SectorUpdate
+        {
+            public SectorHandle handle;
+            public GameObject prefab;
+            public SectorLoadTier target;
+        }
 
         public Vector2Int CurrentSector { get; private set; }
         public DistrictId CurrentDistrict { get; private set; } = DistrictId.Saddar;
@@ -112,7 +122,16 @@ namespace Karachi.WorldStreaming
 
         private void RefreshSectors(Vector2Int center)
         {
+            // A newer player sector supersedes any pending queue. The handle tier
+            // records only applied state, so rebuilding this queue is safe.
+            if (_refreshRoutine != null)
+            {
+                StopCoroutine(_refreshRoutine);
+                _refreshRoutine = null;
+            }
+
             int near = 0, mid = 0, far = 0, unloaded = 0;
+            var pending = new List<SectorUpdate>();
 
             foreach (var kv in _prefabMap)
             {
@@ -130,14 +149,24 @@ namespace Karachi.WorldStreaming
                     _handles[coord] = handle;
                 }
 
-                ApplyTier(handle, kv.Value, target);
-
-                switch (handle.tier)
+                switch (target)
                 {
                     case SectorLoadTier.Near: near++; break;
                     case SectorLoadTier.Mid: mid++; break;
                     case SectorLoadTier.Far: far++; break;
                     default: unloaded++; break;
+                }
+
+                bool needsApply = handle.tier != target ||
+                    (target != SectorLoadTier.Unloaded && handle.instance == null);
+                if (needsApply)
+                {
+                    pending.Add(new SectorUpdate
+                    {
+                        handle = handle,
+                        prefab = kv.Value,
+                        target = target
+                    });
                 }
             }
 
@@ -145,6 +174,23 @@ namespace Karachi.WorldStreaming
             MidCount = mid;
             FarCount = far;
             UnloadedCount = unloaded;
+
+            if (pending.Count > 0)
+                _refreshRoutine = StartCoroutine(ApplySectorUpdates(pending));
+        }
+
+        private IEnumerator ApplySectorUpdates(List<SectorUpdate> updates)
+        {
+            int batchSize = Mathf.Max(1, maxSectorChangesPerFrame);
+            for (int i = 0; i < updates.Count; i++)
+            {
+                SectorUpdate update = updates[i];
+                ApplyTier(update.handle, update.prefab, update.target);
+
+                if ((i + 1) % batchSize == 0 && i + 1 < updates.Count)
+                    yield return null;
+            }
+            _refreshRoutine = null;
         }
 
         private void ApplyTier(SectorHandle handle, GameObject prefab, SectorLoadTier target)
