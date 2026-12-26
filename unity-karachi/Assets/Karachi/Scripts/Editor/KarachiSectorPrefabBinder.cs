@@ -138,13 +138,22 @@ namespace Karachi.Editor
             expectedCount = expected.Count;
 
             var actual = new HashSet<Vector2Int>();
+            var extraPrefabDetails = new List<string>();
             var guids = AssetDatabase.FindAssets("t:Prefab", new[] { SectorPrefabFolder });
             for (int i = 0; i < guids.Length; i++)
             {
-                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                string name = System.IO.Path.GetFileNameWithoutExtension(path);
+                string assetPath = AssetDatabase.GUIDToAssetPath(guids[i]);
+                string name = System.IO.Path.GetFileNameWithoutExtension(assetPath);
                 if (!TryParseSectorName(name, out var coord)) continue;
-                if (!actual.Add(coord)) duplicatePrefabs++;
+
+                if (!actual.Add(coord))
+                    duplicatePrefabs++;
+
+                if (!expected.Contains(coord))
+                {
+                    extraPrefabDetails.Add(
+                        name + " (x=" + coord.x + ", z=" + coord.y + ") at " + assetPath);
+                }
             }
 
             foreach (var coord in expected)
@@ -152,11 +161,16 @@ namespace Karachi.Editor
             foreach (var coord in actual)
                 if (!expected.Contains(coord)) extraCount++;
 
-            return "Manifest sectors: " + expectedCount +
+            string report = "Manifest sectors: " + expectedCount +
                 ". Prefabs found: " + actual.Count +
                 ". Missing: " + missingCount +
                 ". Extra: " + extraCount +
                 ". Duplicate prefab coordinates: " + duplicatePrefabs + ".";
+
+            if (extraPrefabDetails.Count > 0)
+                report += "\\nExtra prefab details:\\n - " + string.Join("\\n - ", extraPrefabDetails);
+
+            return report;
         }
 
         private static bool TryParseSectorName(string assetName, out Vector2Int coord)
