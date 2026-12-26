@@ -83,6 +83,12 @@ namespace Karachi.WorldStreaming
         /// </summary>
         public void RebuildPrefabMap()
         {
+            if (_refreshRoutine != null)
+            {
+                StopCoroutine(_refreshRoutine);
+                _refreshRoutine = null;
+            }
+
             var rebuilt = new Dictionary<Vector2Int, GameObject>();
             if (sectorPrefabs != null)
             {
@@ -116,6 +122,12 @@ namespace Karachi.WorldStreaming
 
             _prefabMap.Clear();
             foreach (var pair in rebuilt) _prefabMap.Add(pair.Key, pair.Value);
+
+            if (Application.isPlaying && playerTransform != null)
+            {
+                _lastCenterSector = new Vector2Int(9999, 9999);
+                ForceRefresh();
+            }
         }
 
         private void Update()
