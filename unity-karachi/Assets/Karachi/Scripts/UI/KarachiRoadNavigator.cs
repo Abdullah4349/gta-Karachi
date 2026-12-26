@@ -178,7 +178,8 @@ namespace Karachi.UI
             RoadGraphNode goal = _roadGraph.FindNearestNode(
                 destination,
                 maxRoadSnapDistance,
-                0);
+                0,
+                true);
 
             if (start == null)
             {
@@ -190,6 +191,14 @@ namespace Karachi.UI
             {
                 if (mapController != null) mapController.ClearRoute();
                 SetStatus("No nearby road found at the selected destination.");
+                return;
+            }
+
+            if (start.id == goal.id)
+            {
+                if (mapController != null)
+                    mapController.SetRoute(new[] { playerTransform.position, destination });
+                SetStatus("Destination is on the same road segment.");
                 return;
             }
 
