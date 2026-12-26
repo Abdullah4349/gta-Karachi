@@ -50,6 +50,7 @@ namespace Karachi.WorldStreaming
         private Vector2Int _lastCenterSector = new Vector2Int(9999, 9999);
         private float _checkTimer;
         private Coroutine _refreshRoutine;
+        private bool _warnedAboutTransformedSectorRoot;
 
         private struct SectorUpdate
         {
@@ -193,6 +194,17 @@ namespace Karachi.WorldStreaming
             _refreshRoutine = null;
         }
 
+        private static bool IsWorldIdentity(Transform target)
+        {
+            if (target == null) return true;
+
+            const float positionTolerance = 0.001f;
+            const float scaleTolerance = 0.001f;
+            return target.position.sqrMagnitude <= positionTolerance * positionTolerance &&
+                   Quaternion.Angle(target.rotation, Quaternion.identity) <= 0.01f &&
+                   (target.lossyScale - Vector3.one).sqrMagnitude <= scaleTolerance * scaleTolerance;
+        }
+
         private void ApplyTier(SectorHandle handle, GameObject prefab, SectorLoadTier target)
         {
             // Unloaded sectors must not retain inactive scene instances. With a larger
@@ -217,7 +229,32 @@ namespace Karachi.WorldStreaming
 
             if (handle.instance == null)
             {
-                handle.instance = Instantiate(prefab, sectorsRoot);
+                // OSM meshes are baked with absolute projected Unity X/Z coordinates,
+                // not sector-local vertices. Their root must therefore remain at the
+                // Unity world origin with an identity rotation and scale.
+                handle.instance = Instantiate(prefab, Vector3.zero, Quaternion.identity);
+                handle.instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                handle.instance.transform.localScale = Vector3.one;
+
+                // Keep the hierarchy tidy only when the organizational parent is itself
+                // an identity transform. Parenting under a moved/scaled/rotated object
+                // would apply that transform a second time to every baked OSM vertex.
+                if (IsWorldIdentity(sectorsRoot))
+                {
+                    handle.instance.transform.SetParent(sectorsRoot, false);
+                }
+                else if (!_warnedAboutTransformedSectorRoot && sectorsRoot != null)
+                {
+                    _warnedAboutTransformedSectorRoot = true;
+                    Debug.LogWarning(
+                        "[WorldStreamer] sectorsRoot is transformed. Sector prefabs contain " +
+                        "absolute world-space OSM vertices, so instances are deliberately kept " +
+                        "at the world origin instead of inheriting the parent transform. " +
+                        "Reset the sectorsRoot transform to position (0,0,0), rotation (0,0,0), " +
+                        "and scale (1,1,1) to keep them grouped in the hierarchy.",
+                        this);
+                }
+
                 handle.instance.name = $"Sector_{handle.sectorCoord.x}_{handle.sectorCoord.y}";
             }
             handle.instance.SetActive(true);
