@@ -100,8 +100,8 @@ namespace Karachi.Editor
                     }
                     if (roadCombines.Count > 0)
                     {
-                        var roadMesh = new Mesh { name = $"Roads_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        roadMesh.CombineMeshes(roadCombines.ToArray(), true, false);
+                        var roadMesh = CombineMeshesAndRelease(
+                            roadCombines, $"Roads_{sector.sx}_{-sector.sz}");
                         roadMesh = SaveMeshAsset(roadMesh, $"Roads_{sector.sx}_{-sector.sz}");
                         if (!hasGroundBounds) { groundBounds = roadMesh.bounds; hasGroundBounds = true; }
                         else groundBounds.Encapsulate(roadMesh.bounds);
@@ -130,12 +130,8 @@ namespace Karachi.Editor
                     {
                         var railGo = new GameObject("Railways");
                         railGo.transform.SetParent(root.transform);
-                        var railMesh = new Mesh
-                        {
-                            name = $"Railways_{sector.sx}_{-sector.sz}",
-                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
-                        };
-                        railMesh.CombineMeshes(railwayCombines.ToArray(), true, false);
+                        var railMesh = CombineMeshesAndRelease(
+                            railwayCombines, $"Railways_{sector.sx}_{-sector.sz}");
                         railMesh = SaveMeshAsset(railMesh, $"Railways_{sector.sx}_{-sector.sz}");
                         railGo.AddComponent<MeshFilter>().sharedMesh = railMesh;
                         railGo.AddComponent<MeshRenderer>().sharedMaterial = _railMaterial != null
@@ -157,12 +153,8 @@ namespace Karachi.Editor
                     {
                         var waterGo = new GameObject("Waterways");
                         waterGo.transform.SetParent(root.transform);
-                        var waterMesh = new Mesh
-                        {
-                            name = $"Waterways_{sector.sx}_{-sector.sz}",
-                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
-                        };
-                        waterMesh.CombineMeshes(waterwayCombines.ToArray(), true, false);
+                        var waterMesh = CombineMeshesAndRelease(
+                            waterwayCombines, $"Waterways_{sector.sx}_{-sector.sz}");
                         waterMesh = SaveMeshAsset(waterMesh, $"Waterways_{sector.sx}_{-sector.sz}");
                         waterGo.AddComponent<MeshFilter>().sharedMesh = waterMesh;
                         waterGo.AddComponent<MeshRenderer>().sharedMaterial = _waterMaterial != null
@@ -184,12 +176,8 @@ namespace Karachi.Editor
                     {
                         var waterPolygonRoot = new GameObject("WaterPolygons");
                         waterPolygonRoot.transform.SetParent(root.transform);
-                        var waterPolygonMesh = new Mesh
-                        {
-                            name = $"WaterPolygons_{sector.sx}_{-sector.sz}",
-                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
-                        };
-                        waterPolygonMesh.CombineMeshes(waterPolygonCombines.ToArray(), true, false);
+                        var waterPolygonMesh = CombineMeshesAndRelease(
+                            waterPolygonCombines, $"WaterPolygons_{sector.sx}_{-sector.sz}");
                         waterPolygonMesh = SaveMeshAsset(
                             waterPolygonMesh, $"WaterPolygons_{sector.sx}_{-sector.sz}");
                         waterPolygonRoot.AddComponent<MeshFilter>().sharedMesh = waterPolygonMesh;
@@ -209,8 +197,8 @@ namespace Karachi.Editor
                     }
                     if (bldgCombines.Count > 0)
                     {
-                        var bldgMesh = new Mesh { name = $"Buildings_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        bldgMesh.CombineMeshes(bldgCombines.ToArray(), true, false);
+                        var bldgMesh = CombineMeshesAndRelease(
+                            bldgCombines, $"Buildings_{sector.sx}_{-sector.sz}");
                         bldgMesh = SaveMeshAsset(bldgMesh, $"Buildings_{sector.sx}_{-sector.sz}");
                         if (!hasGroundBounds) { groundBounds = bldgMesh.bounds; hasGroundBounds = true; }
                         else groundBounds.Encapsulate(bldgMesh.bounds);
@@ -242,8 +230,8 @@ namespace Karachi.Editor
                     {
                         var parkGo = new GameObject("Parks");
                         parkGo.transform.SetParent(detailRoot.transform);
-                        var pm = new Mesh { name = $"Parks_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        pm.CombineMeshes(parkCombines.ToArray(), true, false);
+                        var pm = CombineMeshesAndRelease(
+                            parkCombines, $"Parks_{sector.sx}_{-sector.sz}");
                         pm = SaveMeshAsset(pm, $"Parks_{sector.sx}_{-sector.sz}");
                         if (!hasGroundBounds) { groundBounds = pm.bounds; hasGroundBounds = true; }
                         else groundBounds.Encapsulate(pm.bounds);
@@ -276,6 +264,30 @@ namespace Karachi.Editor
             }
         }
 
+
+        /// <summary>
+        /// Combines temporary per-feature meshes into one sector mesh, then releases
+        /// all source meshes immediately. This prevents Editor memory growth while
+        /// baking the 100k+ building Greater Karachi dataset.
+        /// </summary>
+        private static Mesh CombineMeshesAndRelease(List<CombineInstance> combines, string meshName)
+        {
+            var combined = new Mesh
+            {
+                name = meshName,
+                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+            };
+            CombineInstance[] instances = combines.ToArray();
+            combined.CombineMeshes(instances, true, false);
+
+            for (int i = 0; i < instances.Length; i++)
+            {
+                if (instances[i].mesh != null)
+                    DestroyImmediate(instances[i].mesh);
+            }
+            combines.Clear();
+            return combined;
+        }
 
         private static Mesh SaveMeshAsset(Mesh mesh, string assetName)
         {
