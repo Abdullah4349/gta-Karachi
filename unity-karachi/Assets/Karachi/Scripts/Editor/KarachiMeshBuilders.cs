@@ -56,6 +56,51 @@ namespace Karachi.Editor
             return mesh;
         }
 
+        public static Mesh BuildLinearRibbon(IList<OsmPoint2D> points, float width, float yOffset, string meshName)
+        {
+            var mesh = new Mesh { name = meshName };
+            if (points == null || points.Count < 2) return mesh;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            float halfW = Mathf.Max(0.12f, width * 0.5f);
+            float distAcc = 0f;
+
+            for (int i = 0; i < points.Count; i++)
+            {
+                Vector3 p = points[i].ToUnity(yOffset);
+                Vector3 dir;
+                if (i == 0) dir = (points[1].ToUnity(yOffset) - p).normalized;
+                else if (i == points.Count - 1) dir = (p - points[i - 1].ToUnity(yOffset)).normalized;
+                else dir = (points[i + 1].ToUnity(yOffset) - points[i - 1].ToUnity(yOffset)).normalized;
+
+                if (dir.sqrMagnitude < 0.001f) continue;
+                Vector3 left = new Vector3(-dir.z, 0f, dir.x);
+                if (i > 0) distAcc += Vector3.Distance(points[i - 1].ToUnity(yOffset), p);
+
+                verts.Add(p + left * halfW);
+                verts.Add(p - left * halfW);
+                uvs.Add(new Vector2(0f, distAcc * 0.12f));
+                uvs.Add(new Vector2(1f, distAcc * 0.12f));
+
+                if (verts.Count >= 4)
+                {
+                    int b = verts.Count - 4;
+                    tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+                    tris.Add(b + 1); tris.Add(b + 2); tris.Add(b + 3);
+                }
+            }
+
+            if (verts.Count < 4) return mesh;
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         public static Mesh BuildExtrudedPolygon(IList<OsmPoint2D> polygon, float height, float baseY = 0f, string meshName = "Extrusion")
         {
             var mesh = new Mesh { name = meshName };
