@@ -13,7 +13,13 @@
  *
  * Usage:
  *   node scripts/build-karachi-osm.mjs --fetch
- *   node scripts/build-karachi-osm.mjs --input raw-karachi.osm.json
+ *   node scripts/build-karachi-osm.mjs --fetch --bbox SOUTH,WEST,NORTH,EAST --tile-degrees 0.01
+ *   node scripts/build-karachi-osm.mjs --input raw-karachi.osm.json --out-dir unity-karachi/Assets/Karachi/Data/Osm
+ *
+ * Optional flags:
+ *   --out-dir PATH                  Output OSM folder (default: public/assets/osm)
+ *   --max-tiles N                   Guard for bbox fetches (default: 600)
+ *   --max-buildings-per-sector N    Explicit cap; unlimited by default
  *
  * License: © OpenStreetMap contributors, available under ODbL 1.0.
  */
@@ -478,7 +484,11 @@ async function main() {
   const bbox = parseBBox(getArgValue(args, '--bbox'));
   const tileDegrees = Number(getArgValue(args, '--tile-degrees', '0.01'));
   const maxTiles = Number(getArgValue(args, '--max-tiles', '600'));
-  const maxBuildingsPerSector = Math.max(0, Math.floor(Number(getArgValue(args, '--max-buildings-per-sector', '0'))));
+  const maxBuildingsRaw = Number(getArgValue(args, '--max-buildings-per-sector', '0'));
+  if (!Number.isFinite(maxBuildingsRaw) || maxBuildingsRaw < 0) {
+    throw new Error('--max-buildings-per-sector must be zero (unlimited) or a positive integer.');
+  }
+  const maxBuildingsPerSector = Math.floor(maxBuildingsRaw);
   if (!Number.isFinite(tileDegrees) || tileDegrees <= 0 || tileDegrees > 0.25) {
     throw new Error('--tile-degrees must be greater than 0 and at most 0.25 degrees.');
   }
@@ -489,7 +499,7 @@ async function main() {
   if (bbox && fetchTiles.length > maxTiles) {
     throw new Error(
       `Requested bbox creates ${fetchTiles.length} OSM API tiles (limit ${maxTiles}). ` +
-      'Split the area into smaller regional runs or explicitly raise --max-tiles.'
+      'Use a smaller bbox or explicitly raise --max-tiles. For large city-wide extracts, prefer an offline OSM PBF/JSON workflow.'
     );
   }
 
@@ -648,7 +658,7 @@ async function main() {
       mode: inputIdx !== -1 ? 'offline-extract' : (bbox ? 'bbox-tiles' : 'core-tiles'),
       requestedBounds: bbox,
       tileDegrees: bbox ? tileDegrees : null,
-      requestedTiles: fetchTiles.length,
+      requestedTiles: inputIdx !== -1 ? 1 : fetchTiles.length,
       fetchedTiles: fetchedRegions.length,
       failedTiles: failedRegions,
       incomplete: failedRegions.length > 0,
