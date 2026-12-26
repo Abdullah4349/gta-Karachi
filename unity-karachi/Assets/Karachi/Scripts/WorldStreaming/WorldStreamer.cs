@@ -176,6 +176,12 @@ namespace Karachi.WorldStreaming
             }
             handle.instance.SetActive(true);
 
+            // Far sectors force the simplified combined building mesh; near/mid
+            // sectors return to screen-size-driven LOD transitions.
+            var lodGroups = handle.instance.GetComponentsInChildren<LODGroup>(true);
+            for (int i = 0; i < lodGroups.Length; i++)
+                lodGroups[i].ForceLOD(target == SectorLoadTier.Far ? 1 : -1);
+
             // Toggle detailed collider/prop child groups when outside Near/Mid tier
             var lodDetail = handle.instance.transform.Find("DetailProps");
             if (lodDetail != null) lodDetail.gameObject.SetActive(target == SectorLoadTier.Near);
