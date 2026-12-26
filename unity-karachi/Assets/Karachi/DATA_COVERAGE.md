@@ -18,7 +18,7 @@ sectors, and checked by the strict dataset auditor.
 
 | Feature | OSM source features | Stored in sector data |
 |---|---:|---:|
-| Road ways | 102,944 | 115,388 clipped road fragments |
+| Road ways | 102,944 | 115,414 clipped road fragments |
 | Building footprints | 100,853 | 100,853 |
 | Railway ways | 481 | 642 clipped fragments |
 | Waterway lines | 1,065 | 1,579 clipped fragments |
@@ -82,7 +82,11 @@ The final build reports:
 
 - **657** manifest sectors; the directory is regenerated from the manifest.
 - **100,853 / 100,853** building footprints stored; zero omitted.
-- **0 / 630,874** road centerline points outside their assigned sector cell.
+- **0 / 676,850** road-fragment points outside their assigned sector cell.
+- All **652,135 source road vertices** are retained; sector clipping adds
+  boundary points without dropping source vertices.
+- Railway points: **0 / 4,260** outside their sector; waterway points:
+  **0 / 10,223**; coastline points: **0 / 3,538**.
 - The generated 2,180 × 2,304 atlas contains 7 district labels and up to 80
   collision-spaced neighbourhood/locality labels sourced from named OSM place features.
 - No missing sector file or manifest/file count mismatch.
@@ -90,8 +94,8 @@ The final build reports:
 - No failed fetch tiles; coverage metadata is marked complete for the selected
   boundary extraction.
 
-The extractor's boundary-clipping metadata records 249 source ways split by
-the district boundary, 3 ways clipped away, 108,328 line pieces and 142,187
+The extractor's boundary-clipping metadata records 251 source ways split by
+the district boundary, 3 ways clipped away, 108,781 line pieces and 142,194
 polygon pieces. One named POI node outside the boundary was excluded. The
 strict auditor completed successfully:
 
@@ -111,8 +115,9 @@ The reproducible extraction pipeline is:
 2. PyOsmium reads road, building, park, water, railway, coastline, land-use and
    named POI geometry. Shapely clips lines and polygons to the district union.
 3. scripts/build-karachi-osm.mjs --input-ndjson streams source features into
-   stable Unity sectors. It splits line features at sector cells and does not
-   silently cap buildings.
+   stable Unity sectors. It preserves all road vertices so real intersections
+   survive, splits line features at sector cells and does not silently cap
+   buildings.
 4. scripts/audit-karachi-osm.mjs --strict checks counts, sector bounds,
    coverage metadata, building loss, ODbL attribution and orphan files.
 5. scripts/build-karachi-world-map.py creates a north-up map atlas from the
