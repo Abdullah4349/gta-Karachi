@@ -105,9 +105,9 @@ namespace Karachi.Buildings
                 }
 
                 if (roof.Gabled) AddGableCollisionFaces(part.Outer, roof, topY, vertices, triangles);
-                AddCollisionWalls(part.Outer, bottomY, topY, vertices, triangles);
+                AddCollisionWalls(part.Outer, bottomY, topY, roof, vertices, triangles);
                 for (int h = 0; h < part.Holes.Count; h++)
-                    AddCollisionWalls(part.Holes[h], bottomY, topY, vertices, triangles);
+                    AddCollisionWalls(part.Holes[h], bottomY, topY, roof, vertices, triangles);
             }
 
             var mesh = new Mesh
@@ -262,6 +262,7 @@ namespace Karachi.Buildings
             IList<Vector2> ring,
             float bottomY,
             float topY,
+            RoofProfile roof,
             List<Vector3> vertices,
             List<int> triangles)
         {
@@ -270,7 +271,7 @@ namespace Karachi.Buildings
             {
                 Vector2 point = ring[i];
                 vertices.Add(new Vector3(point.x, bottomY, point.y));
-                vertices.Add(new Vector3(point.x, topY, point.y));
+                vertices.Add(RoofVertex(point, topY, roof));
             }
 
             for (int i = 0; i < ring.Count; i++)
@@ -280,7 +281,6 @@ namespace Karachi.Buildings
                 int a1 = a0 + 1;
                 int b0 = start + next * 2;
                 int b1 = b0 + 1;
-                // Sanitizer winding makes exterior and courtyard surfaces face out of solid.
                 triangles.Add(a0); triangles.Add(b0); triangles.Add(a1);
                 triangles.Add(b0); triangles.Add(b1); triangles.Add(a1);
             }
@@ -297,6 +297,7 @@ namespace Karachi.Buildings
             float topY = baseY + geometry.Height;
             foreach (var part in geometry.Parts)
             {
+                RoofProfile roof = CreateRoofProfile(geometry, part.Outer);
                 if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
                 {
                     report?.Add(new BuildingDiagnostic(geometry.Id, "MESH_TRIANGULATION_FAILED", "Could not triangulate a valid polygon part with its holes; part was not emitted.", BuildingDiagnosticSeverity.Error));
@@ -308,14 +309,15 @@ namespace Karachi.Buildings
                     Vector2 a = roofPolygon[roofTriangles[t]];
                     Vector2 b = roofPolygon[roofTriangles[t + 1]];
                     Vector2 c = roofPolygon[roofTriangles[t + 2]];
-                    AddTriangle(data, new Vector3(a.x, topY, a.y), new Vector3(b.x, topY, b.y), new Vector3(c.x, topY, c.y), topY);
+                    AddTriangle(data, RoofVertex(a, topY, roof), RoofVertex(b, topY, roof), RoofVertex(c, topY, roof), topY);
                     AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
                 if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, topY);
-                AddWalls(data, part.Outer, bottomY, topY);
+                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, topY);
+                AddWalls(data, part.Outer, bottomY, topY, roof);
                 for (int h = 0; h < part.Holes.Count; h++)
-                    AddWalls(data, part.Holes[h], bottomY, topY);
+                    AddWalls(data, part.Holes[h], bottomY, topY, roof);
             }
 
             var mesh = new Mesh
@@ -333,7 +335,7 @@ namespace Karachi.Buildings
             return mesh;
         }
 
-        private static void AddWalls(VertexData data, IList<Vector2> ring, float baseY, float topY)
+        private static void AddWalls(VertexData data, IList<Vector2> ring, float bottomY, float topY, RoofProfile roof)
         {
             float distance = 0f;
             for (int i = 0; i < ring.Count; i++)
@@ -342,15 +344,14 @@ namespace Karachi.Buildings
                 Vector2 b = ring[(i + 1) % ring.Count];
                 float edgeLength = Vector2.Distance(a, b);
                 if (edgeLength <= 0.0001f) continue;
-                Vector3 a0 = new Vector3(a.x, baseY, a.y);
-                Vector3 b0 = new Vector3(b.x, baseY, b.y);
-                Vector3 a1 = new Vector3(a.x, topY, a.y);
-                Vector3 b1 = new Vector3(b.x, topY, b.y);
+                Vector3 a0 = new Vector3(a.x, bottomY, a.y);
+                Vector3 b0 = new Vector3(b.x, bottomY, b.y);
+                Vector3 a1 = RoofVertex(a, topY, roof);
+                Vector3 b1 = RoofVertex(b, topY, roof);
 
-                // Ring winding is normalized by sanitizer: outer CW and holes CCW.
-                // The same edge order yields outward-facing shell and courtyard walls.
+                // Exterior and courtyard rings use opposite normalized winding.
                 AddTriangle(data, a0, b0, a1, distance, 0f);
-                AddTriangle(data, b0, b1, a1, distance + edgeLength, topY - baseY);
+                AddTriangle(data, b0, b1, a1, distance + edgeLength, topY - bottomY);
                 distance += edgeLength;
             }
         }

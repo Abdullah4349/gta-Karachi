@@ -61,6 +61,8 @@ namespace Karachi.Editor
 
         private void BakeAllSectors()
         {
+            if (_styleLibrary == null)
+                _styleLibrary = KarachiBuildingStyleSetup.EnsureStyleAssets();
             Directory.CreateDirectory(_outputFolder);
             EnsureAssetFolder("Assets/Karachi/GeneratedMeshes");
             var manifest = GeoJsonLoader.LoadManifest();
