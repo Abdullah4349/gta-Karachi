@@ -93,6 +93,8 @@ namespace Karachi.Editor
                 float halfW = building.w * 0.5f;
                 float halfD = building.d * 0.5f;
                 var center = building.CenterUnity(0f);
+                // rotationY is measured in source (+Z south) coordinates.
+                // The box is converted to Unity (+Z north), so yaw is negated once.
                 var rotation = Quaternion.Euler(0f, -building.rotationY * Mathf.Rad2Deg, 0f);
 
                 Vector3[] local =

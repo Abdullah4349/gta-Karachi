@@ -54,7 +54,9 @@ const buildingPlacementStats = {
   invalidPolygons: 0,
   duplicateIds: 0,
   footprintsCrossingSector: 0,
-  centerOutliers: 0,
+  obbOutOfBounds: 0,
+  obbVerticesOutOfBounds: 0,
+  maxObbOverflow: 0,
 };
 const seenBuildingIds = new Set();
 
@@ -171,11 +173,43 @@ function inspectBuildingPlacement(building, entry, sectorSize) {
     return;
   }
 
-  // The stored center is the source footprint's bounds center. Allow 5 Unity
-  // units because the saved polygon may have been simplified to fewer vertices.
-  if (Math.abs(x - (minX + maxX) * 0.5) > 5 ||
-      Math.abs(z - (minZ + maxZ) * 0.5) > 5) {
-    buildingPlacementStats.centerOutliers++;
+  // Verify that the low-LOD oriented box actually encloses the same
+  // geographic footprint. Source +Z is south; the matching Unity mesh uses
+  // Quaternion.Euler(0, -rotationY, 0) after its Z-axis flip.
+  const width = Number(building?.w);
+  const depth = Number(building?.d);
+  const angle = Number(building?.rotationY);
+  if (!Number.isFinite(width) || !Number.isFinite(depth) ||
+      !Number.isFinite(angle) || width <= 0 || depth <= 0) {
+    buildingPlacementStats.invalidPolygons++;
+    return;
+  }
+
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  let outOfBoundsVertices = 0;
+  let maxOverflow = 0;
+  const boxTolerance = 0.35;
+  for (const point of polygon) {
+    const dx = Number(point.x) - x;
+    const dz = Number(point.z) - z;
+    const u = dx * cos - dz * sin;
+    const v = dx * sin + dz * cos;
+    const overflow = Math.max(
+      0,
+      Math.abs(u) - width * 0.5,
+      Math.abs(v) - depth * 0.5,
+    );
+    maxOverflow = Math.max(maxOverflow, overflow);
+    if (overflow > boxTolerance) outOfBoundsVertices++;
+  }
+  buildingPlacementStats.maxObbOverflow = Math.max(
+    buildingPlacementStats.maxObbOverflow,
+    maxOverflow,
+  );
+  if (outOfBoundsVertices > 0) {
+    buildingPlacementStats.obbOutOfBounds++;
+    buildingPlacementStats.obbVerticesOutOfBounds += outOfBoundsVertices;
   }
 
   const sectorMinX = entry.sx * sectorSize - half;
@@ -230,6 +264,8 @@ function checkCoordinateContract(manifest) {
     ['latitude metres constant', 'const METRES_PER_DEG_LAT = 110766;'],
     ['world scale', 'const WORLD_GEO_SCALE = 0.20;'],
     ['sector size', 'const SECTOR_SIZE = 500;'],
+    ['oriented-box local U formula', 'const u = dx * cos - dz * sin;'],
+    ['oriented-box local V formula', 'const v = dx * sin + dz * cos;'],
   ];
   for (const [label, sourceText] of builderChecks) {
     if (!builder.includes(sourceText)) {
@@ -366,16 +402,16 @@ if (buildingPlacementStats.duplicateIds > 0) {
     `Duplicate building IDs: ${buildingPlacementStats.duplicateIds} repeated building IDs were found across sector files.`,
   );
 }
-if (buildingPlacementStats.centerOutliers > 0) {
-  warnings.push(
-    `Building center/footprint outliers: ${buildingPlacementStats.centerOutliers} stored centers differ from their simplified footprint bounds by more than 5 Unity units.`,
+if (buildingPlacementStats.obbOutOfBounds > 0) {
+  errors.push(
+    `Low-LOD footprint mismatch: ${buildingPlacementStats.obbOutOfBounds} building proxy boxes fail to contain ${buildingPlacementStats.obbVerticesOutOfBounds} saved OSM footprint vertices (maximum overflow ${buildingPlacementStats.maxObbOverflow.toFixed(2)} Unity units).`,
   );
 }
-if (buildingPlacementStats.footprintsCrossingSector > 0) {
-  warnings.push(
-    `Sector-edge footprints: ${buildingPlacementStats.footprintsCrossingSector} building footprints extend beyond their centroid-assigned sector. These may be legitimate boundary-crossing buildings and should be reviewed before clipping.`,
-  );
-}
+// Footprints crossing a sector edge are informational. Each building is stored
+// exactly once by its center, and the streamer's adjacent-sector radius loads
+// the neighboring sector while the player is near that boundary. Do not clip it.
+
+
 
 const linePointsOutsideTotal = Object.values(linePointStats)
   .reduce((sum, item) => sum + item.outside, 0);
@@ -430,7 +466,7 @@ console.log(
   `Building placement: ${buildingPlacementStats.validCoordinates}/${buildingPlacementStats.checked} finite centers; ${buildingPlacementStats.assignedToExpectedSector} assigned to expected sector; ${buildingPlacementStats.outsideAssignedSector} sector mismatches; ${buildingPlacementStats.invalidPolygons} invalid footprints; ${buildingPlacementStats.duplicateIds} duplicate IDs`,
 );
 console.log(
-  `Building footprints crossing sector edges: ${buildingPlacementStats.footprintsCrossingSector}; center/footprint outliers (>5 Unity units): ${buildingPlacementStats.centerOutliers}`,
+  `Footprints crossing sector edges (informational): ${buildingPlacementStats.footprintsCrossingSector}; LOD boxes checked: ${buildingPlacementStats.checked - buildingPlacementStats.invalidPolygons}; LOD boxes outside footprint tolerance: ${buildingPlacementStats.obbOutOfBounds}; vertices outside: ${buildingPlacementStats.obbVerticesOutOfBounds}; max overflow: ${buildingPlacementStats.maxObbOverflow.toFixed(2)} units`,
 );
 console.log(
   `Coordinate contract: origin ${origin.lat.toFixed(6)}, ${origin.lng.toFixed(6)}; scale ${scale}; sector size ${sectorSize}; source +Z south is flipped to Unity +Z north`,

@@ -201,8 +201,11 @@ function computeOrientedBox(pts) {
       angle = Math.atan2(dx, dz);
     }
   }
-  const cos = Math.cos(-angle);
-  const sin = Math.sin(-angle);
+  // rotationY is measured clockwise from source +Z (south). Project each
+  // source point into the box's width/depth axes using that exact rounded angle.
+  const rotationY = Math.round(angle * 1000) / 1000;
+  const cos = Math.cos(rotationY);
+  const sin = Math.sin(rotationY);
   const b = polygonBounds(pts);
   const cx = (b.minX + b.maxX) * 0.5;
   const cz = (b.minZ + b.maxZ) * 0.5;
@@ -210,6 +213,7 @@ function computeOrientedBox(pts) {
   for (const p of pts) {
     const dx = p.x - cx;
     const dz = p.z - cz;
+    // U is perpendicular to the longest source segment; V follows it.
     const u = dx * cos - dz * sin;
     const v = dx * sin + dz * cos;
     if (u < minU) minU = u;
@@ -217,12 +221,19 @@ function computeOrientedBox(pts) {
     if (v < minV) minV = v;
     if (v > maxV) maxV = v;
   }
+
+  // The box is rotated about the axis-aligned footprint center (cx, cz), not
+  // the center of the rotated min/max interval. Symmetric extents are therefore
+  // required to enclose the source footprint instead of shifting its LOD proxy.
+  // The 0.2-unit pad covers coordinate/center rounding in the serialized OSM data.
+  const halfWidth = Math.max(Math.abs(minU), Math.abs(maxU));
+  const halfDepth = Math.max(Math.abs(minV), Math.abs(maxV));
   return {
     x: round1(cx),
     z: round1(cz),
-    w: round1(Math.max(2.5, Math.min(110, maxU - minU))),
-    d: round1(Math.max(2.5, Math.min(110, maxV - minV))),
-    rotationY: Math.round(angle * 1000) / 1000,
+    w: round1(Math.max(2.5, Math.min(185, halfWidth * 2 + 0.2))),
+    d: round1(Math.max(2.5, Math.min(185, halfDepth * 2 + 0.2))),
+    rotationY,
   };
 }
 

@@ -105,15 +105,20 @@ converted to Unity: a source sector `(sx, sz)` maps to Unity sector
 The strict OSM audit now checks the coordinate constants against both
 `GeoProjection.cs` and `build-karachi-osm.mjs`, and reports finite building
 centers, expected-sector assignment, invalid/degenerate footprints, duplicate
-building IDs, footprints crossing sector edges, and center/footprint outliers.
-Run it from the repository root:
+building IDs, footprints crossing sector edges, and containment of every
+saved OSM footprint vertex inside its distant-building oriented-box LOD proxy.
+Sector-edge crossings are informational; the builder assigns each building
+once by its center, and neighboring sectors are streamed together. The box
+containment check validates the corrected symmetric extents and source-to-Unity
+rotation convention. Run it from the repository root:
 
     node scripts/audit-karachi-osm.mjs --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
 
 Sector-edge footprint crossings are reported separately because a legitimate
 OSM building can straddle a sector boundary; do not clip or move it blindly.
 The audit does not replace Unity Editor inspection of baked meshes, colliders,
-scene transforms or Play Mode.
+scene transforms or Play Mode. After rebuilding the OSM dataset, rebake the
+sector prefabs so their distant LOD meshes use the corrected bounds.
 
 ### Full-city world map UI
 
