@@ -83,6 +83,8 @@ namespace Karachi.Editor
                     colRoot.transform.SetParent(root.transform);
                     var detailRoot = new GameObject("DetailProps");
                     detailRoot.transform.SetParent(root.transform);
+                    Bounds groundBounds = new Bounds();
+                    bool hasGroundBounds = false;
 
                     // Bake Roads
                     var roadCombines = new List<CombineInstance>();
@@ -97,6 +99,8 @@ namespace Karachi.Editor
                         var roadMesh = new Mesh { name = $"Roads_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         roadMesh.CombineMeshes(roadCombines.ToArray(), true, false);
                         roadMesh = SaveMeshAsset(roadMesh, $"Roads_{sector.sx}_{-sector.sz}");
+                        if (!hasGroundBounds) { groundBounds = roadMesh.bounds; hasGroundBounds = true; }
+                        else groundBounds.Encapsulate(roadMesh.bounds);
                         var mf = roadsRoot.AddComponent<MeshFilter>();
                         mf.sharedMesh = roadMesh;
                         var mr = roadsRoot.AddComponent<MeshRenderer>();
@@ -134,6 +138,8 @@ namespace Karachi.Editor
                         var bldgMesh = new Mesh { name = $"Buildings_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         bldgMesh.CombineMeshes(bldgCombines.ToArray(), true, false);
                         bldgMesh = SaveMeshAsset(bldgMesh, $"Buildings_{sector.sx}_{-sector.sz}");
+                        if (!hasGroundBounds) { groundBounds = bldgMesh.bounds; hasGroundBounds = true; }
+                        else groundBounds.Encapsulate(bldgMesh.bounds);
                         var mf = bldgRoot.AddComponent<MeshFilter>();
                         mf.sharedMesh = bldgMesh;
                         var mr = bldgRoot.AddComponent<MeshRenderer>();
@@ -156,8 +162,21 @@ namespace Karachi.Editor
                         var pm = new Mesh { name = $"Parks_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         pm.CombineMeshes(parkCombines.ToArray(), true, false);
                         pm = SaveMeshAsset(pm, $"Parks_{sector.sx}_{-sector.sz}");
+                        if (!hasGroundBounds) { groundBounds = pm.bounds; hasGroundBounds = true; }
+                        else groundBounds.Encapsulate(pm.bounds);
+                        parkGo.AddComponent<MeshCollider>().sharedMesh = pm;
                         parkGo.AddComponent<MeshFilter>().sharedMesh = pm;
                         parkGo.AddComponent<MeshRenderer>().sharedMaterial = _parkMaterial;
+                    }
+
+                    // Invisible fallback floor prevents falling through small OSM gaps in roads/open ground.
+                    if (hasGroundBounds && groundBounds.size.x > 0.1f && groundBounds.size.z > 0.1f)
+                    {
+                        var fallback = new GameObject("GroundFallback");
+                        fallback.transform.SetParent(root.transform);
+                        var floor = fallback.AddComponent<BoxCollider>();
+                        floor.center = new Vector3(groundBounds.center.x, -0.30f, groundBounds.center.z);
+                        floor.size = new Vector3(groundBounds.size.x, 0.5f, groundBounds.size.z);
                     }
 
                     string prefabPath = $"{_outputFolder}/Sector_{sector.sx}_{-sector.sz}.prefab";
