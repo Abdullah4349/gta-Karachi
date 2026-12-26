@@ -170,6 +170,34 @@ namespace Karachi.Editor
                             : _parkMaterial;
                     }
 
+                    // Bake mapped lake/riverbank/wetland polygons when a water material is assigned.
+                    var waterPolygonCombines = new List<CombineInstance>();
+                    foreach (var body in sector.water ?? new List<OsmPolygonFeature>())
+                    {
+                        if (body.polygon == null || body.polygon.Count < 3) continue;
+                        var mesh = KarachiMeshBuilders.BuildExtrudedPolygon(
+                            body.polygon, 0.04f, -0.12f, body.id);
+                        if (mesh.vertexCount > 0)
+                            waterPolygonCombines.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.identity });
+                    }
+                    if (waterPolygonCombines.Count > 0 && _waterMaterial != null)
+                    {
+                        var waterPolygonRoot = new GameObject("WaterPolygons");
+                        waterPolygonRoot.transform.SetParent(root.transform);
+                        var waterPolygonMesh = new Mesh
+                        {
+                            name = $"WaterPolygons_{sector.sx}_{-sector.sz}",
+                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+                        };
+                        waterPolygonMesh.CombineMeshes(waterPolygonCombines.ToArray(), true, false);
+                        waterPolygonMesh = SaveMeshAsset(
+                            waterPolygonMesh, $"WaterPolygons_{sector.sx}_{-sector.sz}");
+                        waterPolygonRoot.AddComponent<MeshFilter>().sharedMesh = waterPolygonMesh;
+                        waterPolygonRoot.AddComponent<MeshRenderer>().sharedMaterial = _waterMaterial;
+                        int waterLayer = LayerMask.NameToLayer("Water");
+                        if (waterLayer >= 0) waterPolygonRoot.layer = waterLayer;
+                    }
+
                     // Bake Buildings
                     var bldgCombines = new List<CombineInstance>();
                     foreach (var b in sector.buildings ?? new List<OsmBuilding>())
