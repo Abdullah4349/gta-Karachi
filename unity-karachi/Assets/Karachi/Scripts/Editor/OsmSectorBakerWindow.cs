@@ -54,6 +54,7 @@ namespace Karachi.Editor
         private void BakeAllSectors()
         {
             Directory.CreateDirectory(_outputFolder);
+            EnsureAssetFolder("Assets/Karachi/GeneratedMeshes");
             var manifest = GeoJsonLoader.LoadManifest();
             if (manifest?.sectors == null)
             {
@@ -95,6 +96,7 @@ namespace Karachi.Editor
                     {
                         var roadMesh = new Mesh { name = $"Roads_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         roadMesh.CombineMeshes(roadCombines.ToArray(), true, false);
+                        roadMesh = SaveMeshAsset(roadMesh, $"Roads_{sector.sx}_{-sector.sz}");
                         var mf = roadsRoot.AddComponent<MeshFilter>();
                         mf.sharedMesh = roadMesh;
                         var mr = roadsRoot.AddComponent<MeshRenderer>();
@@ -131,6 +133,7 @@ namespace Karachi.Editor
                     {
                         var bldgMesh = new Mesh { name = $"Buildings_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         bldgMesh.CombineMeshes(bldgCombines.ToArray(), true, false);
+                        bldgMesh = SaveMeshAsset(bldgMesh, $"Buildings_{sector.sx}_{-sector.sz}");
                         var mf = bldgRoot.AddComponent<MeshFilter>();
                         mf.sharedMesh = bldgMesh;
                         var mr = bldgRoot.AddComponent<MeshRenderer>();
@@ -152,6 +155,7 @@ namespace Karachi.Editor
                         parkGo.transform.SetParent(detailRoot.transform);
                         var pm = new Mesh { name = $"Parks_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         pm.CombineMeshes(parkCombines.ToArray(), true, false);
+                        pm = SaveMeshAsset(pm, $"Parks_{sector.sx}_{-sector.sz}");
                         parkGo.AddComponent<MeshFilter>().sharedMesh = pm;
                         parkGo.AddComponent<MeshRenderer>().sharedMaterial = _parkMaterial;
                     }
@@ -170,9 +174,38 @@ namespace Karachi.Editor
             }
         }
 
+
+        private static Mesh SaveMeshAsset(Mesh mesh, string assetName)
+        {
+            if (mesh == null) return null;
+
+            const string folder = "Assets/Karachi/GeneratedMeshes";
+            string safeName = string.Concat(assetName.Select(c =>
+                char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_'));
+            string path = folder + "/" + safeName + ".asset";
+
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null)
+                AssetDatabase.DeleteAsset(path);
+
+            AssetDatabase.CreateAsset(mesh, path);
+            return AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        }
+
+        private static void EnsureAssetFolder(string folder)
+        {
+            if (AssetDatabase.IsValidFolder(folder)) return;
+            string parent = Path.GetDirectoryName(folder)?.Replace('\\', '/');
+            string name = Path.GetFileName(folder);
+            if (!string.IsNullOrEmpty(parent) && !AssetDatabase.IsValidFolder(parent))
+                EnsureAssetFolder(parent);
+            if (!string.IsNullOrEmpty(parent))
+                AssetDatabase.CreateFolder(parent, name);
+        }
+
         private void BakeStructuresPrefab()
         {
             Directory.CreateDirectory(_outputFolder);
+            EnsureAssetFolder("Assets/Karachi/GeneratedMeshes");
             var root = new GameObject("KarachiStructures");
             foreach (var f in KarachiStructuresData.AllBridges)
             {
@@ -181,6 +214,7 @@ namespace Karachi.Editor
                 go.transform.position = f.unityPosition;
                 go.transform.rotation = Quaternion.Euler(0f, f.headingRad * Mathf.Rad2Deg, 0f);
                 var mesh = KarachiMeshBuilders.BuildFlyoverDeckMesh(f);
+                mesh = SaveMeshAsset(mesh, $"Bridge_{f.id}");
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = _bridgeMaterial;
                 if (_bakeColliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
