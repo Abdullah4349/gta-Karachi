@@ -19,7 +19,11 @@ namespace Karachi.Buildings
             }
 
             float scale = GeoProjection.WorldGeoScale;
-            float sourceHeight = source.heightMeters > 0f ? source.heightMeters : Mathf.Max(0.5f, source.h);
+            // Legacy sector JSON stored h in already-projected Unity units and the previous
+            // baker extruded it directly. Do not scale that fallback a second time.
+            float sourceHeight = source.heightMeters > 0f
+                ? source.heightMeters
+                : Mathf.Max(0.5f, source.h / scale);
             float height = sourceHeight * scale;
             if (!IsFinite(height) || height <= 0.05f)
             {

@@ -27,6 +27,7 @@ namespace Karachi.Editor
             Run("Tight spacing", TestTightSpacing);
             Run("Sector boundary crossing", TestBoundaryCrossing);
             Run("Tall building", TestTallBuilding);
+            Run("Legacy height fallback preserves Unity-unit h", TestLegacyHeightFallback);
             Run("Gabled roof", () => TestRoof(BuildingRoofType.Gabled));
             Run("Gabled roof has closed end infill", TestGableEndFaces);
             Run("Pitched roof", () => TestRoof(BuildingRoofType.Pitched));
@@ -159,6 +160,18 @@ namespace Karachi.Editor
                 new Vector2(-3,-3), new Vector2(-3,3), new Vector2(3,3), new Vector2(3,-3));
             g.Height = 180f;
             return ValidateMeshes(g, 36f, 180f);
+        }
+
+        private static bool TestLegacyHeightFallback()
+        {
+            var source = new Karachi.GeoOsm.OsmBuilding
+            {
+                id = "fixture_legacy_height",
+                h = 15f,
+                heightMeters = 0f
+            };
+            return BuildingGeometryAdapter.TryConvert(source, out var geometry) &&
+                Mathf.Abs(geometry.Height - 15f) < 0.001f;
         }
 
         private static bool TestRoof(BuildingRoofType roof)
