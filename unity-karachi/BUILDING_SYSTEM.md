@@ -69,6 +69,10 @@ Category names and object/asset names are stable. Feature processing is sorted b
 
 `WorldStreamer` owns one prefab instance per sector key. It must make state transitions idempotent, destroy the sector root on unload, clear all references to the instance, and never move absolute-coordinate sector roots to sector-cell offsets. The baker and validator compare every baked prefab key with the source manifest.
 
+## Karachi visual archetypes
+
+The `KarachiBuildingStyleLibrary` ScriptableObject defines four shared building categories with reusable base/detail materials, palette tint variants, floor/window proportions, shopfront dimensions, balconies and parapets. `BuildingFacadeBuilder` emits deterministic batched facade detail meshes from OSM exterior edges; visual details never participate in collision. OSM roof tags `roof:shape=gabled|pitched|hipped` select corresponding roof profiles, while untagged/flat roofs remain flat. Existing project textures are reused for residential plaster, bazaar commercial facades, industrial concrete, Empress-style stone and shopfront detail atlas. `KarachiBuildingStyleSetup` creates the shared material/library assets from the Editor menu or the sector baker when absent.
+
 ## Migration and compatibility
 
 - Existing `OsmBuilding.polygon` remains supported when `parts` is absent/empty.

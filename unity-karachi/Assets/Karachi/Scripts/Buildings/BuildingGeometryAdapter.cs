@@ -110,6 +110,7 @@ namespace Karachi.Buildings
         private static BuildingCategory ParseCategory(string buildingType, string styleHint)
         {
             string value = (buildingType ?? string.Empty).ToLowerInvariant();
+            string style = (styleHint ?? string.Empty).ToLowerInvariant();
             if (value.Contains("industrial") || value.Contains("warehouse") || value.Contains("factory") || style == "industrial")
                 return BuildingCategory.Industrial;
             if (value.Contains("commercial") || value.Contains("retail") || value.Contains("office") ||

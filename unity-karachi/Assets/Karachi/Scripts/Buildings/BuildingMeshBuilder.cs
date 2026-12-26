@@ -314,7 +314,6 @@ namespace Karachi.Buildings
                 }
 
                 if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, topY);
-                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, topY);
                 AddWalls(data, part.Outer, bottomY, topY, roof);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddWalls(data, part.Holes[h], bottomY, topY, roof);
