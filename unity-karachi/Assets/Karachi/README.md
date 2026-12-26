@@ -84,17 +84,26 @@ The atlas is Assets/Karachi/Textures/GreaterKarachiWorldMap.png; coordinate
 bounds and district label positions are in
 Assets/Karachi/Data/Osm/map-manifest.json.
 
-To wire it into a scene, add a Canvas and a RawImage, assign the atlas PNG,
-enable Raycast Target, and add KarachiWorldMapController to the RawImage
-GameObject. Assign the atlas manifest TextAsset, the player Transform, player
-and destination marker RectTransforms, and a CanvasGroup on the map panel.
-Optionally assign district label Text objects and their district names. A UI
-button can call ToggleMap(). The On Destination Selected UnityEvent sends the
-clicked world coordinate to the game's route/mission system.
+To wire it into a scene:
 
-The full-map controller provides a live player marker and click-to-select
-destination. It does not yet render turn-by-turn routes; the existing RoadGraph
-A* foundation still needs a city-scale navigation service and route overlay.
+1. Add a Canvas and a RawImage, assign the atlas PNG and enable Raycast Target.
+2. Add KarachiWorldMapController to the RawImage GameObject. Assign the atlas
+   manifest TextAsset, player Transform, player/destination marker RectTransforms,
+   and a CanvasGroup on the map panel.
+3. Add KarachiMapRouteGraphic to a stretched child over the map and assign it
+   to the controller's Route Graphic field.
+4. Add KarachiRoadNavigator to an active scene object. Assign the map
+   controller, player Transform and an optional status Text. Keep Build On Start
+   enabled; it loads only road arrays from the sector JSONs in small batches.
+5. Connect a UI button to ToggleMap(). The navigator subscribes to the
+   On Destination Selected UnityEvent, snaps the player and clicked position
+   to nearby road nodes, runs A*, and draws the route on the atlas.
+
+The full map has a live player marker, destination marker, up to 80 OSM-derived
+neighbourhood/locality labels and a road-network route overlay. This is an A*
+street route, not turn-by-turn voice navigation. Route quality depends on OSM
+road connectivity and bridge/underpass layer tagging; profile graph build time,
+memory and path quality in Unity before production use.
 
 ### GitHub Actions
 
