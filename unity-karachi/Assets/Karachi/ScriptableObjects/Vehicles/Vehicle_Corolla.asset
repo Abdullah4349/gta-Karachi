@@ -1,0 +1,99 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00c81db17e4f0bf43a576237941f92eb, type: 3}
+  m_Name: Vehicle_Corolla
+  m_EditorClassIdentifier: Karachi.Vehicles::Karachi.Vehicles.VehicleProfileSO
+  id: 2
+  displayName: Indus Classic
+  urduName: "\u0627\u0646\u0688\u0633 \u06A9\u0644\u0627\u0633\u06A9"
+  category: 0
+  price: 9000
+  description: Balanced Karachi sedan with smooth suspension and rock-solid high-speed stability.
+  defaultColor: {r: 0.9411765, g: 0.9411765, b: 0.9254902, a: 1}
+  palette:
+  - {r: 0.9411765, g: 0.9411765, b: 0.9254902, a: 1}
+  - {r: 0.60784316, g: 0.6392157, b: 0.67058825, a: 1}
+  - {r: 0.09411765, g: 0.10980392, b: 0.13333334, a: 1}
+  - {r: 0.13725491, g: 0.23137255, b: 0.3647059, a: 1}
+  - {r: 0.43137255, g: 0.11372549, b: 0.14901961, a: 1}
+  length: 4.55
+  width: 1.78
+  height: 1.44
+  seatY: 0.76
+  chassisHalfExtents: {x: 0.86, y: 0.48, z: 2.18}
+  chassisOffsetY: 0.66
+  massKg: 1280
+  centerOfMassY: -0.28
+  driveType: 0
+  diffLock: 0.32
+  enginePeakTorqueNm: 192
+  enginePeakForce: 9600
+  idleRpm: 780
+  redlineRpm: 6600
+  gearRatios:
+  - 3.68
+  - 2.14
+  - 1.44
+  - 1.05
+  - 0.82
+  - 0.68
+  finalDrive: 4.18
+  reverseRatio: 3.35
+  engineBrakeStrength: 0.56
+  maxBrakeForce: 102
+  handbrakeForce: 126
+  hasAbs: 1
+  hasTractionControl: 1
+  maxSteerAngleDeg: 30.939722
+  ackermannFactor: 0.32
+  suspensionStiffness: 46
+  suspensionCompression: 5.8
+  suspensionRelaxation: 4.4
+  maxSuspensionTravel: 0.32
+  frictionSlip: 2.7
+  sideFrictionStiffness: 1.8
+  rollInfluence: 0.07
+  maxSpeedMs: 38
+  angularDamping: 0.54
+  linearDamping: 0.05
+  wheelBase: 2.82
+  trackWidth: 1.68
+  bikeLeanMaxRad: 0
+  wheels:
+  - id: FL
+    localPosition: {x: -0.84, y: 0.52, z: 1.41}
+    isFront: 1
+    isDriven: 1
+    isSteered: 1
+    radius: 0.33
+    suspensionDistance: 0.33
+  - id: FR
+    localPosition: {x: 0.84, y: 0.52, z: 1.41}
+    isFront: 1
+    isDriven: 1
+    isSteered: 1
+    radius: 0.33
+    suspensionDistance: 0.33
+  - id: RL
+    localPosition: {x: -0.84, y: 0.52, z: -1.41}
+    isFront: 0
+    isDriven: 0
+    isSteered: 0
+    radius: 0.33
+    suspensionDistance: 0.33
+  - id: RR
+    localPosition: {x: 0.84, y: 0.52, z: -1.41}
+    isFront: 0
+    isDriven: 0
+    isSteered: 0
+    radius: 0.33
+    suspensionDistance: 0.33

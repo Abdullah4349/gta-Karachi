@@ -1,0 +1,89 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00c81db17e4f0bf43a576237941f92eb, type: 3}
+  m_Name: Vehicle_Qingqi
+  m_EditorClassIdentifier: Karachi.Vehicles::Karachi.Vehicles.VehicleProfileSO
+  id: 7
+  displayName: Qingqi Rickshaw
+  urduName: "\u0686\u0646\u06AF\u0686\u06CC \u0631\u06A9\u0634\u06C1"
+  category: 3
+  price: 0
+  description: Three-wheeled Karachi street icon. Unbeatable turning radius around Empress Market traffic.
+  defaultColor: {r: 0.9607843, g: 0.7019608, b: 0.101960786, a: 1}
+  palette:
+  - {r: 0.9607843, g: 0.7019608, b: 0.101960786, a: 1}
+  - {r: 0.08627451, g: 0.5411765, b: 0.35686275, a: 1}
+  - {r: 0.8509804, g: 0.28235295, b: 0.14901961, a: 1}
+  - {r: 0.12941177, g: 0.4627451, b: 0.68235296, a: 1}
+  length: 2.8
+  width: 1.38
+  height: 1.72
+  seatY: 0.78
+  chassisHalfExtents: {x: 0.62, y: 0.52, z: 1.28}
+  chassisOffsetY: 0.68
+  massKg: 420
+  centerOfMassY: -0.14
+  driveType: 1
+  diffLock: 0.28
+  enginePeakTorqueNm: 34
+  enginePeakForce: 3250
+  idleRpm: 1100
+  redlineRpm: 6800
+  gearRatios:
+  - 3.35
+  - 1.95
+  - 1.28
+  - 0.94
+  finalDrive: 4.75
+  reverseRatio: 3.25
+  engineBrakeStrength: 0.44
+  maxBrakeForce: 38
+  handbrakeForce: 48
+  hasAbs: 0
+  hasTractionControl: 0
+  maxSteerAngleDeg: 41.252964
+  ackermannFactor: 0.1
+  suspensionStiffness: 29
+  suspensionCompression: 3.6
+  suspensionRelaxation: 2.8
+  maxSuspensionTravel: 0.3
+  frictionSlip: 2.05
+  sideFrictionStiffness: 1.38
+  rollInfluence: 0.2
+  maxSpeedMs: 21
+  angularDamping: 0.44
+  linearDamping: 0.065
+  wheelBase: 1.9
+  trackWidth: 1.28
+  bikeLeanMaxRad: 0
+  wheels:
+  - id: F
+    localPosition: {x: 0, y: 0.42, z: 1}
+    isFront: 1
+    isDriven: 0
+    isSteered: 1
+    radius: 0.24
+    suspensionDistance: 0.3
+  - id: RL
+    localPosition: {x: -0.64, y: 0.42, z: -0.9}
+    isFront: 0
+    isDriven: 1
+    isSteered: 0
+    radius: 0.24
+    suspensionDistance: 0.3
+  - id: RR
+    localPosition: {x: 0.64, y: 0.42, z: -0.9}
+    isFront: 0
+    isDriven: 1
+    isSteered: 0
+    radius: 0.24
+    suspensionDistance: 0.3

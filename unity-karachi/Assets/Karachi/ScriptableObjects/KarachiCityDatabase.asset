@@ -1,0 +1,636 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7fe90f7d07c65fe146091f246d8ef633, type: 3}
+  m_Name: KarachiCityDatabase
+  m_EditorClassIdentifier: Karachi.Core:Karachi.Core:CityDatabaseSO
+  districts:
+  - {fileID: 11400000, guid: 43cd7812c802b874a90f983c7949e8b5, type: 2}
+  - {fileID: 11400000, guid: c5d1c17a7f5e58448a77bca316790ddb, type: 2}
+  - {fileID: 11400000, guid: 65bca2b19eb1cd047ac8770d3aa139cb, type: 2}
+  - {fileID: 11400000, guid: 191e4b9868075d14ca24759cd4945d6a, type: 2}
+  - {fileID: 11400000, guid: 80e4f7b83aebc3a40b5ad177aeee1330, type: 2}
+  - {fileID: 11400000, guid: d441e9e45c1122941ab1cc4dea24011c, type: 2}
+  - {fileID: 11400000, guid: 644bae194a1ff1146b6fea59e91604d8, type: 2}
+  missions:
+  - {fileID: 11400000, guid: b8c451c27d0742c43b8558b2e1361039, type: 2}
+  - {fileID: 11400000, guid: 8ad53cf2d3cd2394faaa61a4240887a7, type: 2}
+  - {fileID: 11400000, guid: f45354d583e7fa142837fb9841584553, type: 2}
+  - {fileID: 11400000, guid: 32580ee6f3071ea448e7cd3dae1b1d66, type: 2}
+  - {fileID: 11400000, guid: cf391068d03dc0146bfd5a974f33b4d6, type: 2}
+  - {fileID: 11400000, guid: ed0a8063ac5a7134db7a148243270abb, type: 2}
+  neighborhoods:
+  - id: saddar
+    name: Saddar
+    urdu: "\u0635\u062F\u0631"
+    group: 0
+    lat: 24.8607
+    lng: 67.028
+    unityPosition: {x: -18.18065, y: 0, z: -17.72256}
+    buildingDensity: 0.9
+    avgHeight: 14
+    maxHeight: 26
+    style: colonial
+  - id: empress_market
+    name: Empress Market
+    urdu: "\u0627\u06CC\u0645\u067E\u0631\u06CC\u0633 \u0645\u0627\u0631\u06A9\u06CC\u0679"
+    group: 0
+    lat: 24.8615
+    lng: 67.0289
+    unityPosition: {x: 0, y: 0, z: 0}
+    buildingDensity: 0.85
+    avgHeight: 13
+    maxHeight: 22
+    style: colonial
+  - id: burns_road
+    name: Burns Road
+    urdu: "\u0628\u0631\u0646\u0633 \u0631\u0648\u0688"
+    group: 0
+    lat: 24.8576
+    lng: 67.0185
+    unityPosition: {x: -210.08751, y: 0, z: -86.397484}
+    buildingDensity: 0.94
+    avgHeight: 12
+    maxHeight: 22
+    style: colonial
+  - id: ma_jinnah
+    name: MA Jinnah Road
+    urdu: "\u0627\u06CC\u0645 \u0627\u06D2 \u062C\u0646\u0627\u062D \u0631\u0648\u0688"
+    group: 0
+    lat: 24.8622
+    lng: 67.0155
+    unityPosition: {x: -270.68967, y: 0, z: 15.50724}
+    buildingDensity: 0.88
+    avgHeight: 16
+    maxHeight: 32
+    style: commercial
+  - id: ii_chundrigar
+    name: I.I. Chundrigar Rd
+    urdu: "\u0622\u0626\u06CC \u0622\u0626\u06CC \u0686\u0646\u062F\u0631\u06CC\u06AF\u0631 \u0631\u0648\u0688"
+    group: 0
+    lat: 24.8495
+    lng: 67.0075
+    unityPosition: {x: -432.29547, y: 0, z: -265.8384}
+    buildingDensity: 0.86
+    avgHeight: 28
+    maxHeight: 62
+    style: commercial
+  - id: kharadar
+    name: Kharadar
+    urdu: "\u06A9\u06BE\u0627\u0631\u0627\u062F\u0631"
+    group: 0
+    lat: 24.8535
+    lng: 67.0012
+    unityPosition: {x: -559.56, y: 0, z: -177.2256}
+    buildingDensity: 0.95
+    avgHeight: 11
+    maxHeight: 18
+    style: colonial
+  - id: mithadar
+    name: Mithadar
+    urdu: "\u0645\u06CC\u0679\u06BE\u0627\u062F\u0631"
+    group: 0
+    lat: 24.8562
+    lng: 67.0044
+    unityPosition: {x: -494.9177, y: 0, z: -117.411964}
+    buildingDensity: 0.95
+    avgHeight: 11
+    maxHeight: 18
+    style: colonial
+  - id: lyari
+    name: Lyari
+    urdu: "\u0644\u06CC\u0627\u0631\u06CC"
+    group: 0
+    lat: 24.8726
+    lng: 66.9956
+    unityPosition: {x: -672.6841, y: 0, z: 245.90053}
+    buildingDensity: 0.92
+    avgHeight: 12
+    maxHeight: 20
+    style: dense_residential
+  - id: karachi_port
+    name: Karachi Port
+    urdu: "\u06A9\u0631\u0627\u0686\u06CC \u0628\u0646\u062F\u0631\u06AF\u0627\u06C1"
+    group: 0
+    lat: 24.838
+    lng: 66.989
+    unityPosition: {x: -806.00885, y: 0, z: -520.6002}
+    buildingDensity: 0.42
+    avgHeight: 9
+    maxHeight: 16
+    style: industrial
+  - id: keamari
+    name: Keamari
+    urdu: "\u06A9\u06CC\u0645\u0627\u0691\u06CC"
+    group: 0
+    lat: 24.819
+    lng: 66.9785
+    unityPosition: {x: -1018.1164, y: 0, z: -941.511}
+    buildingDensity: 0.56
+    avgHeight: 10
+    maxHeight: 18
+    style: industrial
+  - id: mazar_e_quaid
+    name: Mazar-e-Quaid
+    urdu: "\u0645\u0632\u0627\u0631 \u0642\u0627\u0626\u062F"
+    group: 1
+    lat: 24.8754
+    lng: 67.0409
+    unityPosition: {x: 242.40868, y: 0, z: 307.92947}
+    buildingDensity: 0.3
+    avgHeight: 10
+    maxHeight: 20
+    style: civic
+  - id: bahadurabad
+    name: Bahadurabad
+    urdu: "\u0628\u06C1\u0627\u062F\u0631\u0622\u0628\u0627\u062F"
+    group: 1
+    lat: 24.8821
+    lng: 67.068
+    unityPosition: {x: 789.84827, y: 0, z: 456.35593}
+    buildingDensity: 0.85
+    avgHeight: 15
+    maxHeight: 30
+    style: commercial
+  - id: pechs
+    name: PECHS
+    urdu: "\u067E\u06CC \u0627\u06CC \u0633\u06CC \u0627\u06CC\u0686 \u0627\u06CC\u0633"
+    group: 1
+    lat: 24.8712
+    lng: 67.0585
+    unityPosition: {x: 597.9414, y: 0, z: 214.88605}
+    buildingDensity: 0.78
+    avgHeight: 15
+    maxHeight: 32
+    style: commercial
+  - id: tariq_road
+    name: Tariq Road
+    urdu: "\u0637\u0627\u0631\u0642 \u0631\u0648\u0688"
+    group: 1
+    lat: 24.8705
+    lng: 67.0595
+    unityPosition: {x: 618.1421, y: 0, z: 199.3788}
+    buildingDensity: 0.9
+    avgHeight: 16
+    maxHeight: 34
+    style: commercial
+  - id: shahrah_faisal
+    name: Shahrah-e-Faisal
+    urdu: "\u0634\u0627\u06C1\u0631\u0627\u06C1 \u0641\u06CC\u0635\u0644"
+    group: 1
+    lat: 24.8645
+    lng: 67.072
+    unityPosition: {x: 870.6511, y: 0, z: 66.4596}
+    buildingDensity: 0.72
+    avgHeight: 26
+    maxHeight: 56
+    style: commercial
+  - id: gulshan
+    name: Gulshan-e-Iqbal
+    urdu: "\u06AF\u0644\u0634\u0646 \u0627\u0642\u0628\u0627\u0644"
+    group: 1
+    lat: 24.9207
+    lng: 67.0982
+    unityPosition: {x: 1399.91, y: 0, z: 1311.4695}
+    buildingDensity: 0.82
+    avgHeight: 14
+    maxHeight: 28
+    style: dense_residential
+  - id: jauhar
+    name: Gulistan-e-Jauhar
+    urdu: "\u06AF\u0644\u0633\u062A\u0627\u0646 \u062C\u0648\u06C1\u0631"
+    group: 1
+    lat: 24.9182
+    lng: 67.131
+    unityPosition: {x: 2062.4937, y: 0, z: 1256.0864}
+    buildingDensity: 0.76
+    avgHeight: 15
+    maxHeight: 30
+    style: dense_residential
+  - id: nazimabad
+    name: Nazimabad
+    urdu: "\u0646\u0627\u0638\u0645 \u0622\u0628\u0627\u062F"
+    group: 2
+    lat: 24.9112
+    lng: 67.0315
+    unityPosition: {x: 52.521877, y: 0, z: 1101.014}
+    buildingDensity: 0.88
+    avgHeight: 12
+    maxHeight: 22
+    style: dense_residential
+  - id: north_nazimabad
+    name: North Nazimabad
+    urdu: "\u0646\u0627\u0631\u062A\u06BE \u0646\u0627\u0638\u0645 \u0622\u0628\u0627\u062F"
+    group: 2
+    lat: 24.9388
+    lng: 67.0435
+    unityPosition: {x: 294.93054, y: 0, z: 1712.4424}
+    buildingDensity: 0.84
+    avgHeight: 13
+    maxHeight: 26
+    style: dense_residential
+  - id: liaquatabad
+    name: Liaquatabad
+    urdu: "\u0644\u06CC\u0627\u0642\u062A \u0622\u0628\u0627\u062F"
+    group: 2
+    lat: 24.9041
+    lng: 67.0491
+    unityPosition: {x: 408.0546, y: 0, z: 943.7263}
+    buildingDensity: 0.9
+    avgHeight: 11
+    maxHeight: 20
+    style: dense_residential
+  - id: north_karachi
+    name: North Karachi
+    urdu: "\u0646\u0627\u0631\u062A\u06BE \u06A9\u0631\u0627\u0686\u06CC"
+    group: 2
+    lat: 24.9785
+    lng: 67.065
+    unityPosition: {x: 729.2461, y: 0, z: 2591.9246}
+    buildingDensity: 0.7
+    avgHeight: 11
+    maxHeight: 20
+    style: dense_residential
+  - id: surjani
+    name: Surjani Town
+    urdu: "\u0633\u0631\u062C\u0627\u0646\u06CC \u0679\u0627\u0624\u0646"
+    group: 2
+    lat: 25.021
+    lng: 67.0615
+    unityPosition: {x: 658.5436, y: 0, z: 3533.4355}
+    buildingDensity: 0.55
+    avgHeight: 9
+    maxHeight: 15
+    style: dense_residential
+  - id: malir
+    name: Malir
+    urdu: "\u0645\u0644\u06CC\u0631"
+    group: 3
+    lat: 24.8925
+    lng: 67.1965
+    unityPosition: {x: 3385.641, y: 0, z: 686.7492}
+    buildingDensity: 0.58
+    avgHeight: 10
+    maxHeight: 18
+    style: dense_residential
+  - id: landhi
+    name: Landhi
+    urdu: "\u0644\u0627\u0646\u0688\u06BE\u06CC"
+    group: 3
+    lat: 24.8435
+    lng: 67.193
+    unityPosition: {x: 3314.9385, y: 0, z: -398.7576}
+    buildingDensity: 0.52
+    avgHeight: 10
+    maxHeight: 18
+    style: industrial
+  - id: korangi
+    name: Korangi
+    urdu: "\u06A9\u0648\u0631\u0646\u06AF\u06CC"
+    group: 3
+    lat: 24.8322
+    lng: 67.1295
+    unityPosition: {x: 2032.1926, y: 0, z: -649.08875}
+    buildingDensity: 0.6
+    avgHeight: 11
+    maxHeight: 20
+    style: industrial
+  - id: dha
+    name: DHA
+    urdu: "\u0688\u06CC \u0627\u06CC\u0686 \u0627\u06D2"
+    group: 3
+    lat: 24.8058
+    lng: 67.0612
+    unityPosition: {x: 652.48334, y: 0, z: -1233.9332}
+    buildingDensity: 0.62
+    avgHeight: 14
+    maxHeight: 36
+    style: coastal
+  - id: clifton
+    name: Clifton
+    urdu: "\u06A9\u0644\u0641\u0679\u0646"
+    group: 3
+    lat: 24.8138
+    lng: 67.0299
+    unityPosition: {x: 20.200722, y: 0, z: -1056.7076}
+    buildingDensity: 0.68
+    avgHeight: 20
+    maxHeight: 50
+    style: coastal
+  - id: sea_view
+    name: Sea View
+    urdu: "\u0633\u06CC \u0648\u06CC\u0648"
+    group: 3
+    lat: 24.7945
+    lng: 67.0372
+    unityPosition: {x: 167.666, y: 0, z: -1484.2644}
+    buildingDensity: 0.34
+    avgHeight: 12
+    maxHeight: 26
+    style: coastal
+  - id: manora
+    name: Manora Island
+    urdu: "\u0645\u0646\u0648\u0691\u06C1 \u062C\u0632\u06CC\u0631\u06C1"
+    group: 3
+    lat: 24.798
+    lng: 66.9735
+    unityPosition: {x: -1119.12, y: 0, z: -1406.7283}
+    buildingDensity: 0.3
+    avgHeight: 9
+    maxHeight: 16
+    style: coastal
+  - id: port_qasim
+    name: Port Qasim
+    urdu: "\u067E\u0648\u0631\u0679 \u0642\u0627\u0633\u0645"
+    group: 3
+    lat: 24.781
+    lng: 67.274
+    unityPosition: {x: 4951.1973, y: 0, z: -1783.3326}
+    buildingDensity: 0.36
+    avgHeight: 11
+    maxHeight: 22
+    style: industrial
+  npcContacts:
+  - id: npc_chaiwala
+    name: Ustad Rasheed
+    role: "Chaiwala \xB7 Empress Market"
+    district: 0
+    lat: 24.8613
+    lng: 67.0285
+    unityPosition: {x: -8.080289, y: 0, z: -4.43064}
+    headingRad: 4.712389
+    shirtColor: {r: 0.95, g: 0.93, b: 0.88, a: 1}
+    lines:
+    - "Assalam-o-Alaikum bhai! Real Karachi streets are wide open now \u2014 grab the Mehran and head down Preedy Street."
+    - Burns Road food deliveries pay fast rupees if you know the turns.
+    missionId: story_chai_run
+  - id: npc_mechanic
+    name: Bilal Mechanic
+    role: "Auto Specialist \xB7 Burns Road"
+    district: 3
+    lat: 24.8576
+    lng: 67.0188
+    unityPosition: {x: -204.0273, y: 0, z: -86.397484}
+    headingRad: 1.8849556
+    shirtColor: {r: 0.15, g: 0.37, b: 0.52, a: 1}
+    lines:
+    - Need a Honda Civic or W-11 Mini Bus? Check the Garage once you save enough PKR.
+    - Teen Talwar down Clifton Road is a smooth cruise right now.
+    missionId: delivery_burns_food
+  - id: npc_courier
+    name: Tariq Bhai
+    role: "Dispatcher \xB7 Shahrah-e-Faisal"
+    district: 2
+    lat: 24.8616
+    lng: 67.0628
+    unityPosition: {x: 684.8045, y: 0, z: 2.21532}
+    headingRad: 4.712389
+    shirtColor: {r: 0.78, g: 0.29, b: 0.19, a: 1}
+    lines:
+    - Shahrah-e-Faisal stretches straight out toward Karsaz and Drigh Road!
+    - Try our expressway sprint challenge for a Rs. 5,500 bonus.
+    missionId: challenge_shahrah_sprint
+  - id: npc_dock
+    name: Captain Javed
+    role: "Harbor Master \xB7 Karachi Port"
+    district: 6
+    lat: 24.8392
+    lng: 66.9949
+    unityPosition: {x: -686.8246, y: 0, z: -494.01636}
+    headingRad: 1.5707964
+    shirtColor: {r: 0.11, g: 0.37, b: 0.29, a: 1}
+    lines:
+    - Cargo just cleared Native Jetty. Take it across Mai Kolachi toward Clifton and Shahrah-e-Faisal.
+    missionId: delivery_port_cargo
+  cashPickups:
+  - id: pk_1
+    lat: 24.8632
+    lng: 67.0294
+    unityPosition: {x: 10.100361, y: 0.8, z: 37.660442}
+    amount: 750
+  - id: pk_2
+    lat: 24.8548
+    lng: 67.0274
+    unityPosition: {x: -30.301085, y: 0.8, z: -148.42644}
+    amount: 750
+  - id: pk_3
+    lat: 24.8554
+    lng: 67.0196
+    unityPosition: {x: -187.86671, y: 0.8, z: -135.13452}
+    amount: 1000
+  - id: pk_4
+    lat: 24.8726
+    lng: 67.0398
+    unityPosition: {x: 220.18788, y: 0.8, z: 245.90053}
+    amount: 1500
+  - id: pk_5
+    lat: 24.8655
+    lng: 67.0752
+    unityPosition: {x: 935.29346, y: 0.8, z: 88.6128}
+    amount: 1250
+  - id: pk_6
+    lat: 24.8286
+    lng: 67.0334
+    unityPosition: {x: 90.90325, y: 0.8, z: -728.8403}
+    amount: 1200
+  - id: pk_7
+    lat: 24.7942
+    lng: 67.0372
+    unityPosition: {x: 167.666, y: 0.8, z: -1490.9104}
+    amount: 1500
+  - id: pk_8
+    lat: 24.83
+    lng: 66.9862
+    unityPosition: {x: -862.57086, y: 0.8, z: -697.8258}
+    amount: 1500
+  - id: pk_9
+    lat: 24.8726
+    lng: 66.9956
+    unityPosition: {x: -672.6841, y: 0.8, z: 245.90053}
+    amount: 1000
+  - id: pk_10
+    lat: 24.8495
+    lng: 66.9971
+    unityPosition: {x: -642.383, y: 0.8, z: -265.8384}
+    amount: 900
+  landmarks:
+  - label: EMPRESS MKT
+    lat: 24.8615
+    lng: 67.0289
+    unityPosition: {x: 0, y: 0, z: 0}
+  - label: MAZAR-E-QUAID
+    lat: 24.8754
+    lng: 67.0409
+    unityPosition: {x: 242.40868, y: 0, z: 307.92947}
+  - label: BURNS RD
+    lat: 24.8578
+    lng: 67.0185
+    unityPosition: {x: -210.08751, y: 0, z: -81.96684}
+  - label: METROPOLE
+    lat: 24.8512
+    lng: 67.0316
+    unityPosition: {x: 54.54195, y: 0, z: -228.17796}
+  - label: TEEN TALWAR
+    lat: 24.8286
+    lng: 67.0328
+    unityPosition: {x: 78.782814, y: 0, z: -728.8403}
+  - label: SEA VIEW
+    lat: 24.7942
+    lng: 67.0372
+    unityPosition: {x: 167.666, y: 0, z: -1490.9104}
+  - label: TOWER
+    lat: 24.8495
+    lng: 66.9965
+    unityPosition: {x: -654.5034, y: 0, z: -265.8384}
+  - label: PORT / KEAMARI
+    lat: 24.83
+    lng: 66.9862
+    unityPosition: {x: -862.57086, y: 0, z: -697.8258}
+  - label: NURSERY
+    lat: 24.8614
+    lng: 67.063
+    unityPosition: {x: 688.84467, y: 0, z: -2.21532}
+  - label: KARSAZ
+    lat: 24.8712
+    lng: 67.0908
+    unityPosition: {x: 1250.4247, y: 0, z: 214.88605}
+  - label: GURU MANDIR
+    lat: 24.8794
+    lng: 67.0432
+    unityPosition: {x: 288.87033, y: 0, z: 396.5423}
+  - label: LYARI
+    lat: 24.8726
+    lng: 66.9956
+    unityPosition: {x: -672.6841, y: 0, z: 245.90053}
+  stuntJumps:
+  - id: stunt_seaview
+    name: Sea View Launch
+    lat: 24.7945
+    lng: 67.0355
+    unityPosition: {x: 133.32477, y: 0, z: -1484.2644}
+    headingRad: 1.7278761
+    reward: 1800
+  - id: stunt_shahrah
+    name: Nursery Overpass Ramp
+    lat: 24.8634
+    lng: 67.0692
+    unityPosition: {x: 814.0891, y: 0, z: 42.09108}
+    headingRad: 1.7592919
+    reward: 2200
+  - id: stunt_karsaz
+    name: Karsaz Boulevard Jump
+    lat: 24.8682
+    lng: 67.0825
+    unityPosition: {x: 1082.7587, y: 0, z: 148.42644}
+    headingRad: 1.8221239
+    reward: 2400
+  - id: stunt_port
+    name: Native Jetty Crane Leap
+    lat: 24.8355
+    lng: 66.9915
+    unityPosition: {x: -755.507, y: 0, z: -575.9832}
+    headingRad: 0.25132728
+    reward: 2000
+  - id: stunt_mazar
+    name: Mazar Terrace Jump
+    lat: 24.8712
+    lng: 67.0372
+    unityPosition: {x: 167.666, y: 0, z: 214.88605}
+    headingRad: 2.8915927
+    reward: 1900
+  - id: stunt_burns
+    name: Fresco Street Boost
+    lat: 24.8568
+    lng: 67.0205
+    unityPosition: {x: -169.68607, y: 0, z: -104.12004}
+    headingRad: 4.24115
+    reward: 1750
+  speedTraps:
+  - id: trap_shahrah_1
+    name: Shahrah Nursery Cam
+    lat: 24.8618
+    lng: 67.0612
+    unityPosition: {x: 652.48334, y: 0, z: 6.6459603}
+    targetKmh: 95
+    reward: 900
+  - id: trap_shahrah_2
+    name: Baloch Colony Radar
+    lat: 24.8655
+    lng: 67.0752
+    unityPosition: {x: 935.29346, y: 0, z: 88.6128}
+    targetKmh: 110
+    reward: 1200
+  - id: trap_seaview
+    name: Edhi Ave Beach Cam
+    lat: 24.795
+    lng: 67.041
+    unityPosition: {x: 244.42874, y: 0, z: -1473.1879}
+    targetKmh: 90
+    reward: 950
+  - id: trap_clifton
+    name: Teen Talwar Radar
+    lat: 24.8286
+    lng: 67.0332
+    unityPosition: {x: 86.863106, y: 0, z: -728.8403}
+    targetKmh: 85
+    reward: 850
+  - id: trap_majinnah
+    name: M.A. Jinnah Speed Cam
+    lat: 24.8618
+    lng: 67.018
+    unityPosition: {x: -220.18788, y: 0, z: 6.6459603}
+    targetKmh: 75
+    reward: 750
+  - id: trap_port
+    name: Mai Kolachi Express Cam
+    lat: 24.8365
+    lng: 67.001
+    unityPosition: {x: -563.60016, y: 0, z: -553.83}
+    targetKmh: 95
+    reward: 1000
+  hospitalRespawns:
+  - id: hosp_jpmc
+    name: Jinnah Postgraduate Hospital
+    lat: 24.8522
+    lng: 67.0442
+    unityPosition: {x: 309.07104, y: 0, z: -206.02477}
+    headingRad: 3.1415927
+  - id: hosp_civil
+    name: Civil Hospital Saddar
+    lat: 24.8592
+    lng: 67.0102
+    unityPosition: {x: -377.7535, y: 0, z: -50.952362}
+    headingRad: 2.7415926
+  - id: hosp_southcity
+    name: Clifton South City Hospital
+    lat: 24.8192
+    lng: 67.0298
+    unityPosition: {x: 18.18065, y: 0, z: -937.0804}
+    headingRad: 4.712389
+  thanaRespawns:
+  - id: thana_preedy
+    name: Preedy Police Station
+    lat: 24.8602
+    lng: 67.0268
+    unityPosition: {x: -42.421516, y: 0, z: -28.79916}
+    headingRad: 3.1415927
+  - id: thana_clifton
+    name: Clifton Thana
+    lat: 24.824
+    lng: 67.0345
+    unityPosition: {x: 113.12405, y: 0, z: -830.745}
+    headingRad: 3.1415927
+  - id: thana_tipu
+    name: Shahrah-e-Faisal Thana
+    lat: 24.8635
+    lng: 67.0685
+    unityPosition: {x: 799.9486, y: 0, z: 44.3064}
+    headingRad: 1.5707964

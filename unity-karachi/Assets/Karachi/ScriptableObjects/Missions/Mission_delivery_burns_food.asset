@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0072b74fa77f02b93c18509d535ff4f4, type: 3}
+  m_Name: Mission_delivery_burns_food
+  m_EditorClassIdentifier: Karachi.Core:Karachi.Core:MissionSO
+  id: delivery_burns_food
+  title: Burns Road BBQ Express
+  category: 1
+  district: 3
+  reward: 4200
+  timeLimitSeconds: 115
+  recommendedVehicle: 7
+  description: Rush piping-hot biryani from Burns Road past Metropole & Teen Talwar straight to Sea View.
+  checkpoints:
+  - lat: 24.8554
+    lng: 67.0196
+    unityPosition: {x: -187.86671, y: 0, z: -135.13452}
+    label: Food Order Pickup
+    radius: 10
+  - lat: 24.8505
+    lng: 67.027
+    unityPosition: {x: -38.381374, y: 0, z: -243.68521}
+    label: Metropole Junction
+    radius: 16
+  - lat: 24.8286
+    lng: 67.0328
+    unityPosition: {x: 78.782814, y: 0, z: -728.8403}
+    label: Teen Talwar
+    radius: 16
+  - lat: 24.7942
+    lng: 67.0372
+    unityPosition: {x: 167.666, y: 0, z: -1490.9104}
+    label: Sea View Drop-off
+    radius: 14

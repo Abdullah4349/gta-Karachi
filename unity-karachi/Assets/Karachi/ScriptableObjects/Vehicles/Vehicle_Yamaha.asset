@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00c81db17e4f0bf43a576237941f92eb, type: 3}
+  m_Name: Vehicle_Yamaha
+  m_EditorClassIdentifier: Karachi.Vehicles::Karachi.Vehicles.VehicleProfileSO
+  id: 5
+  displayName: Street 125
+  urduName: "\u0633\u0679\u0631\u06CC\u0679 125"
+  category: 1
+  price: 6500
+  description: Sporty 125cc street bike with sharp acceleration for Sea View speed runs.
+  defaultColor: {r: 0.11372549, g: 0.30588236, b: 0.6392157, a: 1}
+  palette:
+  - {r: 0.11372549, g: 0.30588236, b: 0.6392157, a: 1}
+  - {r: 0.81960785, g: 0.14901961, b: 0.17254902, a: 1}
+  - {r: 0.1254902, g: 0.14117648, b: 0.16078432, a: 1}
+  - {r: 0.9098039, g: 0.65882355, b: 0.14509805, a: 1}
+  length: 2.1
+  width: 0.78
+  height: 1.16
+  seatY: 0.82
+  chassisHalfExtents: {x: 0.36, y: 0.46, z: 0.96}
+  chassisOffsetY: 0.58
+  massKg: 185
+  centerOfMassY: -0.42
+  driveType: 1
+  diffLock: 0
+  enginePeakTorqueNm: 22
+  enginePeakForce: 2350
+  idleRpm: 1200
+  redlineRpm: 9200
+  gearRatios:
+  - 3.3
+  - 2.08
+  - 1.45
+  - 1.12
+  - 0.89
+  finalDrive: 4.35
+  reverseRatio: 2
+  engineBrakeStrength: 0.56
+  maxBrakeForce: 28
+  handbrakeForce: 32
+  hasAbs: 0
+  hasTractionControl: 0
+  maxSteerAngleDeg: 30.366762
+  ackermannFactor: 0
+  suspensionStiffness: 46
+  suspensionCompression: 5.6
+  suspensionRelaxation: 4.2
+  maxSuspensionTravel: 0.27
+  frictionSlip: 3.05
+  sideFrictionStiffness: 2.05
+  rollInfluence: 0.015
+  maxSpeedMs: 36
+  angularDamping: 0.74
+  linearDamping: 0.055
+  wheelBase: 1.44
+  trackWidth: 0.25
+  bikeLeanMaxRad: 0.52
+  wheels:
+  - id: F
+    localPosition: {x: 0, y: 0.48, z: 0.72}
+    isFront: 1
+    isDriven: 0
+    isSteered: 1
+    radius: 0.33
+    suspensionDistance: 0.28
+  - id: R
+    localPosition: {x: 0, y: 0.48, z: -0.7}
+    isFront: 0
+    isDriven: 1
+    isSteered: 0
+    radius: 0.33
+    suspensionDistance: 0.28
