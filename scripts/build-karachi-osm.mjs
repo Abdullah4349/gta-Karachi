@@ -787,27 +787,27 @@ async function main() {
     sectorSize: SECTOR_SIZE,
     regions: fetchedRegions,
     totals: {
-      roads: parsed.roads.length,
-      roadFragments: roadFragmentsWritten,
-      railways: parsed.railways.length,
-      railwayFragments: railwayFragmentsWritten,
-      waterways: parsed.waterways.length,
-      waterwayFragments: waterwayFragmentsWritten,
-      coastlines: parsed.coastlines.length,
-      coastlineFragments: coastlineFragmentsWritten,
-      buildings: parsed.buildings.length,
+      roads: totals.roads,
+      roadFragments: totals.roadFragments,
+      railways: totals.railways,
+      railwayFragments: totals.railwayFragments,
+      waterways: totals.waterways,
+      waterwayFragments: totals.waterwayFragments,
+      coastlines: totals.coastlines,
+      coastlineFragments: totals.coastlineFragments,
+      buildings: totals.buildings,
       buildingsWritten,
-      buildingsOmitted: parsed.buildings.length - buildingsWritten,
-      parks: parsed.parks.length,
-      water: parsed.water.length,
-      pois: parsed.pois.length,
+      buildingsOmitted: totals.buildings - buildingsWritten,
+      parks: totals.parks,
+      water: totals.water,
+      pois: totals.pois,
       sectors: manifestSectors.length,
     },
     coverage: {
-      mode: inputIdx !== -1 ? 'offline-extract' : (bbox ? 'bbox-tiles' : 'core-tiles'),
+      mode: ndjsonIdx !== -1 ? 'streaming-ndjson' : (inputIdx !== -1 ? 'offline-json' : (bbox ? 'bbox-tiles' : 'core-tiles')),
       requestedBounds: bbox,
       tileDegrees: bbox ? tileDegrees : null,
-      requestedTiles: inputIdx !== -1 ? 1 : fetchTiles.length,
+      requestedTiles: (inputIdx !== -1 || ndjsonIdx !== -1) ? 1 : fetchTiles.length,
       fetchedTiles: fetchedRegions.length,
       failedTiles: failedRegions,
       incomplete: failedRegions.length > 0,
@@ -819,8 +819,8 @@ async function main() {
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(
     `[osm] wrote ${manifestSectors.length} sectors + manifest.json to ${OUT_DIR} ` +
-    `(${buildingsWritten}/${parsed.buildings.length} buildings stored; ${roadFragmentsWritten} road, ` +
-    `${railwayFragmentsWritten} railway, ${waterwayFragmentsWritten} waterway and ${coastlineFragmentsWritten} coastline fragments)`
+    `(${buildingsWritten}/${totals.buildings} buildings stored; ${totals.roadFragments} road, ` +
+    `${totals.railwayFragments} railway, ${totals.waterwayFragments} waterway and ${totals.coastlineFragments} coastline fragments)`
   );
 }
 
