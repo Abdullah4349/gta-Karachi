@@ -266,7 +266,7 @@ function parseElements(elements) {
       const name = el.tags.name || el.tags['name:en'];
       const kind = el.tags.amenity || el.tags.historic || el.tags.tourism || el.tags.shop ||
         el.tags.railway || el.tags.public_transport || el.tags.healthcare || el.tags.aeroway ||
-        el.tags.leisure || el.tags.man_made || el.tags.emergency;
+        el.tags.leisure || el.tags.man_made || el.tags.emergency || el.tags.place;
       if (name && kind && typeof el.lat === 'number' && typeof el.lon === 'number') {
         const pt = wgs84ToLocal(el.lat, el.lon);
         pois.push({ id: `osm_p_${el.id}`, name: String(name), kind: String(kind), x: pt.x, z: pt.z });
@@ -298,7 +298,7 @@ function parseElements(elements) {
       .includes(String(tags.railway || '').toLowerCase());
     const poiKind = tags.amenity || tags.historic || tags.tourism || tags.shop ||
       tags.healthcare || tags.office || tags.craft || tags.emergency ||
-      tags.aeroway || tags.public_transport || tags.leisure || tags.man_made ||
+      tags.aeroway || tags.public_transport || tags.leisure || tags.man_made || tags.place ||
       (railwayPoi ? tags.railway : null);
     if (poiName && poiKind) {
       const center = pts.reduce((acc, p) => ({ x: acc.x + p.x, z: acc.z + p.z }), { x: 0, z: 0 });
