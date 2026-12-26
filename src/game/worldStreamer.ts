@@ -1,5 +1,5 @@
 /**
- * World Partition 500×500m Sector Streamer driven directly by OpenStreetMap roads,
+ * World Partition 500×500 Unity-unit Sector Streamer (~2.5×2.5km on the ground at WORLD_GEO_SCALE 0.20), driven directly by OpenStreetMap roads,
  * building footprints, IndexedDB-cached live Overpass tiles, and imported GeoJSON.
  *
  * High-density Karachi urbanism:
