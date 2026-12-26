@@ -18,7 +18,11 @@ namespace Karachi.UI
         public sealed class MapLabel
         {
             public Text label;
-            [Tooltip("World position in Unity coordinates (+X east, +Z north).")]
+            public string districtName;
+            [Tooltip("When enabled, this normalized north-up position is read from the atlas manifest.")]
+            public bool useNormalizedPosition = true;
+            public Vector2 normalizedPosition;
+            [Tooltip("World position in Unity coordinates (+X east, +Z north), used when normalized position is disabled.")]
             public Vector3 worldPosition;
         }
 
@@ -27,7 +31,9 @@ namespace Karachi.UI
 
         [Header("Map")]
         public GameObject mapPanel;
+        public CanvasGroup mapCanvasGroup;
         public RawImage mapImage;
+        public TextAsset atlasMetadata;
         [Tooltip("World bounds: X=minX, Y=maxX, Z=minZ, W=maxZ (Unity world coordinates).")]
         public Vector4 worldBounds = new Vector4(-1000f, 1000f, -1000f, 1000f);
         public bool showMapOnStart;
@@ -46,12 +52,36 @@ namespace Karachi.UI
         public bool HasDestination { get; private set; }
         public Vector3 Destination { get; private set; }
 
+        [Serializable]
+        private sealed class AtlasMetadata
+        {
+            public AtlasWorldBounds worldBounds;
+            public AtlasDistrictLabel[] districtLabels;
+        }
+
+        [Serializable]
+        private sealed class AtlasWorldBounds
+        {
+            public float minX;
+            public float maxX;
+            public float minZ;
+            public float maxZ;
+        }
+
+        [Serializable]
+        private sealed class AtlasDistrictLabel
+        {
+            public string name;
+            public float[] normalized;
+        }
+
         private RectTransform _mapRect;
 
         private void Awake()
         {
             if (mapImage == null) mapImage = GetComponent<RawImage>();
             _mapRect = mapImage != null ? mapImage.rectTransform : transform as RectTransform;
+            LoadAtlasMetadata();
 
             SetMapVisible(showMapOnStart);
             RefreshDistrictLabels();
@@ -67,10 +97,25 @@ namespace Karachi.UI
         public void SetMapVisible(bool visible)
         {
             IsVisible = visible;
-            if (mapPanel != null)
+            if (mapCanvasGroup != null)
+            {
+                mapCanvasGroup.alpha = visible ? 1f : 0f;
+                mapCanvasGroup.interactable = visible;
+                mapCanvasGroup.blocksRaycasts = visible;
+            }
+            else if (mapPanel != null)
+            {
                 mapPanel.SetActive(visible);
-            else
-                gameObject.SetActive(visible);
+            }
+            else if (mapImage != null)
+            {
+                // Keep this controller alive so another UI button can reopen the map.
+                mapImage.enabled = visible;
+                if (playerMarker != null) playerMarker.gameObject.SetActive(visible);
+                if (destinationMarker != null) destinationMarker.gameObject.SetActive(visible && HasDestination);
+                foreach (MapLabel item in districtLabels ?? Array.Empty<MapLabel>())
+                    if (item?.label != null) item.label.gameObject.SetActive(visible);
+            }
         }
 
         public void ToggleMap()
@@ -175,6 +220,38 @@ namespace Karachi.UI
                 rect.yMin + normalized.y * rect.height);
         }
 
+        private void LoadAtlasMetadata()
+        {
+            if (atlasMetadata == null) return;
+            AtlasMetadata metadata = JsonUtility.FromJson<AtlasMetadata>(atlasMetadata.text);
+            if (metadata?.worldBounds != null)
+            {
+                worldBounds = new Vector4(
+                    metadata.worldBounds.minX,
+                    metadata.worldBounds.maxX,
+                    metadata.worldBounds.minZ,
+                    metadata.worldBounds.maxZ);
+            }
+
+            if (metadata?.districtLabels == null) return;
+            foreach (MapLabel item in districtLabels ?? Array.Empty<MapLabel>())
+            {
+                if (item == null || string.IsNullOrEmpty(item.districtName)) continue;
+                for (int i = 0; i < metadata.districtLabels.Length; i++)
+                {
+                    AtlasDistrictLabel label = metadata.districtLabels[i];
+                    if (label == null || !string.Equals(label.name, item.districtName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (label.normalized != null && label.normalized.Length >= 2)
+                    {
+                        item.normalizedPosition = new Vector2(label.normalized[0], label.normalized[1]);
+                        item.useNormalizedPosition = true;
+                    }
+                    break;
+                }
+            }
+        }
+
         private void RefreshDistrictLabels()
         {
             if (_mapRect == null || districtLabels == null) return;
@@ -182,7 +259,9 @@ namespace Karachi.UI
             foreach (MapLabel item in districtLabels)
             {
                 if (item == null || item.label == null) continue;
-                Vector2 normalized = WorldToMapNormalized(item.worldPosition);
+                Vector2 normalized = item.useNormalizedPosition
+                    ? item.normalizedPosition
+                    : WorldToMapNormalized(item.worldPosition);
                 item.label.rectTransform.anchoredPosition = new Vector2(
                     rect.xMin + normalized.x * rect.width,
                     rect.yMin + normalized.y * rect.height);
