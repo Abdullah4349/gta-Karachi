@@ -146,7 +146,7 @@ namespace Karachi.Gameplay
             if (!_showControls) return;
 
             const float panelWidth = 326f;
-            const float panelHeight = 326f;
+            const float panelHeight = 350f;
             float scale = Mathf.Clamp(Screen.width / 1500f, 0.78f, 1f);
             Rect panel = new Rect(16f, 16f, panelWidth * scale, panelHeight * scale);
 
@@ -202,7 +202,7 @@ namespace Karachi.Gameplay
             y += 4f * scale;
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "CAMERA", section);
             y += lineHeight;
-            DrawControlLine(line, scale, ref y, "Hold Right Mouse + Move", "Look around");
+            DrawControlLine(line, scale, ref y, "Hold RMB + Mouse", "Look around");
             DrawControlLine(line, scale, ref y, "C", "Cycle camera view (" + preset + ")");
             DrawControlLine(line, scale, ref y, "F1", "Show / hide this guide");
 
