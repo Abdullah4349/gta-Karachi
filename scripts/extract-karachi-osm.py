@@ -266,6 +266,59 @@ def piece_osm_id(source_id: int, piece_index: int) -> int:
     return -((abs(int(source_id)) * 1000) + piece_index + 1)
 
 
+def polygon_has_valid_courtyards(polygon: Any) -> bool:
+    """Require every interior ring to be strictly contained by its exterior shell."""
+    from shapely.geometry import Polygon
+
+    if polygon.is_empty or not polygon.is_valid:
+        return False
+    shell = Polygon(polygon.exterior)
+    if shell.is_empty or not shell.is_valid:
+        return False
+    for interior in polygon.interiors:
+        hole = Polygon(interior)
+        if hole.is_empty or not hole.is_valid or not shell.contains(hole):
+            return False
+    return True
+
+
+def repair_clipped_polygons(geometry: Any, stats: dict[str, int]) -> list[Any]:
+    """Repair clip-created shell/hole contacts with GEOS buffer(0), or reject the feature."""
+    from shapely.geometry import Polygon
+
+    candidate = geometry
+    if candidate.is_empty:
+        return []
+    if not candidate.is_valid:
+        stats["polygonTopologyRepairAttempts"] += 1
+        candidate = candidate.buffer(0)
+    if candidate.is_empty or not candidate.is_valid:
+        stats["polygonTopologyRejected"] += 1
+        return []
+
+    repaired_parts: list[Any] = []
+    for part in polygon_parts(candidate):
+        current = part
+        if not polygon_has_valid_courtyards(current):
+            stats["polygonTopologyRepairAttempts"] += 1
+            current = current.buffer(0)
+        if current.is_empty or not current.is_valid:
+            stats["polygonTopologyRejected"] += 1
+            return []
+
+        subparts = polygon_parts(current)
+        if not subparts:
+            stats["polygonTopologyRejected"] += 1
+            return []
+        for subpart in subparts:
+            if not polygon_has_valid_courtyards(subpart):
+                stats["polygonTopologyRejected"] += 1
+                return []
+            repaired_parts.append(subpart)
+
+    return repaired_parts
+
+
 def emit_clipped_way(
     emit: Any,
     source_id: int,
@@ -299,7 +352,10 @@ def emit_clipped_way(
         if not geometry.is_valid:
             geometry = geometry.buffer(0)
         clipped = geometry.intersection(boundary)
-        parts = polygon_parts(clipped)
+        parts = repair_clipped_polygons(clipped, stats)
+        if not parts:
+            stats["waysClippedAway"] += 1
+            return 0
         serialized_parts = []
         for part in parts:
             exterior = [
@@ -385,6 +441,8 @@ def convert_pbf_to_osm_ndjson(
         "multipolygonAreas": 0,
         "outerRings": 0,
         "innerRingsPreserved": 0,
+        "polygonTopologyRepairAttempts": 0,
+        "polygonTopologyRejected": 0,
         "waysMissingGeometry": 0,
         "waysClippedAway": 0,
         "waysSplitByBoundary": 0,
