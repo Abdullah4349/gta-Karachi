@@ -404,6 +404,9 @@ def convert_pbf_to_osm_ndjson(
                 if len(points) < 2:
                     stats["waysMissingGeometry"] += 1
                     continue
+                if is_polygon_feature(tags) and not obj.is_closed():
+                    stats["waysMissingGeometry"] += 1
+                    continue
                 is_area = obj.is_closed() and is_polygon_feature(tags)
                 written = emit_clipped_way(
                     emit, int(obj.id), tags, points, boundary, stats, force_polygon=is_area
