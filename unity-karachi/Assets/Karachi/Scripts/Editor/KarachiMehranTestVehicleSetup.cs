@@ -232,8 +232,7 @@ namespace Karachi.Editor
 
                 JointSpring spring = wheelCollider.suspensionSpring;
                 spring.spring = profile.suspensionStiffness * profile.massKg * 0.45f;
-                float dampingSetting = (profile.suspensionCompression + profile.suspensionRelaxation) * 0.5f;
-                spring.damper = dampingSetting * profile.massKg * 0.75f;
+                spring.damper = profile.suspensionCompression * profile.massKg * 0.25f;
                 spring.targetPosition = 0.5f;
                 wheelCollider.suspensionSpring = spring;
 
