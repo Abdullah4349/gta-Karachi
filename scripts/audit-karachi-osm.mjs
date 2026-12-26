@@ -39,8 +39,13 @@ const extent = {
   minLat: Infinity, maxLat: -Infinity,
   minLng: Infinity, maxLng: -Infinity,
 };
-let roadPointsOutsideSector = 0;
-let roadPointsChecked = 0;
+const linePointStats = {
+  roads: { outside: 0, checked: 0 },
+  railways: { outside: 0, checked: 0 },
+  waterways: { outside: 0, checked: 0 },
+  coastlines: { outside: 0, checked: 0 },
+};
+let storedRoadVertices = 0;
 
 function addCoordinate(x, threeZ, origin, scale) {
   if (!Number.isFinite(x) || !Number.isFinite(threeZ)) return;
@@ -67,22 +72,23 @@ function nearSectorEdge(value, min, max, tolerance = 1.0) {
   return value >= min - tolerance && value <= max + tolerance;
 }
 
-function checkRoadBounds(road, entry, sectorSize) {
+function checkLineBounds(line, entry, sectorSize, kind) {
   const half = sectorSize * 0.5;
   const minX = entry.sx * sectorSize - half;
   const maxX = entry.sx * sectorSize + half;
   const minZ = entry.sz * sectorSize - half;
   const maxZ = entry.sz * sectorSize + half;
 
-  for (const p of road?.points ?? []) {
+  for (const p of line?.points ?? []) {
     if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
-    roadPointsChecked++;
+    linePointStats[kind].checked++;
     if (
       !nearSectorEdge(p.x, minX, maxX) ||
       !nearSectorEdge(p.z, minZ, maxZ)
     ) {
-      roadPointsOutsideSector++;
+      linePointStats[kind].outside++;
     }
+    if (kind === 'roads') storedRoadVertices++;
   }
 }
 
@@ -138,7 +144,7 @@ for (const entry of manifest.sectors) {
 
   for (const kind of ['roads', 'railways', 'waterways', 'coastlines']) {
     for (const feature of sector[kind] ?? []) {
-      checkRoadBounds(feature, entry, sectorSize);
+      checkLineBounds(feature, entry, sectorSize, kind);
       visitPoints(feature, (x, z) => addCoordinate(x, z, origin, scale));
     }
   }
@@ -189,9 +195,22 @@ if (omittedBuildings > 0) {
     `Building loss: manifest reports ${expectedBuildings}, but sector files store ${stored.buildings}; ${omittedBuildings} are missing.`,
   );
 }
-if (roadPointsOutsideSector > 0) {
+const linePointsOutsideTotal = Object.values(linePointStats)
+  .reduce((sum, item) => sum + item.outside, 0);
+if (linePointsOutsideTotal > 0) {
+  for (const [kind, stats] of Object.entries(linePointStats)) {
+    if (stats.outside > 0) {
+      warnings.push(
+        `${kind} geometry is not sector-clipped: ${stats.outside}/${stats.checked} points lie outside their assigned sector (1-unit edge tolerance).`,
+      );
+    }
+  }
+}
+
+const expectedSourceRoadVertices = Number(manifest.totals?.roadVertices ?? 0);
+if (expectedSourceRoadVertices > 0 && storedRoadVertices < expectedSourceRoadVertices) {
   warnings.push(
-    `Road geometry is not sector-clipped: ${roadPointsOutsideSector}/${roadPointsChecked} road points lie outside their assigned sector (1-unit edge tolerance).`,
+    `Road vertices were dropped: source ways contain ${expectedSourceRoadVertices}, but sector road fragments contain only ${storedRoadVertices} points.`,
   );
 }
 if (manifest.coverage?.incomplete) {
@@ -228,7 +247,12 @@ console.log(
 console.log(
   `Approx. feature envelope: lat ${fmt(extent.minLat)}..${fmt(extent.maxLat)}, lng ${fmt(extent.minLng)}..${fmt(extent.maxLng)}`,
 );
-console.log(`Road centerline points outside assigned sector: ${roadPointsOutsideSector}/${roadPointsChecked}`);
+for (const [kind, stats] of Object.entries(linePointStats)) {
+  console.log(`${kind} points outside assigned sector: ${stats.outside}/${stats.checked}`);
+}
+console.log(
+  `Source road vertices preserved: ${storedRoadVertices} stored fragment points >= ${expectedSourceRoadVertices} source vertices`
+);
 
 for (const message of errors) console.error(`ERROR: ${message}`);
 for (const message of warnings) console.warn(`WARNING: ${message}`);
