@@ -324,7 +324,8 @@ function parseElements(elements) {
         : widthForClass(hw);
       const layerNum = Number(tags.layer);
       const layer = Number.isFinite(layerNum) ? Math.max(-2, Math.min(3, Math.round(layerNum))) : 0;
-      const simp = simplifyPolyline(pts, 20);
+      // Preserve every OSM road vertex. Intermediate OSM nodes often encode
+      // real junctions; uniformly simplifying long ways disconnects the route graph.
       roads.push({
         id: `osm_r_${el.id}`,
         name: String(tags.name || tags['name:en'] || hw),
@@ -338,7 +339,7 @@ function parseElements(elements) {
         ...(tags.tunnel && tags.tunnel !== 'no' ? { tunnel: true } : {}),
         ...(layer !== 0 ? { layer } : {}),
         ...(junction ? { junction } : {}),
-        points: simp,
+        points: pts,
         minX: b.minX,
         maxX: b.maxX,
         minZ: b.minZ,
