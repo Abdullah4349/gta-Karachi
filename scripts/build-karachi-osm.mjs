@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Reproducible OpenStreetMap Extractor & 500m Sector Partitioner for Karachi Streets.
+ * Reproducible OpenStreetMap Extractor & 500-Unity-unit Sector Partitioner for Karachi Streets.
  *
  * Uses the exact same projection as src/game/geoCoords.ts:
  *   Origin: Empress Market (24.8615° N, 67.0289° E)
  *   WORLD_GEO_SCALE = 0.20 (+X = East, -Z = North, +Z = South)
- *   SECTOR_SIZE = 500m (center at sx * 500, sz * 500)
+ *   SECTOR_SIZE = 500 Unity units (2,500 real-world metres at WORLD_GEO_SCALE 0.20; center at sx * 500, sz * 500)
  *
  * Data source:
  *   Official OpenStreetMap API v0.6 JSON (https://api.openstreetmap.org/api/0.6/map.json)
@@ -393,7 +393,7 @@ async function main() {
       `${parsed.parks.length} parks, ${parsed.water.length} water, ${parsed.pois.length} POIs`
   );
 
-  // Partition into 500m sectors matching worldStreamer.ts
+  // Partition into 500 Unity-unit sectors (~2.5km real-world each) matching GeoProjection.WorldToSector().
   const sectorMap = new Map();
   const ensure = (x, z) => {
     const { sx, sz, key } = getSectorKey(x, z);
