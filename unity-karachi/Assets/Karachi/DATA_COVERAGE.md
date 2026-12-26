@@ -1,53 +1,59 @@
-# Greater Karachi OSM Coverage and Build Pipeline
+# Greater Karachi OSM Coverage and Build Report
 
-Audit baseline: 2026-12-26, from the committed main branch before the
-feature/greater-karachi-osm-expansion changes. The new district-boundary
-extractor is documented below; its output must still pass the build audit
-before it is treated as the active Unity map.
+**Dataset build:** 2026-12-26  
+**Unity project:** Unity 6.7.1 LTS (6000.7.1f1)  
+**Feature branch:** feature/greater-karachi-osm-expansion  
+**Dataset commit:** b138954f3e5204583c5e3b8858c697c12bfdf1df
 
-## 1. Existing committed dataset (baseline)
+This report distinguishes the old central-city extract from the new seven-district
+OSM build. The new data is committed under Assets/Karachi/Data/Osm/; the
+browser game's public/assets/osm/ data and browser game implementation were
+not replaced.
 
-The current Unity OSM manifest has 20 sectors and identifies 13 source tiles
-focused on Empress Market/Saddar, M.A. Jinnah Road, Tower/Chundrigar,
-Kharadar/Mithadar, Lyari, the western Karachi Port area, Clifton/Teen Talwar,
-Clifton Block 4 and the Sea View promenade.
+## 1. Active committed Greater Karachi dataset
 
-| Feature | Original manifest count |
-|---|---:|
-| Road ways | 4,538 |
-| Building footprints parsed | 10,554 |
-| Building footprints stored in sector files | 4,903 |
-| Parks | 512 |
-| Water polygons | 6 |
-| POIs | 4,113 |
-| Sectors | 20 |
+The new data was extracted from the Geofabrik Pakistan OSM PBF, clipped against
+the union of seven OSM district polygons, partitioned into Unity's 500-unit
+sectors, and checked by the strict dataset auditor.
 
-The original extractor silently capped individual sectors at 900 buildings.
-That means **5,651 parsed building footprints are absent** from the committed
-20-sector data. The manifest's original totals.buildings describes parsed
-source features, not the number persisted in the sector JSON files.
+| Feature | OSM source features | Stored in sector data |
+|---|---:|---:|
+| Road ways | 102,944 | 115,388 clipped road fragments |
+| Building footprints | 100,853 | 100,853 |
+| Railway ways | 481 | 642 clipped fragments |
+| Waterway lines | 1,065 | 1,579 clipped fragments |
+| Coastline ways | 97 | 261 clipped fragments |
+| Parks/open spaces | 3,208 | 3,208 |
+| Water polygons | 276 | 276 |
+| Land-use polygons | 1,889 | 1,889 |
+| Named points of interest | 37,972 | 37,972 |
+| Unity sectors | — | **657** |
+
+**Building loss: 0.** The previous hidden 900-building-per-sector cap has been
+removed. The 100,853 footprints parsed by the extractor are all written to
+sector data.
 
 The stored feature envelope is approximately:
 
-- Latitude: **24.77874° N to 24.88828° N**
-- Longitude: **66.97661° E to 67.05437° E**
-- Approximately **7.9 km east-west by 12.2 km north-south**
+- Latitude: **24.47507° N to 25.66383° N**
+- Longitude: **66.30810° E to 67.55538° E**
+- Approximately **126 km east-west by 132 km north-south**
 
-This is a feature-data envelope, not a city boundary. The current committed
-sector files do not demonstrate coverage of Orangi, North Nazimabad, Federal B
-Area, Gulshan-e-Iqbal, Gulistan-e-Jauhar, Korangi, Landhi, Shah Faisal Town,
-Malir, Port Qasim or other outer settlements.
+This is the envelope of the mapped features, not a claim that every location
+inside it has complete OSM coverage. The selected OSM boundary union extends
+from 66.286231° E to 67.582775° E and 24.427352° N to 25.676796° N. The
+extractor clips OSM features to the actual union polygons; the envelope is
+only a convenient summary.
 
-## 2. Greater Karachi district boundary source
+## 2. Geographic boundary used
 
-The feature branch adds:
+The boundary snapshot is stored at:
 
-**Assets/Karachi/Data/Boundaries/karachi-districts.geojson**
+Assets/Karachi/Data/Boundaries/karachi-districts.geojson
 
-It contains seven OSM-derived district polygons and records their OSM relation
-IDs and snapshot metadata:
+It contains seven OSM-derived district relations:
 
-| District polygon | OSM relation |
+| District area | OSM relation |
 |---|---:|
 | West / Orangi | 16347667 |
 | Central / Nazimabad | 16349281 |
@@ -57,127 +63,172 @@ IDs and snapshot metadata:
 | Keamari | 16351022 |
 | Malir | 16351916 |
 
-The file identifies OpenStreetMap contributors as its source, declares ODbL 1.0
-and records a **2026-08-13** snapshot. Its own precision note says it is for
-administrative orientation, not cadastral or statistical measurement. It is a
-practical OSM coverage boundary for the game build, not a legal land-survey
-boundary. The official Commissioner Karachi area/maps page is a separate
-reference for the seven-district administrative structure:
+The boundary snapshot is dated **2026-08-13** and identifies OpenStreetMap
+contributors and ODbL 1.0. Its precision statement describes the polygons as
+administrative orientation boundaries, not cadastral or statistical survey
+data. They are a practical playable-world coverage boundary, not a legal
+land-survey boundary. The official Commissioner Karachi area/maps page is a
+separate source for the seven-district administrative structure:
 https://www.commissionerkarachi.gos.pk/area-maps.
 
-The union's coordinate envelope is approximately 66.28623° E to 67.58278° E
-and 24.42735° N to 25.67680° N. This is the boundary file's envelope, not a
-promise that every location inside it has mapped buildings or roads.
+The PBF used in this build was the Geofabrik Pakistan extract with
+Last-Modified Fri, 25 Dec 2026 23:38:23 GMT and verified MD5
+ba233ce4f0e97ecf443fb87f85261224. Source details are recorded in
+Assets/Karachi/Data/Osm/extract-metadata.json.
 
-## 3. New Greater Karachi extraction pipeline
+## 3. Sector integrity audit
 
-The feature branch adds a reproducible pipeline:
+The final build reports:
 
-1. **scripts/extract-karachi-osm.py** downloads the current Geofabrik Pakistan
-   OSM PBF (or accepts a supplied PBF), verifies the download's MD5 sidecar,
-   validates the seven OSM district relation IDs, unions the polygons with
-   Shapely and clips the PBF using osmium extract --strategy smart.
-2. PyOsmium reads the clipped PBF with node locations and area processing. It
-   writes line-delimited JSON (NDJSON) as a stream, rather than one giant
-   in-memory JSON array. A sidecar records the PBF URL/hash/timestamp, boundary
-   relations, source counts, attribution and license.
-3. **scripts/build-karachi-osm.mjs --input-ndjson** reads one source record at a
-   time and appends the relevant feature to stable Unity sectors.
-4. The builder clips road, railway, waterway and coastline linework to the
-   sector cell. It stores building footprints, parks/open space, water
-   polygons, land-use polygons and named POIs in the sector files.
-5. **scripts/audit-karachi-osm.mjs --strict** checks manifest/file counts,
-   buildings omitted, line-feature sector bounds, source totals, ODbL metadata
-   and orphan sector files before the output can be accepted.
+- **657** manifest sectors; the directory is regenerated from the manifest.
+- **100,853 / 100,853** building footprints stored; zero omitted.
+- **0 / 630,874** road centerline points outside their assigned sector cell.
+- No missing sector file or manifest/file count mismatch.
+- No feature geometry outside the selected district union's bounding envelope.
+- No failed fetch tiles; coverage metadata is marked complete for the selected
+  boundary extraction.
 
-The new Unity schema includes railway, waterway, coastline-reference and
-land-use collections. The sector baker builds combined railway and waterway
-ribbons; coastline references remain data for shoreline/terrain generation
-rather than being rendered as an arbitrary wide line. The baker also uses one
-combined static building mesh collider per sector instead of one collider
-GameObject for every building.
+The extractor's boundary-clipping metadata records 249 source ways split by
+the district boundary, 3 ways clipped away, 108,328 line pieces and 142,187
+polygon pieces. One named POI node outside the boundary was excluded. The
+strict auditor completed successfully:
 
-### Run locally (Linux, WSL or Git Bash environment)
+PASS: counts, files, sector assignments, and declared coverage checks are consistent.
 
-Install the command-line and Python dependencies:
+Roads, railways, waterways and coastline references are clipped again at
+sector boundaries. That preserves the common 500-unit Unity grid and avoids
+copying an entire long road into each intersected sector.
+
+## 4. Build pipeline
+
+The reproducible extraction pipeline is:
+
+1. scripts/extract-karachi-osm.py downloads (or accepts) a Geofabrik
+   Pakistan PBF, verifies the download checksum, validates the seven district
+   relation IDs, clips the PBF and writes streamed NDJSON plus source metadata.
+2. PyOsmium reads road, building, park, water, railway, coastline, land-use and
+   named POI geometry. Shapely clips lines and polygons to the district union.
+3. scripts/build-karachi-osm.mjs --input-ndjson streams source features into
+   stable Unity sectors. It splits line features at sector cells and does not
+   silently cap buildings.
+4. scripts/audit-karachi-osm.mjs --strict checks counts, sector bounds,
+   coverage metadata, building loss, ODbL attribution and orphan files.
+5. scripts/build-karachi-world-map.py creates a north-up map atlas from the
+   same sector data, with road hierarchy, parks, water, railways, coastline
+   references and district labels.
+6. The GitHub Actions workflow uploads the atlas/data artifact and commits the
+   audited Unity OSM data to the feature branch.
+
+To rebuild locally on Linux, WSL or Git Bash with Python and Node installed:
 
     sudo apt-get update
     sudo apt-get install -y osmium-tool
-    python -m pip install osmium shapely
-
-Run the extract, sector build and strict audit:
+    python -m pip install osmium shapely pillow
 
     python scripts/extract-karachi-osm.py --out-json build/karachi-districts.osm.ndjson --work-dir build/osm-work
-    node scripts/build-karachi-osm.mjs --input-ndjson build/karachi-districts.osm.ndjson --metadata build/karachi-districts.osm.ndjson.metadata.json --out-dir unity-karachi/Assets/Karachi/Data/Osm
-    node scripts/audit-karachi-osm.mjs --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
 
-**Warning:** The out-dir is a replacement build target. The builder
-regenerates that directory's manifest and sector JSONs; it does not merge a
-partial regional extract with older sector files. Build the full intended
-boundary before replacing the active Unity dataset.
+    node scripts/build-karachi-osm.mjs --input-ndjson build/karachi-districts.osm.ndjson --metadata build/karachi-districts.osm.ndjson.metadata.json --out-dir build/greater-karachi-osm
 
-### Run through GitHub Actions
+    node scripts/audit-karachi-osm.mjs --osm-dir build/greater-karachi-osm --strict
 
-The new workflow is
-.github/workflows/karachi-greater-osm-extract.yml. It is configured for a
-feature-branch push and manual dispatch. A manual run can optionally set
-commit_generated_data=true to commit the strictly audited manifest and
-sector files to the selected branch; by default the workflow uploads an
-artifact and does not replace the committed Unity dataset.
+    python scripts/build-karachi-world-map.py --osm-dir build/greater-karachi-osm --boundary unity-karachi/Assets/Karachi/Data/Boundaries/karachi-districts.geojson --output-png unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png --manifest-out build/greater-karachi-osm/map-manifest.json
 
-The workflow runs syntax checks, PBF extraction, NDJSON sector baking and the
-strict auditor before it uploads the artifact. It does not open Unity or run
-Play Mode tests.
+**Important:** --out-dir is a replacement build target, not a merge target.
+Build the whole selected district coverage before replacing the active Unity
+dataset. The browser game's default public/assets/osm/ path is preserved.
 
-## 4. Important limitations and remaining map work
+## 5. Unity integration
 
-- The new PBF extraction workflow must complete and the output must pass the
-  strict audit before the expanded sectors are installed into the Unity
-  project. The current 20 committed JSON files are still the original baseline
-  until that build output is committed.
-- OSM geometry quality varies by neighbourhood. A district polygon does not
-  imply that every street, building, footpath or industrial parcel is mapped.
-- OSM multipolygon inner rings are counted in extraction metadata but not
-  reconstructed into the current single-ring Unity polygon model. This can
-  simplify holes in parks, buildings, water and land-use polygons.
-- Coastline ways are retained as reference geometry. They are not yet converted
-  into a verified continuous ocean/terrain mesh for all seven districts.
-- Railway and waterway linework are included and their render ribbons are
-  generated by the sector baker. Dedicated station platforms, track sleepers,
-  bridges, culverts and underpasses still need detailed geometry and collision
-  review.
-- The current Unity UI has HUD/touch foundations; a fully interactive
-  geographic full-screen map, neighbourhood labels and route selection still
-  need to be implemented.
-- District-wide hero landmarks and unique meshes still need their own verified
-  position/model work.
-- The repository has not been compiled or opened in Unity by this cloud
-  workflow. Unity 6000.7.1f1 compilation, prefab baking, Play Mode, visual
-  shoreline inspection, driving across sectors, collision tests and frame-time
-  profiling must be performed in the Unity Editor.
+### Sector geometry
 
-## 5. Unity integration checklist
+The Editor baker now reads every sector in the manifest. It generates combined
+road/building meshes, optional combined static building colliders per sector,
+railway/waterway ribbons, OSM water-polygon meshes (when a water material is
+assigned), park meshes and the existing bridge/roundabout prefab. The World
+Streamer destroys out-of-range sector instances instead of retaining all
+visited sectors as inactive objects.
 
-After a strict data audit passes:
+After opening unity-karachi in Unity 6000.7.1f1:
 
-1. Open unity-karachi with Unity **6000.7.1f1**.
-2. Run Tools > Karachi > 3. Open OSM Sector Baker Window and bake every
-   sector listed in the generated manifest.
-3. Assign road, building, park, railway and waterway materials in the baker.
-4. Run Tools > Karachi > 6. Create & Bind World Streamer.
-5. Assign the player Transform to KarachiWorldStreamer.
-6. Verify road endpoints at adjacent sector borders, bridges/overpasses,
-   railway alignment, waterway height, building collisions, shoreline gaps,
-   sector unload/reload and vehicle handling in Play Mode.
-7. Only then consider the expanded map active and commit the generated prefab
-   and mesh assets according to the repository's asset-size policy.
+1. Let Unity import the updated OSM JSON and GreaterKarachiWorldMap.png.
+2. Run Tools > Karachi > 1. Configure URP & Physics Layers.
+3. Run Tools > Karachi > 2. Generate Default ScriptableObject Assets if the
+   ScriptableObject assets are not already present.
+4. Open Tools > Karachi > 3. Open OSM Sector Baker Window.
+5. Assign road, building, park, rail, waterway and water-polygon materials.
+6. Bake all OSM sectors. This creates Sector_x_z.prefab files under
+   Assets/Karachi/Prefabs/Sectors/.
+7. Run Tools > Karachi > 6. Create & Bind World Streamer.
+8. Assign the player Transform to KarachiWorldStreamer and save the scene.
 
-## 6. Attribution and licensing
+### Full-city map UI
 
-Keep the following with every redistributed OSM-derived dataset:
+The full-city atlas is:
+
+Assets/Karachi/Textures/GreaterKarachiWorldMap.png
+
+Its coordinate metadata is:
+
+Assets/Karachi/Data/Osm/map-manifest.json
+
+To create the interactive full-map UI in your gameplay scene:
+
+1. Create a Canvas and a map panel with a RawImage.
+2. Assign GreaterKarachiWorldMap.png to the RawImage texture and ensure
+   Raycast Target is enabled.
+3. Add KarachiWorldMapController to the same GameObject as the RawImage.
+4. Assign the map metadata JSON as a TextAsset to Atlas Metadata.
+5. Assign the player's Transform, a player marker, and a destination marker.
+   The marker RectTransforms should be children of the map RawImage and use
+   centered anchors.
+6. Assign the panel's CanvasGroup (recommended) or the map panel object.
+7. Add optional district label Text objects and set each label's district name
+   to match the map metadata.
+8. Connect a UI button to ToggleMap(). Connect the controller's
+   On Destination Selected UnityEvent to the navigation/mission system that
+   should respond to map clicks.
+
+The controller tracks the player location, displays the destination marker,
+and raises a world-coordinate destination event on map clicks. It does not yet
+draw a turn-by-turn route line or provide spoken directions; those require
+connecting a route service to the event. The existing RoadGraph A* foundation
+is available, but a city-scale runtime navigation service still needs profiling
+and integration.
+
+## 6. Known limitations and remaining production work
+
+- OSM coverage and feature detail vary by neighbourhood. A district boundary
+  does not imply every street, building, alley, footpath or parcel is mapped.
+- The boundary snapshot is for administrative orientation, not an official
+  cadastral or statistical survey.
+- PyOsmium recorded 362 inner rings across multipolygon features. The current
+  Unity polygon schema stores outer rings but does not reconstruct those holes;
+  this can simplify park, water and land-use geometry.
+- Coastline ways are stored and shown in the atlas, but are not yet converted
+  into a verified continuous 3D ocean floor/terrain/coastal mesh for the full
+  seven-district extent.
+- Land-use polygons are in the dataset and atlas; district-specific 3D zoning
+  styles and industrial/residential building treatments still need to be baked.
+- Railway and waterway ribbons are generated by the baker. Detailed stations,
+  rail sleepers, bridges, culverts and underpass collision still need review.
+- Unique hero models and verified scene placements for Empress Market,
+  Mazar-e-Quaid, Frere Hall, Mohatta Palace, Masjid-e-Tooba, Dolmen Mall,
+  Bahria Icon Tower and other landmarks remain separate art/placement work.
+- The existing Unity minimap is camera-based. The new full map controller
+  supports a live player marker and destination selection; a profiled,
+  city-scale pathfinding service and route visualization remain to be connected.
+- The repository's cloud workflow cannot run Unity Editor. The project has not
+  been compiled or opened in Unity here. Prefab baking, scene setup, Play Mode,
+  visual boundary checks, continuous driving across the expanded districts,
+  collider checks, streaming/memory tests and performance profiling must be
+  performed in Unity 6000.7.1f1.
+
+## 7. Licensing
+
+Keep the following with every redistributed OSM-derived dataset and atlas:
 
 - **© OpenStreetMap contributors**
 - **Open Database License (ODbL) 1.0**
 
-OSM copyright and license information: https://www.openstreetmap.org/copyright.
-Geofabrik extracts: https://download.geofabrik.de/asia/pakistan.html.
+OSM copyright and license information: https://www.openstreetmap.org/copyright.  
+Geofabrik Pakistan extract: https://download.geofabrik.de/asia/pakistan.html.
