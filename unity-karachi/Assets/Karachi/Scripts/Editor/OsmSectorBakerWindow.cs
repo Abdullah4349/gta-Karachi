@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Karachi.Core;
@@ -63,7 +64,13 @@ namespace Karachi.Editor
         {
             if (_styleLibrary == null)
                 _styleLibrary = KarachiBuildingStyleSetup.EnsureStyleAssets();
-            Directory.CreateDirectory(_outputFolder);
+            if (string.IsNullOrWhiteSpace(_outputFolder) || !_outputFolder.StartsWith("Assets/", StringComparison.Ordinal))
+            {
+                EditorUtility.DisplayDialog("Karachi OSM Baker",
+                    "Output Folder must be inside the Unity Assets directory.", "OK");
+                return;
+            }
+            EnsureAssetFolder(_outputFolder);
             EnsureAssetFolder("Assets/Karachi/GeneratedMeshes");
             var manifest = GeoJsonLoader.LoadManifest();
             if (manifest?.sectors == null)
@@ -75,6 +82,10 @@ namespace Karachi.Editor
             int groundLayer = LayerMask.NameToLayer("Ground");
             int bldgLayer = LayerMask.NameToLayer("Buildings");
 
+            int bakedCount = 0;
+            var failedSectors = new List<string>();
+            GameObject activeRoot = null;
+
             try
             {
                 for (int i = 0; i < manifest.sectors.Count; i++)
@@ -82,9 +93,14 @@ namespace Karachi.Editor
                     var entry = manifest.sectors[i];
                     EditorUtility.DisplayProgressBar("Baking Karachi OSM Sectors", entry.key, i / (float)manifest.sectors.Count);
                     var sector = GeoJsonLoader.LoadSector(entry);
-                    if (sector == null) continue;
+                    if (sector == null)
+                    {
+                        failedSectors.Add(entry.key + " (sector JSON could not be loaded)");
+                        continue;
+                    }
 
-                    var root = new GameObject($"Sector_{sector.sx}_{-sector.sz}");
+                    activeRoot = new GameObject($"Sector_{sector.sx}_{-sector.sz}");
+                    var root = activeRoot;
                     var roadsRoot = new GameObject("Roads");
                     roadsRoot.transform.SetParent(root.transform);
                     var bldgRoot = new GameObject("Buildings");
@@ -403,16 +419,45 @@ namespace Karachi.Editor
                     }
 
                     string prefabPath = $"{_outputFolder}/Sector_{sector.sx}_{-sector.sz}.prefab";
-                    PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                    var savedPrefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                    if (savedPrefab == null)
+                        failedSectors.Add(entry.key + " (PrefabUtility.SaveAsPrefabAsset returned null)");
+                    else
+                        bakedCount++;
                     DestroyImmediate(root);
+                    activeRoot = null;
                 }
-                AssetDatabase.SaveAssets();
-                AssetDatabase.Refresh();
-                Debug.Log($"[OsmSectorBaker] Baked {manifest.sectors.Count} Karachi sectors into {_outputFolder}");
+            }
+            catch (Exception exception)
+            {
+                failedSectors.Add("Bake aborted: " + exception.Message);
+                Debug.LogException(exception);
             }
             finally
             {
+                if (activeRoot != null) DestroyImmediate(activeRoot);
                 EditorUtility.ClearProgressBar();
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            if (failedSectors.Count == 0 && bakedCount == manifest.sectors.Count)
+            {
+                string message = "Successfully saved " + bakedCount + "/" + manifest.sectors.Count +
+                    " sector prefabs to " + _outputFolder + ".";
+                Debug.Log("[OsmSectorBaker] " + message);
+                EditorUtility.DisplayDialog("Karachi OSM Bake Complete", message, "OK");
+            }
+            else
+            {
+                Debug.LogError("[OsmSectorBaker] Saved " + bakedCount + "/" + manifest.sectors.Count +
+                    " sectors. Failures: " + failedSectors.Count + ".");
+                foreach (string failure in failedSectors)
+                    Debug.LogError("[OsmSectorBaker] " + failure);
+                EditorUtility.DisplayDialog("Karachi OSM Bake Incomplete",
+                    "Saved " + bakedCount + "/" + manifest.sectors.Count +
+                    " sector prefabs. Review [OsmSectorBaker] errors in the Console before binding the streamer.",
+                    "OK");
             }
         }
 
