@@ -95,6 +95,7 @@ namespace Karachi.GeoOsm
         public List<OsmBuilding> buildings = new List<OsmBuilding>();
         public List<OsmPolygonFeature> parks = new List<OsmPolygonFeature>();
         public List<OsmPolygonFeature> water = new List<OsmPolygonFeature>();
+        public List<OsmPolygonFeature> landuse = new List<OsmPolygonFeature>();
         public List<OsmLinearFeature> railways = new List<OsmLinearFeature>();
         public List<OsmLinearFeature> waterways = new List<OsmLinearFeature>();
         public List<OsmLinearFeature> coastlines = new List<OsmLinearFeature>();
@@ -115,6 +116,7 @@ namespace Karachi.GeoOsm
         public int buildings;
         public int parks;
         public int water;
+        public int landuse;
         public int railways;
         public int waterways;
         public int coastlines;
@@ -128,6 +130,7 @@ namespace Karachi.GeoOsm
         public int buildings;
         public int parks;
         public int water;
+        public int landuse;
         public int railways;
         public int waterways;
         public int coastlines;
