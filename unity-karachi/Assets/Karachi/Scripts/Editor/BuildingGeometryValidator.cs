@@ -33,6 +33,7 @@ namespace Karachi.Editor
             Run("Duplicate/collinear vertices", TestDuplicateVertices);
             Run("Self-intersection rejection", TestSelfIntersection);
             Run("Exterior/hole containment", TestInvalidHole);
+            Run("Collider component uses generated mesh and remains solid", TestColliderComponent);
             Run("Streamer lifecycle hooks", TestStreamerContract);
 
             string summary = "Building geometry validation complete.\n\nPassed: " + passed +
@@ -200,6 +201,29 @@ namespace Karachi.Editor
                 new Vector2(20,20), new Vector2(24,20), new Vector2(24,24), new Vector2(20,24)
             });
             return !BuildingPolygonSanitizer.TrySanitize(g, out _);
+        }
+
+        private static bool TestColliderComponent()
+        {
+            var geometry = Create("collider_component",
+                new Vector2(0,0), new Vector2(0,4), new Vector2(4,4), new Vector2(4,0));
+            Mesh mesh = null;
+            GameObject target = null;
+            try
+            {
+                mesh = BuildingColliderBuilder.Build(geometry, "fixture_collider_component");
+                if (!Valid(mesh, false)) return false;
+                target = new GameObject("fixture_collider_component");
+                var collider = target.AddComponent<MeshCollider>();
+                collider.sharedMesh = mesh;
+                collider.convex = false;
+                return collider.enabled && collider.sharedMesh == mesh && !collider.convex;
+            }
+            finally
+            {
+                if (target != null) UnityEngine.Object.DestroyImmediate(target);
+                Dispose(mesh);
+            }
         }
 
         private static bool TestStreamerContract()

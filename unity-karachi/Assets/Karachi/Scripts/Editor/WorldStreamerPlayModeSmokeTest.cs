@@ -9,19 +9,21 @@ using UnityEngine.SceneManagement;
 namespace Karachi.Editor
 {
     /// <summary>
-    /// Runs a sector load/unload/rebind cycle in a temporary additive scene.
-    /// It does not modify or save the user's active scene.
+    /// Isolated Play Mode sector lifecycle test. Creates a temporary additive scene, moves
+    /// a test player across sector boundaries, validates tier-owned collider/detail groups,
+    /// removes a runtime binding, and checks that all streamer instances are disposed.
     /// </summary>
     [InitializeOnLoad]
     public static class WorldStreamerPlayModeSmokeTest
     {
-        private const string ActiveKey = "Karachi.Buildings.StreamTest.Active";
-        private const string StepKey = "Karachi.Buildings.StreamTest.Step";
-        private const string TimeKey = "Karachi.Buildings.StreamTest.Time";
-        private const string ResultKey = "Karachi.Buildings.StreamTest.Result";
-        private const string PreviousSceneKey = "Karachi.Buildings.StreamTest.PreviousScene";
-        private const string RootName = "__Karachi_StreamTest_Root";
-        private const string PlayerName = "__Karachi_StreamTest_Player";
+        private const string ActiveKey = "Karachi.Buildings.StreamSmoke.Active";
+        private const string StepKey = "Karachi.Buildings.StreamSmoke.Step";
+        private const string TimeKey = "Karachi.Buildings.StreamSmoke.Time";
+        private const string ResultKey = "Karachi.Buildings.StreamSmoke.Result";
+        private const string PreviousSceneHandleKey = "Karachi.Buildings.StreamSmoke.PreviousSceneHandle";
+        private const string RootName = "__Karachi_StreamSmoke_Root";
+        private const string PlayerName = "__Karachi_StreamSmoke_Player";
+        private const string TemplateName = "__Karachi_StreamSmoke_Template";
 
         static WorldStreamerPlayModeSmokeTest()
         {
@@ -32,51 +34,46 @@ namespace Karachi.Editor
         }
 
         [MenuItem("Tools/Karachi/9. Run Sector Streaming Cycle Test (Play Mode)")]
-        public static void Run()
+        public static void StartTest()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                EditorUtility.DisplayDialog("Karachi Stream Test", "Exit Play Mode before starting this test.", "OK");
+                EditorUtility.DisplayDialog("Karachi Stream Test",
+                    "Exit Play Mode before starting the isolated streaming test.", "OK");
                 return;
             }
             if (EditorPrefs.GetBool(ActiveKey, false))
             {
-                EditorUtility.DisplayDialog("Karachi Stream Test", "A streaming test is already active.", "OK");
+                EditorUtility.DisplayDialog("Karachi Stream Test",
+                    "A streaming smoke test is already active.", "OK");
                 return;
             }
 
-            Scene previous = EditorSceneManager.GetActiveScene();
-            EditorPrefs.SetInt(PreviousSceneKey, previous.handle);
+            Scene previousScene = EditorSceneManager.GetActiveScene();
+            EditorPrefs.SetInt(PreviousSceneHandleKey, previousScene.handle);
             EditorPrefs.SetString(ResultKey, string.Empty);
             EditorPrefs.SetInt(StepKey, 0);
+            EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
 
             Scene testScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             EditorSceneManager.SetActiveScene(testScene);
 
-            int buildingLayer = LayerMask.NameToLayer("Buildings");
-            var template = new GameObject("__Karachi_StreamTest_Template");
-            var details = new GameObject("DetailProps");
-            details.transform.SetParent(template.transform, false);
+            var template = new GameObject(TemplateName);
+            var detailProps = new GameObject("DetailProps");
+            detailProps.transform.SetParent(template.transform, false);
             var detail = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            detail.name = "DetailProxy";
-            detail.transform.SetParent(details.transform, false);
-            var detailRenderer = detail.GetComponent<Renderer>();
+            detail.name = "DetailFixture";
+            detail.transform.SetParent(detailProps.transform, false);
+            var detailRenderer = detail.GetComponent<MeshRenderer>();
             if (detailRenderer != null) detailRenderer.enabled = false;
 
             var colliders = new GameObject("BuildingColliders");
             colliders.transform.SetParent(template.transform, false);
-            var collisionProxy = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            collisionProxy.name = "CollisionProxy";
-            collisionProxy.transform.SetParent(colliders.transform, false);
-            var collisionRenderer = collisionProxy.GetComponent<Renderer>();
-            if (collisionRenderer != null) collisionRenderer.enabled = false;
-            if (buildingLayer >= 0)
-            {
-                details.layer = buildingLayer;
-                detail.layer = buildingLayer;
-                colliders.layer = buildingLayer;
-                collisionProxy.layer = buildingLayer;
-            }
+            var colliderFixture = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            colliderFixture.name = "ColliderFixture";
+            colliderFixture.transform.SetParent(colliders.transform, false);
+            var colliderRenderer = colliderFixture.GetComponent<MeshRenderer>();
+            if (colliderRenderer != null) colliderRenderer.enabled = false;
             template.SetActive(false);
 
             var player = new GameObject(PlayerName);
@@ -95,27 +92,29 @@ namespace Karachi.Editor
 
             var entries = new List<WorldStreamer.SectorPrefabEntry>();
             for (int x = -3; x <= 4; x++)
+            {
                 entries.Add(new WorldStreamer.SectorPrefabEntry
                 {
                     coord = new Vector2Int(x, 0),
                     prefab = template
                 });
+            }
             streamer.sectorPrefabs = entries;
 
-            EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
             EditorPrefs.SetBool(ActiveKey, true);
-            Debug.Log("[Karachi Stream Test] Temporary scene created. Starting Play Mode checks.");
+            EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
+            Debug.Log("[Karachi Stream Test] Starting isolated Play Mode test across eight sector coordinates.");
             EditorApplication.EnterPlaymode();
         }
 
         private static void Tick()
         {
-            if (!EditorApplication.isPlaying || !EditorPrefs.GetBool(ActiveKey, false))
-                return;
+            if (!EditorApplication.isPlaying || !EditorPrefs.GetBool(ActiveKey, false)) return;
 
+            double now = EditorApplication.timeSinceStartup;
             int step = EditorPrefs.GetInt(StepKey, 0);
-            if (EditorApplication.timeSinceStartup - EditorPrefs.GetFloat(TimeKey, 0f) < 0.75)
-                return;
+            double started = EditorPrefs.GetFloat(TimeKey, 0f);
+            if (now - started < 0.75) return;
 
             try
             {
@@ -123,23 +122,23 @@ namespace Karachi.Editor
                 GameObject player = GameObject.Find(PlayerName);
                 if (root == null || player == null)
                 {
-                    Add("FAIL: temporary root or player disappeared.");
+                    Record("FAIL: temporary streamer root or player disappeared during Play Mode.");
                     ExitPlayMode();
                     return;
                 }
 
                 if (step == 0)
                 {
-                    Check(FindSector(root, "Sector_0_0") != null, "Near sector loaded");
+                    Check(FindSector(root, "Sector_0_0") != null, "center sector loaded");
                     Check(FindSector(root, "Sector_2_0") != null, "Mid sector loaded");
                     Check(FindSector(root, "Sector_3_0") != null, "Far sector loaded");
                     Check(FindSector(root, "Sector_4_0") == null, "outside-radius sector remains unloaded");
-                    Check(GroupActive(root, "Sector_0_0", "BuildingColliders"), "Near colliders active");
-                    Check(GroupActive(root, "Sector_0_0", "DetailProps"), "Near detail props active");
-                    Check(GroupActive(root, "Sector_2_0", "BuildingColliders"), "Mid colliders active");
-                    Check(!GroupActive(root, "Sector_2_0", "DetailProps"), "Mid detail props inactive");
-                    Check(!GroupActive(root, "Sector_3_0", "BuildingColliders"), "Far colliders inactive");
-                    CheckUnique(root, "initial load");
+                    Check(GroupActive(root, "Sector_0_0", "BuildingColliders"), "Near building colliders enabled");
+                    Check(GroupActive(root, "Sector_0_0", "DetailProps"), "Near details enabled");
+                    Check(GroupActive(root, "Sector_2_0", "BuildingColliders"), "Mid building colliders enabled");
+                    Check(!GroupActive(root, "Sector_2_0", "DetailProps"), "Mid details disabled");
+                    Check(!GroupActive(root, "Sector_3_0", "BuildingColliders"), "Far building colliders disabled");
+                    Check(CountSectorRoots(root) == 7, "exactly the expected seven sector instances loaded");
                     player.transform.position = new Vector3(1000f, 0f, 0f);
                     Advance(1);
                     return;
@@ -147,9 +146,9 @@ namespace Karachi.Editor
 
                 if (step == 1)
                 {
-                    Check(FindSector(root, "Sector_4_0") != null, "new sector loads after boundary crossing");
-                    Check(FindSector(root, "Sector_-3_0") == null, "distant sector unloads after boundary crossing");
-                    CheckUnique(root, "first crossing");
+                    Check(FindSector(root, "Sector_4_0") != null, "sector loads after crossing the edge");
+                    Check(FindSector(root, "Sector_-3_0") == null, "distant sector unloads after crossing");
+                    CheckUniqueSectorNames(root, "first boundary crossing");
                     player.transform.position = Vector3.zero;
                     Advance(2);
                     return;
@@ -157,9 +156,9 @@ namespace Karachi.Editor
 
                 if (step == 2)
                 {
-                    Check(FindSector(root, "Sector_-3_0") != null, "return crossing reloads previous sector");
+                    Check(FindSector(root, "Sector_-3_0") != null, "return crossing reloads prior sector");
                     Check(FindSector(root, "Sector_4_0") == null, "return crossing unloads distant sector");
-                    CheckUnique(root, "return crossing");
+                    CheckUniqueSectorNames(root, "return boundary crossing");
 
                     var streamer = root.GetComponent<WorldStreamer>();
                     if (streamer != null)
@@ -175,9 +174,9 @@ namespace Karachi.Editor
 
                 if (step == 3)
                 {
-                    Check(FindSector(root, "Sector_-3_0") == null, "runtime rebind removes unbound sector instance");
+                    Check(FindSector(root, "Sector_-3_0") == null, "runtime rebind removes retired sector instance");
                     var streamer = root.GetComponent<WorldStreamer>();
-                    if (streamer != null) UnityEngine.Object.Destroy(streamer);
+                    if (streamer != null) Destroy(streamer);
                     Advance(4);
                     return;
                 }
@@ -185,23 +184,23 @@ namespace Karachi.Editor
                 if (step == 4)
                 {
                     Check(CountSectorRoots(root) == 0, "streamer teardown destroys all owned sector instances");
-                    Add("Completed load, boundary crossing, unload, reload, rebind and teardown.");
+                    Record("Completed load, tier, boundary crossing, unload, rebind and teardown cycle.");
                     ExitPlayMode();
                 }
             }
             catch (Exception exception)
             {
-                Add("FAIL: " + exception);
+                Record("FAIL: exception during sector streaming test: " + exception);
                 ExitPlayMode();
             }
         }
 
-        private static void Check(bool condition, string message)
+        private static void Check(bool condition, string label)
         {
-            Add((condition ? "PASS: " : "FAIL: ") + message);
+            Record((condition ? "PASS: " : "FAIL: ") + label);
         }
 
-        private static void CheckUnique(GameObject root, string phase)
+        private static void CheckUniqueSectorNames(GameObject root, string phase)
         {
             var names = new HashSet<string>();
             bool unique = true;
@@ -225,29 +224,29 @@ namespace Karachi.Editor
 
         private static GameObject FindSector(GameObject root, string name)
         {
-            Transform result = root.transform.Find(name);
-            return result != null ? result.gameObject : null;
+            Transform child = root.transform.Find(name);
+            return child != null ? child.gameObject : null;
         }
 
-        private static bool GroupActive(GameObject root, string sector, string group)
+        private static bool GroupActive(GameObject root, string sectorName, string groupName)
         {
-            GameObject instance = FindSector(root, sector);
-            if (instance == null) return false;
-            Transform child = instance.transform.Find(group);
-            return child != null && child.gameObject.activeSelf;
+            GameObject sector = FindSector(root, sectorName);
+            if (sector == null) return false;
+            Transform group = sector.transform.Find(groupName);
+            return group != null && group.gameObject.activeSelf;
         }
 
-        private static void Advance(int step)
+        private static void Advance(int nextStep)
         {
-            EditorPrefs.SetInt(StepKey, step);
+            EditorPrefs.SetInt(StepKey, nextStep);
             EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
         }
 
-        private static void Add(string message)
+        private static void Record(string line)
         {
             string current = EditorPrefs.GetString(ResultKey, string.Empty);
-            EditorPrefs.SetString(ResultKey, string.IsNullOrEmpty(current) ? message : current + "\n" + message);
-            Debug.Log("[Karachi Stream Test] " + message);
+            EditorPrefs.SetString(ResultKey, string.IsNullOrEmpty(current) ? line : current + "\n" + line);
+            Debug.Log("[Karachi Stream Test] " + line);
         }
 
         private static void ExitPlayMode()
@@ -259,11 +258,14 @@ namespace Karachi.Editor
 
         private static void OnPlayModeChanged(PlayModeStateChange state)
         {
-            if (state != PlayModeStateChange.EnteredEditMode || !EditorPrefs.GetBool(ActiveKey, false))
+            if (state != PlayModeStateChange.EnteredEditMode ||
+                !EditorPrefs.GetBool(ActiveKey, false))
                 return;
 
-            int previousHandle = EditorPrefs.GetInt(PreviousSceneKey, -1);
-            Scene previous = previousHandle >= 0 ? SceneManager.GetSceneByHandle(previousHandle) : default;
+            int previousHandle = EditorPrefs.GetInt(PreviousSceneHandleKey, -1);
+            Scene previous = previousHandle >= 0
+                ? SceneManager.GetSceneByHandle(previousHandle)
+                : default;
             if (previous.IsValid() && previous.isLoaded)
                 EditorSceneManager.SetActiveScene(previous);
 
@@ -275,11 +277,13 @@ namespace Karachi.Editor
                     EditorSceneManager.CloseScene(testScene, true);
             }
 
-            string result = EditorPrefs.GetString(ResultKey, "FAIL: Play Mode exited before the test completed.");
+            string result = EditorPrefs.GetString(ResultKey,
+                "FAIL: Play Mode exited before the streaming cycle completed.");
             EditorPrefs.SetBool(ActiveKey, false);
             EditorPrefs.DeleteKey(StepKey);
             EditorPrefs.DeleteKey(TimeKey);
-            EditorPrefs.DeleteKey(PreviousSceneKey);
+            EditorPrefs.DeleteKey(PreviousSceneHandleKey);
+
             Debug.Log("[Karachi Stream Test] Final result:\n" + result);
             EditorUtility.DisplayDialog("Karachi Sector Streaming Test", result, "OK");
         }
