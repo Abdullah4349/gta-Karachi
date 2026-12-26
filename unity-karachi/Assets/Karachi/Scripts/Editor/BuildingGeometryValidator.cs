@@ -23,6 +23,7 @@ namespace Karachi.Editor
             Run("Concave irregular footprint", TestConcave);
             Run("Courtyard / interior hole", TestCourtyard);
             Run("Multi-part building", TestMultipart);
+            Run("Invalid multipart feature rejected atomically", TestMultipartFailureAtomicity);
             Run("Tight spacing", TestTightSpacing);
             Run("Sector boundary crossing", TestBoundaryCrossing);
             Run("Tall building", TestTallBuilding);
@@ -101,6 +102,20 @@ namespace Karachi.Editor
             });
             g.Parts.Add(second);
             return ValidateMeshes(g, 32f, 10f);
+        }
+
+        private static bool TestMultipartFailureAtomicity()
+        {
+            var g = Create("multipart_atomic",
+                new Vector2(0,0), new Vector2(0,4), new Vector2(4,4), new Vector2(4,0));
+            var invalid = new BuildingPolygonPart();
+            invalid.Outer.AddRange(new[]
+            {
+                new Vector2(10,0), new Vector2(14,4),
+                new Vector2(10,4), new Vector2(14,0)
+            });
+            g.Parts.Add(invalid);
+            return !BuildingPolygonSanitizer.TrySanitize(g, out _);
         }
 
         private static bool TestTightSpacing()

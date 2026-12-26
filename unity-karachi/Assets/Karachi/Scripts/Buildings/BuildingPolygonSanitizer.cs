@@ -56,14 +56,16 @@ namespace Karachi.Buildings
                 if (input == null)
                 {
                     Add(report, source.Id, "GEOMETRY_PART_NULL", "Null multipart component was rejected.");
-                    continue;
+                    if (report != null) report.RejectedFeatures++;
+                    return false;
                 }
 
                 var part = new BuildingPolygonPart();
                 if (!TryCleanRing(input.Outer, true, out var outer, out string outerError))
                 {
                     Add(report, source.Id, "GEOMETRY_OUTER_INVALID", "Part " + i + ": " + outerError);
-                    continue;
+                    if (report != null) report.RejectedFeatures++;
+                    return false;
                 }
                 part.Outer.AddRange(outer);
 
@@ -97,7 +99,11 @@ namespace Karachi.Buildings
                     part.Holes.Add(hole);
                 }
 
-                if (!holesValid) continue;
+                if (!holesValid)
+                {
+                    if (report != null) report.RejectedFeatures++;
+                    return false;
+                }
                 result.Parts.Add(part);
                 for (int p = 0; p < part.Outer.Count; p++)
                 {

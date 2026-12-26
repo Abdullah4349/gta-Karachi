@@ -77,9 +77,9 @@ namespace Karachi.Buildings
                 if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
                 {
                     report?.Add(new BuildingDiagnostic(geometry.Id, "COLLIDER_TRIANGULATION_FAILED",
-                        "Could not triangulate footprint for collision; collider part was omitted.",
+                        "Could not triangulate a multipart building component; the entire collision feature was rejected.",
                         BuildingDiagnosticSeverity.Error));
-                    continue;
+                    return new Mesh { name = meshName };
                 }
 
                 // Bottom cap is triangulated once; the upper surface is split along
@@ -398,8 +398,10 @@ namespace Karachi.Buildings
                 float eaveY = baseY + geometry.Height - (roof.Enabled ? roof.Height : 0f);
                 if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
                 {
-                    report?.Add(new BuildingDiagnostic(geometry.Id, "MESH_TRIANGULATION_FAILED", "Could not triangulate a valid polygon part with its holes; part was not emitted.", BuildingDiagnosticSeverity.Error));
-                    continue;
+                    report?.Add(new BuildingDiagnostic(geometry.Id, "MESH_TRIANGULATION_FAILED",
+                        "Could not triangulate a multipart building component; the entire render feature was rejected.",
+                        BuildingDiagnosticSeverity.Error));
+                    return new Mesh { name = meshName };
                 }
 
                 for (int t = 0; t < roofTriangles.Count; t += 3)
