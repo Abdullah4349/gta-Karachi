@@ -212,6 +212,125 @@ def coords_from_way(way: Any) -> list[dict[str, float]]:
         points.append({"lat": float(node.lat), "lon": float(node.lon)})
     return points
 
+def is_polygon_feature(tags: dict[str, str]) -> bool:
+    return (
+        "building" in tags
+        or "building:part" in tags
+        or tags.get("leisure") in {"park", "garden", "playground"}
+        or tags.get("landuse") in {
+            "grass", "recreation_ground", "forest", "meadow", "basin",
+            "industrial", "commercial", "residential", "retail", "port",
+            "railway", "quarry", "cemetery", "allotments", "farmland",
+        }
+        or tags.get("natural") in {"water", "wetland"}
+        or tags.get("waterway") == "riverbank"
+        or "water" in tags
+        or tags.get("area") == "yes"
+    )
+
+
+def line_parts(geometry: Any) -> list[Any]:
+    if geometry.is_empty:
+        return []
+    if geometry.geom_type == "LineString":
+        return [geometry]
+    if geometry.geom_type in {"MultiLineString", "GeometryCollection"}:
+        parts: list[Any] = []
+        for child in geometry.geoms:
+            parts.extend(line_parts(child))
+        return parts
+    return []
+
+
+def polygon_parts(geometry: Any) -> list[Any]:
+    if geometry.is_empty:
+        return []
+    if geometry.geom_type == "Polygon":
+        return [geometry]
+    if geometry.geom_type in {"MultiPolygon", "GeometryCollection"}:
+        parts: list[Any] = []
+        for child in geometry.geoms:
+            parts.extend(polygon_parts(child))
+        return parts
+    return []
+
+
+def piece_osm_id(source_id: int, piece_index: int) -> int:
+    if piece_index == 0:
+        return int(source_id)
+    return -((abs(int(source_id)) * 1000) + piece_index + 1)
+
+
+def emit_clipped_way(
+    emit: Any,
+    source_id: int,
+    tags: dict[str, str],
+    points: list[dict[str, float]],
+    boundary: Any,
+    stats: dict[str, int],
+    force_polygon: bool | None = None,
+) -> int:
+    """Clip one complete OSM way/outer ring to the district union before export."""
+    if len(points) < 2:
+        stats["waysMissingGeometry"] += 1
+        return 0
+
+    coordinates = [(point["lon"], point["lat"]) for point in points]
+    polygon_feature = is_polygon_feature(tags) if force_polygon is None else force_polygon
+
+    if polygon_feature:
+        if len(coordinates) < 4 or coordinates[0] != coordinates[-1]:
+            stats["waysMissingGeometry"] += 1
+            return 0
+        geometry = Polygon(coordinates)
+        if not geometry.is_valid:
+            geometry = geometry.buffer(0)
+        clipped = geometry.intersection(boundary)
+        parts = polygon_parts(clipped)
+        for index, part in enumerate(parts):
+            ring = [
+                {"lat": float(lat), "lon": float(lon)}
+                for lon, lat in part.exterior.coords
+            ]
+            if len(ring) < 4:
+                continue
+            emit({
+                "type": "way",
+                "id": piece_osm_id(source_id, index),
+                "tags": tags,
+                "geometry": ring,
+            })
+        if not parts:
+            stats["waysClippedAway"] += 1
+        if len(parts) > 1:
+            stats["waysSplitByBoundary"] += 1
+        stats["polygonPieces"] += len(parts)
+        return len(parts)
+
+    geometry = LineString(coordinates)
+    clipped = geometry.intersection(boundary)
+    parts = line_parts(clipped)
+    for index, part in enumerate(parts):
+        line = [
+            {"lat": float(lat), "lon": float(lon)}
+            for lon, lat in part.coords
+        ]
+        if len(line) < 2:
+            continue
+        emit({
+            "type": "way",
+            "id": piece_osm_id(source_id, index),
+            "tags": tags,
+            "geometry": line,
+        })
+    if not parts:
+        stats["waysClippedAway"] += 1
+    if len(parts) > 1:
+        stats["waysSplitByBoundary"] += 1
+    stats["linePieces"] += len(parts)
+    return len(parts)
+
+
 def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, int]:
     try:
         import osmium
