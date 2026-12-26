@@ -5,7 +5,7 @@ This directory is a genuine, modular **Unity 6 (6000.7.1f1) URP** project skelet
 > **Important Honesty Notice**: Unity Editor is not installed inside this web build container. No fake `.unity` scene YAML files have been generated, and Unity compilation / Android APK / Windows EXE builds have **not** been executed here. All JSON manifests, `.asmdef` files, copied OSM datasets, textures, and C# scripts have been structurally checked, and all Editor bakers are ready to run inside Unity 6 on your machine.
 
 ## Included Assets (Copied from Browser Game)
-- `Assets/Karachi/Data/Osm/manifest.json` + 657 sector JSON files covering 102,944 roads, 100,853 buildings, 3,208 parks, 276 water polygons, 1,889 land-use polygons, 481 railway ways, 1,065 waterways, 97 coastline ways, and 37,972 POIs (ODbL 1.0).
+- `Assets/Karachi/Data/Osm/manifest.json` + 657 sector JSON files covering 102,944 roads, 100,853 buildings, 3,208 parks, 276 water polygons, 1,889 land-use polygons, 481 railway ways, 1,065 waterways, 97 coastline ways, and 39,980 named POIs/place features (ODbL 1.0).
 - `Assets/Karachi/Textures/` — 12 seamless photographic JPEG textures.
 - `Assets/Karachi/Data/asset_manifest.json` — Original reference manifest showing missing GLB/HDR assets.
 
