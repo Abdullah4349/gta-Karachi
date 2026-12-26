@@ -52,6 +52,7 @@ namespace Karachi.Buildings
 
             var data = new VertexData();
             float baseY = geometry.BaseY;
+            float bottomY = baseY + Mathf.Clamp(geometry.MinHeight, 0f, Mathf.Max(0f, geometry.Height - 0.05f));
             float topY = baseY + geometry.Height;
             foreach (var part in geometry.Parts)
             {
@@ -67,12 +68,12 @@ namespace Karachi.Buildings
                     Vector2 b = roofPolygon[roofTriangles[t + 1]];
                     Vector2 c = roofPolygon[roofTriangles[t + 2]];
                     AddTriangle(data, new Vector3(a.x, topY, a.y), new Vector3(b.x, topY, b.y), new Vector3(c.x, topY, c.y), topY);
-                    AddTriangle(data, new Vector3(c.x, baseY, c.y), new Vector3(b.x, baseY, b.y), new Vector3(a.x, baseY, a.y), baseY);
+                    AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
-                AddWalls(data, part.Outer, baseY, topY);
+                AddWalls(data, part.Outer, bottomY, topY);
                 for (int h = 0; h < part.Holes.Count; h++)
-                    AddWalls(data, part.Holes[h], baseY, topY);
+                    AddWalls(data, part.Holes[h], bottomY, topY);
             }
 
             var mesh = new Mesh
@@ -86,7 +87,6 @@ namespace Karachi.Buildings
             mesh.SetTriangles(data.Triangles, 0, true);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            report?.GetType();
             if (report != null) report.RenderVertices += mesh.vertexCount;
             return mesh;
         }

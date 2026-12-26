@@ -17,7 +17,7 @@ namespace Karachi.Buildings
         public static bool TrySanitize(BuildingGeometry source, out BuildingGeometry clean, BuildingBuildReport report = null)
         {
             clean = null;
-            if (source == null || source.Parts.Count == 0)
+            if (source == null || source.Parts == null || source.Parts.Count == 0)
             {
                 report?.Add(new BuildingDiagnostic(source?.Id, "GEOMETRY_EMPTY", "Building has no polygon parts.", BuildingDiagnosticSeverity.Error));
                 return false;
@@ -34,7 +34,19 @@ namespace Karachi.Buildings
                 RoofHeight = source.RoofHeight
             };
 
-            if (report != null) report.InputParts += source.Parts.Count;
+            if (source.Height <= source.MinHeight + 0.05f || float.IsNaN(source.Height) || float.IsInfinity(source.Height))
+            {
+                Add(report, source.Id, "GEOMETRY_HEIGHT_INVALID", "Building height must exceed its minimum-height offset.");
+                if (report != null) report.RejectedFeatures++;
+                return false;
+            }
+            if (report != null)
+            {
+                report.InputParts += source.Parts.Count;
+                for (int i = 0; i < source.Parts.Count; i++)
+                    if (source.Parts[i] != null && source.Parts[i].Holes != null)
+                        report.InputHoles += source.Parts[i].Holes.Count;
+            }
             Bounds bounds = new Bounds();
             bool hasBounds = false;
 

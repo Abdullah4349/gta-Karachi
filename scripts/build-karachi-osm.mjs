@@ -111,7 +111,7 @@ function round1(n) {
 
 function parseHeightMeters(raw) {
   if (raw === undefined || raw === null || raw === '') return 0;
-  const match = String(raw).trim().toLowerCase().match(/^(-?\\d+(?:\\.\\d+)?)\\s*(m|meter|meters|metre|metres|ft|feet|foot)?/);
+  const match = String(raw).trim().toLowerCase().match(/^(-?\d+(?:\.\d+)?)\s*(m|meter|meters|metre|metres|ft|feet|foot)?/);
   if (!match) return 0;
   const value = Number(match[1]);
   if (!Number.isFinite(value) || value <= 0) return 0;
