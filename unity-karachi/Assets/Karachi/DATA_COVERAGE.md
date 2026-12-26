@@ -144,11 +144,14 @@ dataset. The browser game's default public/assets/osm/ path is preserved.
 ### Sector geometry
 
 The Editor baker now reads every sector in the manifest. It generates combined
-road/building meshes, optional combined static building colliders per sector,
-railway/waterway ribbons, OSM water-polygon meshes (when a water material is
-assigned), park meshes and the existing bridge/roundabout prefab. The World
-Streamer destroys out-of-range sector instances instead of retaining all
-visited sectors as inactive objects.
+road/building meshes, a simplified oriented-box building LOD for distant views,
+optional combined static building colliders per sector, railway/waterway
+ribbons, OSM water-polygon meshes (when a water material is assigned), park
+meshes and the existing bridge/roundabout prefab. Far streamed sectors force
+the simplified building LOD; near/mid sectors return to automatic LOD selection.
+Temporary per-feature meshes are released immediately after combination to
+limit Editor memory growth. The WorldStreamer destroys out-of-range sector
+instances instead of retaining all visited sectors as inactive objects.
 
 After opening unity-karachi in Unity 6000.7.1f1:
 
