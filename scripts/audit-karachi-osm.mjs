@@ -198,6 +198,22 @@ if (manifest.coverage?.incomplete) {
   warnings.push('The manifest marks the OSM extraction as incomplete because one or more tiles failed.');
 }
 
+const districtBounds = manifest.extractMetadata?.boundary?.bounds;
+if (districtBounds) {
+  const tolerance = 0.00005;
+  const outsideBoundaryBounds =
+    extent.minLng < districtBounds.west - tolerance ||
+    extent.maxLng > districtBounds.east + tolerance ||
+    extent.minLat < districtBounds.south - tolerance ||
+    extent.maxLat > districtBounds.north + tolerance;
+  if (outsideBoundaryBounds) {
+    warnings.push(
+      'Feature geometry extends beyond the seven-district union bounding envelope. ' +
+      'Review the PBF clipping step before installing this dataset.'
+    );
+  }
+}
+
 const fmt = (value) => Number.isFinite(value) ? value.toFixed(5) : 'n/a';
 console.log('Karachi OSM dataset audit');
 console.log(`Dataset: ${root}`);
