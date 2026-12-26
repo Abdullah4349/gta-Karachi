@@ -10,6 +10,7 @@ namespace Karachi.Buildings
         public BuildingCategory category;
         public Material[] baseMaterialVariants = new Material[2];
         public Material detailMaterial;
+        public Color detailTint = new Color(0.28f, 0.32f, 0.36f, 1f);
         public Color[] paletteTints = { Color.white, new Color(0.94f, 0.94f, 0.92f, 1f) };
         [Min(1.5f)] public float floorHeight = 3.2f;
         [Min(0.2f)] public float windowWidth = 1.1f;

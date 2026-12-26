@@ -20,6 +20,7 @@ namespace Karachi.Editor
         private Material _railMaterial;
         private Material _waterMaterial;
         private Material _bridgeMaterial;
+        private BuildingStyleLibrarySO _styleLibrary;
         private const bool BakeColliders = true;
         private string _outputFolder = "Assets/Karachi/Prefabs/Sectors";
 
@@ -43,6 +44,8 @@ namespace Karachi.Editor
             _railMaterial = (Material)EditorGUILayout.ObjectField("Rail Material", _railMaterial, typeof(Material), false);
             _waterMaterial = (Material)EditorGUILayout.ObjectField("Waterway Material", _waterMaterial, typeof(Material), false);
             _bridgeMaterial = (Material)EditorGUILayout.ObjectField("Bridge Material", _bridgeMaterial, typeof(Material), false);
+            _styleLibrary = (BuildingStyleLibrarySO)EditorGUILayout.ObjectField("Building Style Library", _styleLibrary, typeof(BuildingStyleLibrarySO), false);
+            if (_styleLibrary == null) _styleLibrary = AssetDatabase.LoadAssetAtPath<BuildingStyleLibrarySO>("Assets/Karachi/ScriptableObjects/Buildings/KarachiBuildingStyleLibrary.asset");
             EditorGUILayout.HelpBox("Physics colliders are baked for roads, buildings, parks and structures. Use Tools > Karachi > Buildings > Toggle Collider Debug to inspect them.", MessageType.Info);
             _outputFolder = EditorGUILayout.TextField("Output Folder", _outputFolder);
 
@@ -187,8 +190,27 @@ namespace Karachi.Editor
                         if (waterLayer >= 0) waterPolygonRoot.layer = waterLayer;
                     }
 
-                    // Bake Buildings through the shared runtime geometry contract.
-                    var bldgCombines = new List<CombineInstance>();
+                    // Bake buildings into deterministic category and palette buckets.
+                    // Only one combined base mesh and one combined facade mesh are rendered per bucket.
+                    var categoryOrder = new[]
+                    {
+                        BuildingCategory.Residential,
+                        BuildingCategory.Commercial,
+                        BuildingCategory.Industrial,
+                        BuildingCategory.Landmarks
+                    };
+                    var categoryBuckets = new Dictionary<BuildingCategory, List<CombineInstance>[]>();
+                    var facadeBuckets = new Dictionary<BuildingCategory, List<CombineInstance>>();
+                    foreach (var category in categoryOrder)
+                    {
+                        categoryBuckets[category] = new[]
+                        {
+                            new List<CombineInstance>(),
+                            new List<CombineInstance>()
+                        };
+                        facadeBuckets[category] = new List<CombineInstance>();
+                    }
+
                     var buildingGeometries = new List<BuildingGeometry>();
                     var buildingReport = new BuildingBuildReport();
                     buildingReport.InputFeatures = sector.buildings != null ? sector.buildings.Count : 0;
@@ -199,31 +221,89 @@ namespace Karachi.Editor
                             buildingReport.RejectedFeatures++;
                             continue;
                         }
+
+                        BuildingStyleProfile profile = _styleLibrary != null
+                            ? _styleLibrary.GetProfile(geometry.Category)
+                            : BuildingStyleProfile.CreateDefault(geometry.Category);
+                        int variant = BuildingStyleLibrarySO.GetDeterministicVariantIndex(geometry.Id);
                         var renderMesh = BuildingMeshBuilder.BuildRenderMesh(
                             geometry, sourceBuilding.id + "_Render", buildingReport);
-                        if (renderMesh.vertexCount > 0)
-                        {
-                            buildingGeometries.Add(geometry);
-                            bldgCombines.Add(new CombineInstance { mesh = renderMesh, transform = Matrix4x4.identity });
-                        }
-                        else
+                        if (renderMesh.vertexCount == 0)
                         {
                             buildingReport.RejectedFeatures++;
+                            continue;
+                        }
+
+                        buildingGeometries.Add(geometry);
+                        categoryBuckets[geometry.Category][variant].Add(
+                            new CombineInstance { mesh = renderMesh, transform = Matrix4x4.identity });
+
+                        var facadeMesh = BuildingFacadeBuilder.Build(
+                            geometry, profile, sourceBuilding.id + "_Facade");
+                        if (facadeMesh.vertexCount > 0)
+                            facadeBuckets[geometry.Category].Add(
+                                new CombineInstance { mesh = facadeMesh, transform = Matrix4x4.identity });
+                    }
+
+                    var lod0Renderers = new List<Renderer>();
+                    bool hasBuildingMesh = false;
+                    foreach (var category in categoryOrder)
+                    {
+                        var categoryRoot = new GameObject(category.ToString());
+                        categoryRoot.transform.SetParent(bldgRoot.transform, false);
+                        if (bldgLayer >= 0) categoryRoot.layer = bldgLayer;
+                        BuildingStyleProfile profile = _styleLibrary != null
+                            ? _styleLibrary.GetProfile(category)
+                            : BuildingStyleProfile.CreateDefault(category);
+
+                        for (int variant = 0; variant < 2; variant++)
+                        {
+                            var combines = categoryBuckets[category][variant];
+                            if (combines.Count == 0) continue;
+                            var categoryMesh = CombineMeshesAndRelease(
+                                combines, "Buildings_" + category + "_" + variant + "_" + sector.sx + "_" + (-sector.sz));
+                            categoryMesh = SaveMeshAsset(
+                                categoryMesh, "Buildings_" + category + "_" + variant + "_" + sector.sx + "_" + (-sector.sz));
+
+                            if (!hasGroundBounds) { groundBounds = categoryMesh.bounds; hasGroundBounds = true; }
+                            else groundBounds.Encapsulate(categoryMesh.bounds);
+                            hasBuildingMesh = true;
+
+                            var variantRoot = new GameObject("Palette_" + variant);
+                            variantRoot.transform.SetParent(categoryRoot.transform, false);
+                            if (bldgLayer >= 0) variantRoot.layer = bldgLayer;
+                            variantRoot.AddComponent<MeshFilter>().sharedMesh = categoryMesh;
+                            var renderer = variantRoot.AddComponent<MeshRenderer>();
+                            Material baseMaterial = profile.GetBaseMaterial(variant);
+                            renderer.sharedMaterial = baseMaterial != null ? baseMaterial : _buildingMaterial;
+                            if (_styleLibrary != null && renderer.sharedMaterial != null)
+                                BuildingStyleLibrarySO.ApplyTint(renderer, renderer.sharedMaterial, profile.GetTint(variant));
+                            lod0Renderers.Add(renderer);
+                        }
+
+                        var facadeCombines = facadeBuckets[category];
+                        if (facadeCombines.Count > 0)
+                        {
+                            var facadeMesh = CombineMeshesAndRelease(
+                                facadeCombines, "FacadeDetails_" + category + "_" + sector.sx + "_" + (-sector.sz));
+                            facadeMesh = SaveMeshAsset(
+                                facadeMesh, "FacadeDetails_" + category + "_" + sector.sx + "_" + (-sector.sz));
+                            var facadeRoot = new GameObject("FacadeDetails");
+                            facadeRoot.transform.SetParent(categoryRoot.transform, false);
+                            if (bldgLayer >= 0) facadeRoot.layer = bldgLayer;
+                            facadeRoot.AddComponent<MeshFilter>().sharedMesh = facadeMesh;
+                            var facadeRenderer = facadeRoot.AddComponent<MeshRenderer>();
+                            facadeRenderer.sharedMaterial = profile.detailMaterial != null
+                                ? profile.detailMaterial
+                                : _buildingMaterial;
+                            if (_styleLibrary != null && facadeRenderer.sharedMaterial != null)
+                                BuildingStyleLibrarySO.ApplyTint(facadeRenderer, facadeRenderer.sharedMaterial, profile.detailTint);
+                            lod0Renderers.Add(facadeRenderer);
                         }
                     }
-                    if (bldgCombines.Count > 0)
-                    {
-                        var bldgMesh = CombineMeshesAndRelease(
-                            bldgCombines, "Buildings_" + sector.sx + "_" + (-sector.sz));
-                        bldgMesh = SaveMeshAsset(bldgMesh, "Buildings_" + sector.sx + "_" + (-sector.sz));
-                        if (!hasGroundBounds) { groundBounds = bldgMesh.bounds; hasGroundBounds = true; }
-                        else groundBounds.Encapsulate(bldgMesh.bounds);
-                        var mf = bldgRoot.AddComponent<MeshFilter>();
-                        mf.sharedMesh = bldgMesh;
-                        var mr = bldgRoot.AddComponent<MeshRenderer>();
-                        mr.sharedMaterial = _buildingMaterial;
-                        if (bldgLayer >= 0) bldgRoot.layer = bldgLayer;
 
+                    if (hasBuildingMesh)
+                    {
                         var lowLodMesh = KarachiMeshBuilders.BuildBuildingLowLod(
                             sector.buildings, "BuildingsLow_" + sector.sx + "_" + (-sector.sz));
                         if (lowLodMesh.vertexCount > 0)
@@ -231,17 +311,17 @@ namespace Karachi.Editor
                             lowLodMesh = SaveMeshAsset(
                                 lowLodMesh, "BuildingsLow_" + sector.sx + "_" + (-sector.sz));
                             var lowLodRoot = new GameObject("BuildingsLowLOD");
-                            lowLodRoot.transform.SetParent(root.transform);
+                            lowLodRoot.transform.SetParent(bldgRoot.transform, false);
                             var lowFilter = lowLodRoot.AddComponent<MeshFilter>();
                             lowFilter.sharedMesh = lowLodMesh;
                             var lowRenderer = lowLodRoot.AddComponent<MeshRenderer>();
                             lowRenderer.sharedMaterial = _buildingMaterial;
                             if (bldgLayer >= 0) lowLodRoot.layer = bldgLayer;
 
-                            var lodGroup = root.AddComponent<LODGroup>();
+                            var lodGroup = bldgRoot.AddComponent<LODGroup>();
                             lodGroup.SetLODs(new[]
                             {
-                                new LOD(0.08f, new Renderer[] { mr }),
+                                new LOD(0.08f, lod0Renderers.ToArray()),
                                 new LOD(0.015f, new Renderer[] { lowRenderer }),
                                 new LOD(0.005f, new Renderer[0])
                             });
@@ -250,8 +330,7 @@ namespace Karachi.Editor
                             lodGroup.RecalculateBounds();
                         }
 
-                        // Always bake footprint-derived colliders. They are independent of
-                        // the render mesh and contain no per-building OBB proxy objects.
+                        // Exact OSM footprint collision is independent from render detail and palette.
                         var colliderCombines = new List<CombineInstance>();
                         for (int i = 0; i < buildingGeometries.Count; i++)
                         {
@@ -275,6 +354,7 @@ namespace Karachi.Editor
                             buildingCollider.enabled = true;
                         }
                     }
+
                     if (buildingReport.Diagnostics.Count > 0)
                     {
                         foreach (var diagnostic in buildingReport.Diagnostics)
