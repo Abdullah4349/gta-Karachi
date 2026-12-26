@@ -92,7 +92,7 @@ namespace Karachi.Editor
 
                     // Bake Roads
                     var roadCombines = new List<CombineInstance>();
-                    foreach (var r in sector.roads)
+                    foreach (var r in sector.roads ?? new List<OsmRoad>())
                     {
                         var m = KarachiMeshBuilders.BuildRoadRibbon(r, 0.04f);
                         if (m.vertexCount == 0) continue;
@@ -172,23 +172,12 @@ namespace Karachi.Editor
 
                     // Bake Buildings
                     var bldgCombines = new List<CombineInstance>();
-                    foreach (var b in sector.buildings)
+                    foreach (var b in sector.buildings ?? new List<OsmBuilding>())
                     {
-                        if (b.polygon != null && b.polygon.Count >= 3)
-                        {
-                            var m = KarachiMeshBuilders.BuildExtrudedPolygon(b.polygon, b.h, 0f, b.id);
-                            if (m.vertexCount > 0) bldgCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
-                        }
-                        if (_bakeColliders)
-                        {
-                            var boxGo = new GameObject(b.id);
-                            boxGo.transform.SetParent(colRoot.transform);
-                            boxGo.transform.position = b.CenterUnity(b.h * 0.5f);
-                            boxGo.transform.rotation = Quaternion.Euler(0f, -b.rotationY * Mathf.Rad2Deg, 0f);
-                            if (bldgLayer >= 0) boxGo.layer = bldgLayer;
-                            var bc = boxGo.AddComponent<BoxCollider>();
-                            bc.size = new Vector3(Mathf.Max(2f, b.w), Mathf.Max(3f, b.h), Mathf.Max(2f, b.d));
-                        }
+                        if (b.polygon == null || b.polygon.Count < 3) continue;
+                        var m = KarachiMeshBuilders.BuildExtrudedPolygon(b.polygon, b.h, 0f, b.id);
+                        if (m.vertexCount > 0)
+                            bldgCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
                     }
                     if (bldgCombines.Count > 0)
                     {
@@ -202,11 +191,20 @@ namespace Karachi.Editor
                         var mr = bldgRoot.AddComponent<MeshRenderer>();
                         mr.sharedMaterial = _buildingMaterial;
                         if (bldgLayer >= 0) bldgRoot.layer = bldgLayer;
+
+                        // One combined static collider per sector avoids thousands of
+                        // individual BoxCollider GameObjects in dense urban districts.
+                        if (_bakeColliders)
+                        {
+                            if (bldgLayer >= 0) colRoot.layer = bldgLayer;
+                            var buildingCollider = colRoot.AddComponent<MeshCollider>();
+                            buildingCollider.sharedMesh = bldgMesh;
+                        }
                     }
 
                     // Bake Parks (as ground overlays inside DetailProps)
                     var parkCombines = new List<CombineInstance>();
-                    foreach (var pk in sector.parks)
+                    foreach (var pk in sector.parks ?? new List<OsmPolygonFeature>())
                     {
                         if (pk.polygon == null || pk.polygon.Count < 3) continue;
                         var m = KarachiMeshBuilders.BuildExtrudedPolygon(pk.polygon, 0.14f, 0f, pk.id);
