@@ -57,7 +57,7 @@ namespace Karachi.Editor
                 return;
             }
 
-            var streamer = UnityEngine.Object.FindFirstObjectByType<WorldStreamer>();
+            var streamer = UnityEngine.Object.FindAnyObjectByType<WorldStreamer>();
             GameObject target;
             if (streamer == null)
             {
