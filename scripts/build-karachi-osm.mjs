@@ -430,7 +430,13 @@ function parseElements(elements) {
         : [{ outer: rawPts, holes: [] }];
       const projectClosedRing = (ring) => {
         if (!Array.isArray(ring)) return [];
-        const projected = ring.map((point) => wgs84ToLocal(point.lat, point.lon));
+        // Preserve source precision for building boundaries. The generic projection rounds
+        // to 0.1 Unity units for lightweight line features; rounding a closed building ring
+        // can collapse short edges or turn a valid narrow courtyard into a self-intersection.
+        const projected = ring.map((point) => ({
+          x: (point.lon - KARACHI_ORIGIN.lng) * METRES_PER_DEG_LNG * WORLD_GEO_SCALE,
+          z: -(point.lat - KARACHI_ORIGIN.lat) * METRES_PER_DEG_LAT * WORLD_GEO_SCALE,
+        }));
         if (projected.length > 2 &&
             Math.hypot(projected[0].x - projected[projected.length - 1].x,
               projected[0].z - projected[projected.length - 1].z) < 0.05) {

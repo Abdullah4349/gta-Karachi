@@ -60,6 +60,8 @@ const buildingPlacementStats = {
   invalidParts: 0,
 };
 const seenBuildingIds = new Set();
+const invalidBuildingDetails = [];
+const invalidHoleDetails = [];
 
 function addCoordinate(x, threeZ, origin, scale) {
   if (!Number.isFinite(x) || !Number.isFinite(threeZ)) return;
@@ -115,41 +117,94 @@ function checkLineBounds(line, entry, sectorSize, kind) {
 }
 
 function validateRing(input) {
-  if (!Array.isArray(input) || input.length < 3) return { valid: false, points: [] };
+  if (!Array.isArray(input) || input.length < 3)
+    return { valid: false, points: [], reason: "missing or fewer than three input coordinates" };
+
   const points = [];
-  for (const item of input) {
+  for (let i = 0; i < input.length; i++) {
+    const item = input[i];
     const x = Number(item?.x), z = Number(item?.z);
-    if (!Number.isFinite(x) || !Number.isFinite(z)) return { valid: false, points: [] };
-    if (points.length === 0 || Math.hypot(points[points.length-1].x-x, points[points.length-1].z-z) > 0.01)
-      points.push({x,z});
+    if (!Number.isFinite(x) || !Number.isFinite(z))
+      return { valid: false, points: [], reason: "non-finite coordinate at point " + i };
+    if (points.length === 0 ||
+        Math.hypot(points[points.length - 1].x - x, points[points.length - 1].z - z) > 0.005)
+      points.push({ x, z });
   }
-  if (points.length > 2 && Math.hypot(points[0].x-points[points.length-1].x, points[0].z-points[points.length-1].z) <= 0.01)
+
+  if (points.length > 2 &&
+      Math.hypot(points[0].x - points[points.length - 1].x,
+        points[0].z - points[points.length - 1].z) <= 0.005)
     points.pop();
-  if (points.length < 3) return { valid: false, points };
-  const unique = new Set(points.map(p => p.x.toFixed(2)+','+p.z.toFixed(2)));
-  let areaTwice = 0;
-  for (let i=0;i<points.length;i++) {
-    const a=points[i], b=points[(i+1)%points.length];
-    areaTwice += a.x*b.z-b.x*a.z;
-  }
-  if (unique.size < 3 || Math.abs(areaTwice)*0.5 < 0.05) return { valid:false, points };
-  for (let i=0;i<points.length;i++) {
-    const a=points[i], b=points[(i+1)%points.length];
-    for (let j=i+1;j<points.length;j++) {
-      if (j===i || j===(i+1)%points.length || (j+1)%points.length===i) continue;
-      const c=points[j], d=points[(j+1)%points.length];
-      if (segmentsCross(a,b,c,d)) return { valid:false, points };
+
+  // Remove redundant collinear vertices after coordinate projection/rounding.
+  let changed = true;
+  while (changed && points.length >= 3) {
+    changed = false;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[(i + points.length - 1) % points.length];
+      const b = points[i];
+      const c = points[(i + 1) % points.length];
+      const cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+      const scale = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z));
+      if (Math.abs(cross) <= 0.0005 * scale) {
+        points.splice(i, 1);
+        changed = true;
+        break;
+      }
     }
   }
-  return { valid:true, points };
+
+  if (points.length < 3)
+    return { valid: false, points, reason: "ring collapsed after duplicate/collinear cleanup" };
+
+  const unique = new Set(points.map(p => p.x.toFixed(3) + "," + p.z.toFixed(3)));
+  let areaTwice = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    areaTwice += a.x * b.z - b.x * a.z;
+  }
+  if (unique.size < 3)
+    return { valid: false, points, reason: "fewer than three unique vertices" };
+  if (Math.abs(areaTwice) * 0.5 < 0.02)
+    return { valid: false, points, reason: "degenerate area " + (Math.abs(areaTwice) * 0.5).toFixed(4) };
+
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    for (let j = i + 1; j < points.length; j++) {
+      if (j === i || j === (i + 1) % points.length || (j + 1) % points.length === i)
+        continue;
+      const c = points[j], d = points[(j + 1) % points.length];
+      if (segmentsCross(a, b, c, d))
+        return { valid: false, points, reason: "self-intersection between edges " + i + " and " + j };
+    }
+  }
+  return { valid: true, points, reason: null };
 }
 
-function segmentsCross(a,b,c,d) {
-  const cross=(p,q,r)=>(q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x);
-  const abC=cross(a,b,c), abD=cross(a,b,d), cdA=cross(c,d,a), cdB=cross(c,d,b);
-  const eps=0.0001;
-  return ((abC>eps && abD< -eps)||(abC< -eps && abD>eps)) &&
-    ((cdA>eps && cdB< -eps)||(cdA< -eps && cdB>eps));
+function segmentsCross(a, b, c, d) {
+  const cross = (p, q, r) => (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
+  const abC = cross(a, b, c), abD = cross(a, b, d);
+  const cdA = cross(c, d, a), cdB = cross(c, d, b);
+  const eps = 0.0001;
+  const proper =
+    ((abC > eps && abD < -eps) || (abC < -eps && abD > eps)) &&
+    ((cdA > eps && cdB < -eps) || (cdA < -eps && cdB > eps));
+  if (proper) return true;
+  const on = (p, q, r) =>
+    r.x >= Math.min(p.x, q.x) - eps && r.x <= Math.max(p.x, q.x) + eps &&
+    r.z >= Math.min(p.z, q.z) - eps && r.z <= Math.max(p.z, q.z) + eps;
+  return (Math.abs(abC) <= eps && on(a, b, c)) ||
+    (Math.abs(abD) <= eps && on(a, b, d)) ||
+    (Math.abs(cdA) <= eps && on(c, d, a)) ||
+    (Math.abs(cdB) <= eps && on(c, d, b));
+}
+
+function ringsIntersect(a, b) {
+  for (let i = 0; i < a.length; i++)
+    for (let j = 0; j < b.length; j++)
+      if (segmentsCross(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length]))
+        return true;
+  return false;
 }
 
 function pointInRing(point, ring) {
@@ -206,6 +261,12 @@ function inspectBuildingPlacement(building, entry, sectorSize) {
     if (!outerCheck.valid) {
       buildingPlacementStats.invalidParts++;
       buildingPlacementStats.invalidPolygons++;
+      invalidBuildingDetails.push({
+        id,
+        sector: entry.sx + "," + entry.sz,
+        part: partIndex,
+        reason: outerCheck.reason
+      });
       return;
     }
     for (const point of outerCheck.points) {
@@ -220,8 +281,18 @@ function inspectBuildingPlacement(building, entry, sectorSize) {
       buildingPlacementStats.holeRings++;
       const hole = Array.isArray(holeValue) ? holeValue : (holeValue?.points ?? []);
       const holeCheck = validateRing(hole);
-      if (!holeCheck.valid || holeCheck.points.some(point => !pointInRing(point, outerCheck.points))) {
+      const outside = holeCheck.valid &&
+        (holeCheck.points.some(point => !pointInRing(point, outerCheck.points)) ||
+          ringsIntersect(holeCheck.points, outerCheck.points));
+      if (!holeCheck.valid || outside) {
         buildingPlacementStats.invalidHoleRings++;
+        invalidHoleDetails.push({
+          id,
+          sector: entry.sx + "," + entry.sz,
+          part: partIndex,
+          hole: buildingPlacementStats.holeRings,
+          reason: !holeCheck.valid ? holeCheck.reason : "courtyard ring is outside or touches the exterior boundary"
+        });
         continue;
       }
     }
@@ -497,6 +568,13 @@ for (const [kind, stats] of Object.entries(linePointStats)) {
 console.log(
   `Source road vertices preserved: ${storedRoadVertices} stored fragment points >= ${expectedSourceRoadVertices} source vertices`
 );
+
+for (const detail of invalidBuildingDetails.slice(0, 100))
+  console.error("INVALID_BUILDING_FEATURE: " + JSON.stringify(detail));
+for (const detail of invalidHoleDetails.slice(0, 100))
+  console.error("INVALID_BUILDING_HOLE: " + JSON.stringify(detail));
+if (invalidBuildingDetails.length > 100 || invalidHoleDetails.length > 100)
+  console.error("Additional invalid geometry details truncated after 100 entries per type.");
 
 for (const message of errors) console.error(`ERROR: ${message}`);
 for (const message of warnings) console.warn(`WARNING: ${message}`);
