@@ -28,6 +28,7 @@ namespace Karachi.Editor
             Run("Sector boundary crossing", TestBoundaryCrossing);
             Run("Tall building", TestTallBuilding);
             Run("Gabled roof", () => TestRoof(BuildingRoofType.Gabled));
+            Run("Gabled roof has closed end infill", TestGableEndFaces);
             Run("Pitched roof", () => TestRoof(BuildingRoofType.Pitched));
             Run("Hipped roof", () => TestRoof(BuildingRoofType.Hipped));
             Run("Duplicate/collinear vertices", TestDuplicateVertices);
@@ -176,6 +177,50 @@ namespace Karachi.Editor
                     Mathf.Abs(render.bounds.max.y - collision.bounds.max.y) < 0.01f;
             }
             finally { Dispose(render); Dispose(collision); }
+        }
+
+        private static bool TestGableEndFaces()
+        {
+            var geometry = Create("gabled_end_faces",
+                new Vector2(-6,-4), new Vector2(-6,4),
+                new Vector2(6,4), new Vector2(6,-4));
+            geometry.Height = 12f;
+            geometry.RoofType = BuildingRoofType.Gabled;
+            geometry.RoofHeight = 2f;
+
+            Mesh render = null;
+            Mesh collision = null;
+            try
+            {
+                if (!BuildPair(geometry, out render, out collision)) return false;
+                int renderGables = CountGableEndTriangles(render, -6f, 6f, 10f, 12f);
+                int collisionGables = CountGableEndTriangles(collision, -6f, 6f, 10f, 12f);
+                return renderGables == 2 && collisionGables == 2;
+            }
+            finally { Dispose(render); Dispose(collision); }
+        }
+
+        private static int CountGableEndTriangles(Mesh mesh, float minX, float maxX, float eaveY, float ridgeY)
+        {
+            Vector3[] vertices = mesh.vertices;
+            int[] indices = mesh.triangles;
+            int count = 0;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                Vector3 a = vertices[indices[i]];
+                Vector3 b = vertices[indices[i + 1]];
+                Vector3 c = vertices[indices[i + 2]];
+                bool endPlane =
+                    (Mathf.Abs(a.x - minX) < 0.001f && Mathf.Abs(b.x - minX) < 0.001f && Mathf.Abs(c.x - minX) < 0.001f) ||
+                    (Mathf.Abs(a.x - maxX) < 0.001f && Mathf.Abs(b.x - maxX) < 0.001f && Mathf.Abs(c.x - maxX) < 0.001f);
+                if (!endPlane) continue;
+                bool hasRidge = Mathf.Abs(a.y - ridgeY) < 0.001f ||
+                    Mathf.Abs(b.y - ridgeY) < 0.001f || Mathf.Abs(c.y - ridgeY) < 0.001f;
+                bool hasEave = Mathf.Abs(a.y - eaveY) < 0.001f ||
+                    Mathf.Abs(b.y - eaveY) < 0.001f || Mathf.Abs(c.y - eaveY) < 0.001f;
+                if (hasRidge && hasEave) count++;
+            }
+            return count;
         }
 
         private static bool TestDuplicateVertices()

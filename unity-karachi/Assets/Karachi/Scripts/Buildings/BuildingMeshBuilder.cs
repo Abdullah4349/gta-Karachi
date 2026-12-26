@@ -205,9 +205,8 @@ namespace Karachi.Buildings
                         roof, eaveY, vertices, triangles);
                 }
 
-                // The gabled end face is already emitted by the footprint wall strip:
-                // RoofVertex raises the centre of each short gable edge to the ridge.
-                // Emitting a second explicit gable face here would create coincident triangles.
+                if (roof.Gabled)
+                    AddGableCollisionFaces(part.Outer, roof, eaveY, vertices, triangles);
                 AddCollisionWalls(part.Outer, bottomY, eaveY, roof, vertices, triangles);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddCollisionWalls(part.Holes[h], bottomY, eaveY, roof, vertices, triangles);
@@ -274,6 +273,32 @@ namespace Karachi.Buildings
             profile.HalfU = halfU;
             profile.HalfV = halfV;
             profile.Height = geometry.RoofHeight;
+
+            // A gabled roof is closed only when the footprint has a supporting edge at
+            // each end of the ridge axis. Irregular footprints without both end edges
+            // deliberately fall back to a flat roof rather than emitting an open shell.
+            if (profile.Gabled)
+            {
+                bool hasMinEnd = false;
+                bool hasMaxEnd = false;
+                float tolerance = Mathf.Max(0.15f, profile.HalfU * 0.01f);
+                for (int i = 0; i < outer.Count; i++)
+                {
+                    Vector2 a = outer[i];
+                    Vector2 b = outer[(i + 1) % outer.Count];
+                    float ua = Vector2.Dot(a, profile.AxisU);
+                    float ub = Vector2.Dot(b, profile.AxisU);
+                    float va = Vector2.Dot(a, profile.AxisV);
+                    float vb = Vector2.Dot(b, profile.AxisV);
+                    if (Mathf.Abs(ua - ub) > tolerance ||
+                        Mathf.Min(va, vb) > profile.CenterV ||
+                        Mathf.Max(va, vb) < profile.CenterV)
+                        continue;
+                    if (Mathf.Abs(ua - profile.MinU) <= tolerance) hasMinEnd = true;
+                    if (Mathf.Abs(ua - profile.MaxU) <= tolerance) hasMaxEnd = true;
+                }
+                if (!hasMinEnd || !hasMaxEnd) return new RoofProfile();
+            }
             return profile;
         }
 
@@ -395,6 +420,101 @@ namespace Karachi.Buildings
                 points.Add(point);
         }
 
+        private static void AddGableRenderFaces(VertexData data, IList<Vector2> outer, RoofProfile roof, float eaveY)
+        {
+            Vector2 center = Vector2.zero;
+            for (int i = 0; i < outer.Count; i++) center += outer[i];
+            center /= outer.Count;
+            float tolerance = Mathf.Max(0.15f, roof.HalfU * 0.01f);
+
+            for (int i = 0; i < outer.Count; i++)
+            {
+                Vector2 a = outer[i];
+                Vector2 b = outer[(i + 1) % outer.Count];
+                float ua = Vector2.Dot(a, roof.AxisU);
+                float ub = Vector2.Dot(b, roof.AxisU);
+                float va = Vector2.Dot(a, roof.AxisV);
+                float vb = Vector2.Dot(b, roof.AxisV);
+                if (Mathf.Abs(ua - ub) > tolerance ||
+                    Mathf.Min(va, vb) > roof.CenterV ||
+                    Mathf.Max(va, vb) < roof.CenterV)
+                    continue;
+                if (Mathf.Abs(ua - roof.MinU) > tolerance &&
+                    Mathf.Abs(ua - roof.MaxU) > tolerance)
+                    continue;
+
+                Vector2 ridge = roof.AxisU * ua + roof.AxisV * roof.CenterV;
+                AddGableTriangle(data,
+                    new Vector3(a.x, eaveY, a.y),
+                    new Vector3(b.x, eaveY, b.y),
+                    new Vector3(ridge.x, eaveY + roof.Height, ridge.y),
+                    center);
+            }
+        }
+
+        private static void AddGableTriangle(VertexData data, Vector3 a, Vector3 b, Vector3 c, Vector2 polygonCenter)
+        {
+            Vector3 faceCenter = (a + b + c) / 3f;
+            Vector3 outward = new Vector3(faceCenter.x - polygonCenter.x, 0f,
+                faceCenter.z - polygonCenter.y).normalized;
+            if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) < 0f)
+            {
+                Vector3 temp = b;
+                b = c;
+                c = temp;
+            }
+            AddTriangle(data, a, b, c, 0f, a.y);
+        }
+
+        private static void AddGableCollisionFaces(
+            IList<Vector2> outer, RoofProfile roof, float eaveY,
+            List<Vector3> vertices, List<int> triangles)
+        {
+            Vector2 center = Vector2.zero;
+            for (int i = 0; i < outer.Count; i++) center += outer[i];
+            center /= outer.Count;
+            float tolerance = Mathf.Max(0.15f, roof.HalfU * 0.01f);
+
+            for (int i = 0; i < outer.Count; i++)
+            {
+                Vector2 a = outer[i];
+                Vector2 b = outer[(i + 1) % outer.Count];
+                float ua = Vector2.Dot(a, roof.AxisU);
+                float ub = Vector2.Dot(b, roof.AxisU);
+                float va = Vector2.Dot(a, roof.AxisV);
+                float vb = Vector2.Dot(b, roof.AxisV);
+                if (Mathf.Abs(ua - ub) > tolerance ||
+                    Mathf.Min(va, vb) > roof.CenterV ||
+                    Mathf.Max(va, vb) < roof.CenterV)
+                    continue;
+                if (Mathf.Abs(ua - roof.MinU) > tolerance &&
+                    Mathf.Abs(ua - roof.MaxU) > tolerance)
+                    continue;
+
+                Vector2 ridge = roof.AxisU * ua + roof.AxisV * roof.CenterV;
+                Vector3 va3 = new Vector3(a.x, eaveY, a.y);
+                Vector3 vb3 = new Vector3(b.x, eaveY, b.y);
+                Vector3 vr3 = new Vector3(ridge.x, eaveY + roof.Height, ridge.y);
+                Vector3 faceCenter = (va3 + vb3 + vr3) / 3f;
+                Vector3 outward = new Vector3(faceCenter.x - center.x, 0f,
+                    faceCenter.z - center.y).normalized;
+                if (Vector3.Dot(Vector3.Cross(vb3 - va3, vr3 - va3), outward) < 0f)
+                {
+                    Vector3 temp = vb3;
+                    vb3 = vr3;
+                    vr3 = temp;
+                }
+
+                int start = vertices.Count;
+                vertices.Add(va3);
+                vertices.Add(vb3);
+                vertices.Add(vr3);
+                triangles.Add(start);
+                triangles.Add(start + 1);
+                triangles.Add(start + 2);
+            }
+        }
+
         private static void AddCollisionWalls(
             IList<Vector2> ring,
             float bottomY,
@@ -456,8 +576,7 @@ namespace Karachi.Buildings
                     AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
-                // Gable end triangles are part of the wall strips through RoofVertex;
-                // do not emit a second overlapping cap over the same surface.
+                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, eaveY);
                 AddWalls(data, part.Outer, bottomY, eaveY, roof);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddWalls(data, part.Holes[h], bottomY, eaveY, roof);
