@@ -123,9 +123,9 @@ function normalizeHighway(raw) {
   if (s === 'primary' || s === 'primary_link') return 'primary';
   if (s === 'secondary' || s === 'secondary_link') return 'secondary';
   if (s === 'tertiary' || s === 'tertiary_link') return 'tertiary';
-  if (s === 'residential' || s === 'unclassified' || s === 'living_street') return 'residential';
-  if (s === 'service') return 'service';
-  if (s === 'footway' || s === 'pedestrian' || s === 'path') return 'footway';
+  if (['residential', 'unclassified', 'living_street', 'road', 'track'].includes(s)) return 'residential';
+  if (['service', 'busway', 'escape'].includes(s)) return 'service';
+  if (['footway', 'pedestrian', 'path', 'cycleway', 'bridleway', 'steps'].includes(s)) return 'footway';
   return null;
 }
 
@@ -292,6 +292,24 @@ function parseElements(elements) {
 
     const pts = rawPts.map((g) => wgs84ToLocal(g.lat, g.lon));
     const tags = el.tags;
+
+    const poiName = tags.name || tags['name:en'];
+    const railwayPoi = ['station', 'halt', 'tram_stop', 'subway_entrance', 'platform']
+      .includes(String(tags.railway || '').toLowerCase());
+    const poiKind = tags.amenity || tags.historic || tags.tourism || tags.shop ||
+      tags.healthcare || tags.office || tags.craft || tags.emergency ||
+      tags.aeroway || tags.public_transport || tags.leisure || tags.man_made ||
+      (railwayPoi ? tags.railway : null);
+    if (poiName && poiKind) {
+      const center = pts.reduce((acc, p) => ({ x: acc.x + p.x, z: acc.z + p.z }), { x: 0, z: 0 });
+      pois.push({
+        id: `osm_way_poi_${el.id}`,
+        name: String(poiName),
+        kind: String(poiKind),
+        x: center.x / pts.length,
+        z: center.z / pts.length,
+      });
+    }
 
     if (tags.highway) {
       const hw = normalizeHighway(tags.highway);
@@ -759,6 +777,11 @@ async function main() {
   );
 
   fs.mkdirSync(SECTORS_DIR, { recursive: true });
+  // Rebuilds replace the sector set. Remove stale files from previous,
+  // larger or smaller extracts so the manifest and directory stay in sync.
+  for (const fileName of fs.readdirSync(SECTORS_DIR)) {
+    if (fileName.endsWith('.json')) fs.unlinkSync(path.join(SECTORS_DIR, fileName));
+  }
   const manifestSectors = [];
   let buildingsWritten = 0;
   for (const rec of sectorMap.values()) {
