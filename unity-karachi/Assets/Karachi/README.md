@@ -76,36 +76,33 @@ complete selected boundary before replacing the active OSM dataset.
 The baker builds combined road/building meshes, one combined static building
 MeshCollider per sector, simplified oriented-box building LOD meshes for far
 views, railway/waterway ribbons and optional water polygon meshes. Temporary
-per-feature meshes are released after combination. The WorldStreamer forces
-the simplified building LOD for far sectors and destroys out-of-range sector
-instances to keep visited sectors from accumulating in memory.
+per-feature meshes are released after combination. The WorldStreamer queues
+loads/unloads in small batches (three sector changes per frame by default),
+forces simplified building LOD for far sectors and destroys out-of-range
+sector instances to keep visited sectors from accumulating in memory.
 
 ### Full-city world map UI
 
 The atlas is Assets/Karachi/Textures/GreaterKarachiWorldMap.png; coordinate
-bounds and district label positions are in
+bounds and district/neighbourhood label positions are in
 Assets/Karachi/Data/Osm/map-manifest.json.
 
-To wire it into a scene:
+In the open gameplay scene, run:
 
-1. Add a Canvas and a RawImage, assign the atlas PNG and enable Raycast Target.
-2. Add KarachiWorldMapController to the RawImage GameObject. Assign the atlas
-   manifest TextAsset, player Transform, player/destination marker RectTransforms,
-   and a CanvasGroup on the map panel.
-3. Add KarachiMapRouteGraphic to a stretched child over the map and assign it
-   to the controller's Route Graphic field.
-4. Add KarachiRoadNavigator to an active scene object. Assign the map
-   controller, player Transform and an optional status Text. Keep Build On Start
-   enabled; it loads only road arrays from the sector JSONs in small batches.
-5. Connect a UI button to ToggleMap(). The navigator subscribes to the
-   On Destination Selected UnityEvent, snaps the player and clicked position
-   to nearby road nodes, runs A*, and draws the route on the atlas.
+    Tools > Karachi > 7. Create Full-City World Map UI
 
-The full map has a live player marker, destination marker, up to 80 OSM-derived
-neighbourhood/locality labels and a road-network route overlay. This is an A*
-street route, not turn-by-turn voice navigation. Route quality depends on OSM
-road connectivity and bridge/underpass layer tagging; profile graph build time,
-memory and path quality in Unity before production use.
+The installer creates the map Canvas/panel, aspect-correct atlas RawImage, MAP
+toggle, player and destination markers, route overlay, status label and
+KarachiRoadNavigator. It assigns the player automatically if a GameObject
+tagged Player exists. Otherwise assign the player's Transform to both the
+KarachiWorldMapController and KarachiRoadNavigator in the Inspector.
+
+In Play Mode, open MAP and press LOAD ROADS. The navigator loads road arrays
+from the sector JSONs, builds the graph incrementally, snaps start/destination
+with the road spatial index, and uses A* to draw a route on the atlas. The OSM
+builder retains all road vertices so junction nodes are not removed by
+simplification. This is a road-network route, not turn-by-turn voice guidance;
+check route quality, bridge/underpass connections and performance in Play Mode.
 
 ### GitHub Actions
 
