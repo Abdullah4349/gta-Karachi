@@ -5,8 +5,7 @@ namespace Karachi.Gameplay
 {
     /// <summary>
     /// Smooth third-person camera rig for on-foot and vehicle targets.
-    /// Position and rotation are both smoothed in LateUpdate to avoid visible
-    /// stepping when following interpolated Rigidbody motion.
+    /// Includes a keyboard control guide and camera preset cycling.
     /// </summary>
     public sealed class KarachiCameraRig : MonoBehaviour
     {
@@ -24,11 +23,22 @@ namespace Karachi.Gameplay
         [Min(0.1f)] public float rotationSmoothSpeed = 12f;
         [Min(1f)] public float maxFollowSpeed = 120f;
 
+        [Header("Controls Help")]
+        public bool showControlsOnStart = true;
+        public KeyCode controlsToggleKey = KeyCode.F1;
+        public KeyCode cameraCycleKey = KeyCode.C;
+
         private float _yaw;
         private float _pitch = 16f;
         private float _yawVelocity;
         private Vector3 _positionVelocity;
         private Transform _lastTarget;
+        private bool _showControls;
+
+        private void Awake()
+        {
+            _showControls = showControlsOnStart;
+        }
 
         public void CyclePreset()
         {
@@ -50,6 +60,16 @@ namespace Karachi.Gameplay
 
         private void LateUpdate()
         {
+            if (Input.GetKeyDown(controlsToggleKey))
+            {
+                _showControls = !_showControls;
+            }
+
+            if (Input.GetKeyDown(cameraCycleKey))
+            {
+                CyclePreset();
+            }
+
             if (target == null)
             {
                 _lastTarget = null;
@@ -110,8 +130,7 @@ namespace Karachi.Gameplay
             Vector3 lookPoint = pivot + (preset == CameraPreset.Hood ? target.forward * 25f : Vector3.zero);
 
             // Build orientation from the same ideal camera pose as desiredPosition.
-            // Using the lagging current position here makes the look direction swing
-            // differently from the chase offset during continuous vehicle turns.
+            // This keeps the chase offset and camera look direction synchronized through turns.
             Vector3 desiredLookDirection = lookPoint - desiredPosition;
 
             if (desiredLookDirection.sqrMagnitude > 0.0001f)
@@ -120,6 +139,82 @@ namespace Karachi.Gameplay
                 float rotationBlend = 1f - Mathf.Exp(-rotationSmoothSpeed * dt);
                 transform.rotation = Quaternion.Slerp(transform.rotation, desiredRotation, rotationBlend);
             }
+        }
+
+        private void OnGUI()
+        {
+            if (!_showControls) return;
+
+            const float panelWidth = 326f;
+            const float panelHeight = 326f;
+            float scale = Mathf.Clamp(Screen.width / 1500f, 0.78f, 1f);
+            Rect panel = new Rect(16f, 16f, panelWidth * scale, panelHeight * scale);
+
+            Color previousColor = GUI.color;
+            GUI.color = new Color(0.035f, 0.045f, 0.06f, 0.93f);
+            GUI.Box(panel, GUIContent.none);
+            GUI.color = previousColor;
+
+            GUI.BeginGroup(new Rect(panel.x + 14f * scale, panel.y + 10f * scale,
+                panel.width - 28f * scale, panel.height - 20f * scale));
+
+            GUIStyle heading = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = Mathf.RoundToInt(16f * scale),
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = new Color(1f, 0.48f, 0.12f) }
+            };
+            GUIStyle section = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = Mathf.RoundToInt(11f * scale),
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = new Color(1f, 0.72f, 0.40f) }
+            };
+            GUIStyle line = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = Mathf.RoundToInt(11f * scale),
+                normal = { textColor = Color.white }
+            };
+
+            float y = 0f;
+            float lineHeight = 17f * scale;
+            GUI.Label(new Rect(0f, y, 280f * scale, 22f * scale), "KARACHI STREETS  |  CONTROLS", heading);
+            y += 25f * scale;
+
+            GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "ON FOOT", section);
+            y += lineHeight;
+            DrawControlLine(line, scale, ref y, "W A S D / Arrows", "Move");
+            DrawControlLine(line, scale, ref y, "Left Shift", "Sprint");
+            DrawControlLine(line, scale, ref y, "Space", "Jump");
+            DrawControlLine(line, scale, ref y, "E", "Enter / exit nearby vehicle");
+
+            y += 4f * scale;
+            GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "DRIVING", section);
+            y += lineHeight;
+            DrawControlLine(line, scale, ref y, "W", "Accelerate");
+            DrawControlLine(line, scale, ref y, "S", "Brake / reverse");
+            DrawControlLine(line, scale, ref y, "A / D", "Steer left / right");
+            DrawControlLine(line, scale, ref y, "Space", "Handbrake");
+            DrawControlLine(line, scale, ref y, "Left Shift", "Boost");
+            DrawControlLine(line, scale, ref y, "H", "Horn");
+            DrawControlLine(line, scale, ref y, "R", "Recover flipped vehicle");
+
+            y += 4f * scale;
+            GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "CAMERA", section);
+            y += lineHeight;
+            DrawControlLine(line, scale, ref y, "Hold Right Mouse + Move", "Look around");
+            DrawControlLine(line, scale, ref y, "C", "Cycle camera view (" + preset + ")");
+            DrawControlLine(line, scale, ref y, "F1", "Show / hide this guide");
+
+            GUI.EndGroup();
+        }
+
+        private static void DrawControlLine(GUIStyle style, float scale, ref float y, string key, string action)
+        {
+            const float rowHeight = 17f;
+            GUI.Label(new Rect(0f, y, 142f * scale, rowHeight * scale), key, style);
+            GUI.Label(new Rect(145f * scale, y, 160f * scale, rowHeight * scale), action, style);
+            y += rowHeight * scale;
         }
     }
 }
