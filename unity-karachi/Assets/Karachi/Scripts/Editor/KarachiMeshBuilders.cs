@@ -56,6 +56,77 @@ namespace Karachi.Editor
             return mesh;
         }
 
+        /// <summary>
+        /// Builds one lightweight oriented-box mesh for every valid building footprint.
+        /// Used as a distant LOD representation, while the detailed polygon mesh remains LOD0.
+        /// </summary>
+        public static Mesh BuildBuildingLowLod(IList<OsmBuilding> buildings, string meshName)
+        {
+            var mesh = new Mesh
+            {
+                name = meshName,
+                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+            };
+            if (buildings == null || buildings.Count == 0) return mesh;
+
+            var vertices = new List<Vector3>(buildings.Count * 8);
+            var triangles = new List<int>(buildings.Count * 36);
+            var uvs = new List<Vector2>(buildings.Count * 8);
+
+            // Cube faces, with each face split into two triangles.
+            int[] cubeTriangles =
+            {
+                0, 2, 1, 0, 3, 2,       // bottom
+                4, 5, 6, 4, 6, 7,       // roof
+                0, 1, 5, 0, 5, 4,       // side
+                1, 2, 6, 1, 6, 5,
+                2, 3, 7, 2, 7, 6,
+                3, 0, 4, 3, 4, 7
+            };
+
+            foreach (var building in buildings)
+            {
+                if (building == null || building.w <= 0f || building.d <= 0f || building.h <= 0f)
+                    continue;
+
+                int baseIndex = vertices.Count;
+                float halfW = building.w * 0.5f;
+                float halfD = building.d * 0.5f;
+                var center = building.CenterUnity(0f);
+                var rotation = Quaternion.Euler(0f, -building.rotationY * Mathf.Rad2Deg, 0f);
+
+                Vector3[] local =
+                {
+                    new Vector3(-halfW, 0f, -halfD),
+                    new Vector3( halfW, 0f, -halfD),
+                    new Vector3( halfW, 0f,  halfD),
+                    new Vector3(-halfW, 0f,  halfD),
+                    new Vector3(-halfW, building.h, -halfD),
+                    new Vector3( halfW, building.h, -halfD),
+                    new Vector3( halfW, building.h,  halfD),
+                    new Vector3(-halfW, building.h,  halfD)
+                };
+
+                for (int i = 0; i < local.Length; i++)
+                {
+                    Vector3 point = center + rotation * local[i];
+                    vertices.Add(point);
+                    uvs.Add(new Vector2(point.x * 0.025f, point.z * 0.025f));
+                }
+
+                for (int i = 0; i < cubeTriangles.Length; i++)
+                    triangles.Add(baseIndex + cubeTriangles[i]);
+            }
+
+            if (vertices.Count == 0) return mesh;
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         public static Mesh BuildLinearRibbon(IList<OsmPoint2D> points, float width, float yOffset, string meshName)
         {
             var mesh = new Mesh { name = meshName };
