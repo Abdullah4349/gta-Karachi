@@ -81,15 +81,15 @@ namespace Karachi.Buildings
     /// <summary>Per-bake counters and diagnostics; no scene objects or Unity Editor dependencies.</summary>
     public sealed class BuildingBuildReport
     {
-        public int InputFeatures { get; internal set; }
-        public int AcceptedFeatures { get; internal set; }
-        public int RejectedFeatures { get; internal set; }
-        public int InputParts { get; internal set; }
-        public int AcceptedParts { get; internal set; }
-        public int InputHoles { get; internal set; }
-        public int AcceptedHoles { get; internal set; }
-        public int RenderVertices { get; internal set; }
-        public int CollisionVertices { get; internal set; }
+        public int InputFeatures { get; set; }
+        public int AcceptedFeatures { get; set; }
+        public int RejectedFeatures { get; set; }
+        public int InputParts { get; set; }
+        public int AcceptedParts { get; set; }
+        public int InputHoles { get; set; }
+        public int AcceptedHoles { get; set; }
+        public int RenderVertices { get; set; }
+        public int CollisionVertices { get; set; }
         public readonly List<BuildingDiagnostic> Diagnostics = new List<BuildingDiagnostic>();
 
         public void Add(BuildingDiagnostic diagnostic)

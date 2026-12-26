@@ -34,8 +34,7 @@ namespace Karachi.Buildings
                 RoofHeight = source.RoofHeight
             };
 
-            report?.GetType(); // Keep the sanitizer independent of editor logging.
-            report.InputParts += source.Parts.Count;
+            if (report != null) report.InputParts += source.Parts.Count;
             Bounds bounds = new Bounds();
             bool hasBounds = false;
 
@@ -95,12 +94,18 @@ namespace Karachi.Buildings
                     if (!hasBounds) { bounds = new Bounds(world, Vector3.zero); hasBounds = true; }
                     else bounds.Encapsulate(world);
                 }
-                report.AcceptedParts++;
-                report.AcceptedHoles += part.Holes.Count;
+                if (report != null)
+                {
+                    report.AcceptedParts++;
+                    report.AcceptedHoles += part.Holes.Count;
+                }
             }
 
-            report.AcceptedFeatures += result.Parts.Count > 0 ? 1 : 0;
-            report.RejectedFeatures += result.Parts.Count > 0 ? 0 : 1;
+            if (report != null)
+            {
+                report.AcceptedFeatures += result.Parts.Count > 0 ? 1 : 0;
+                report.RejectedFeatures += result.Parts.Count > 0 ? 0 : 1;
+            }
             if (result.Parts.Count == 0) return false;
             result.Bounds = hasBounds ? bounds : new Bounds();
             clean = result;
@@ -199,7 +204,7 @@ namespace Karachi.Buildings
                     if (j == i || j == (i + 1) % count || (j + 1) % count == i) continue;
                     Vector2 c = ring[j];
                     Vector2 d = ring[(j + 1) % count];
-                    if (SegmentsIntersect(a, b, c, d)) return true;
+                    if (SegmentIntersects(a, b, c, d)) return true;
                 }
             }
             return false;
@@ -209,7 +214,7 @@ namespace Karachi.Buildings
         {
             for (int i = 0; i < a.Count; i++)
                 for (int j = 0; j < b.Count; j++)
-                    if (SegmentsIntersect(a[i], a[(i + 1) % a.Count], b[j], b[(j + 1) % b.Count]))
+                    if (SegmentIntersects(a[i], a[(i + 1) % a.Count], b[j], b[(j + 1) % b.Count]))
                         return true;
             return false;
         }
@@ -234,7 +239,7 @@ namespace Karachi.Buildings
             return true;
         }
 
-        private static bool SegmentsIntersect(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+        public static bool SegmentIntersects(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
         {
             float abC = Cross(b - a, c - a);
             float abD = Cross(b - a, d - a);

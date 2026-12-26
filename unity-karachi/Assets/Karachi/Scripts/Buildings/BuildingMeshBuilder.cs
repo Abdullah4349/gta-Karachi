@@ -143,7 +143,8 @@ namespace Karachi.Buildings
             holes.Sort((a, b) => RightmostX(b).CompareTo(RightmostX(a)));
             for (int h = 0; h < holes.Count; h++)
             {
-                if (!TryBridgeHole(polygon, holes, h, out polygon)) return false;
+                if (!TryBridgeHole(polygon, holes, h, out var bridged)) return false;
+                polygon = bridged;
             }
             return EarClip(polygon, triangles);
         }
@@ -203,7 +204,7 @@ namespace Karachi.Buildings
                 Vector2 d = ring[(i + 1) % ring.Count];
                 if ((c - a).sqrMagnitude < 0.0001f || (d - a).sqrMagnitude < 0.0001f ||
                     (c - b).sqrMagnitude < 0.0001f || (d - b).sqrMagnitude < 0.0001f) continue;
-                if (BuildingPolygonSanitizer.RingsIntersect(new[] { a, b, c }, new[] { c, d, a })) return true;
+                if (BuildingPolygonSanitizer.SegmentIntersects(a, b, c, d)) return true;
             }
             return false;
         }
