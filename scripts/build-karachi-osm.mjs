@@ -532,7 +532,11 @@ function ensureSectorRecord(sectorMap, sx, sz) {
   const key = `${sx}_${sz}`;
   let rec = sectorMap.get(key);
   if (!rec) {
-    rec = { sx, sz, key, roads: [], buildings: [], parks: [], water: [], pois: [] };
+    rec = {
+      sx, sz, key,
+      roads: [], buildings: [], parks: [], water: [],
+      railways: [], waterways: [], coastlines: [], pois: [],
+    };
     sectorMap.set(key, rec);
   }
   return rec;
@@ -566,13 +570,15 @@ async function main() {
 
   const allElements = [];
   let timestampOsmBase = null;
+  let extractMetadata = null;
   const fetchedRegions = [];
   const failedRegions = [];
 
   if (inputIdx !== -1 && args[inputIdx + 1]) {
     const raw = JSON.parse(fs.readFileSync(path.resolve(args[inputIdx + 1]), 'utf8'));
     if (Array.isArray(raw.elements)) allElements.push(...raw.elements);
-    timestampOsmBase = raw.osm3s?.timestamp_osm_base ?? null;
+    extractMetadata = raw.extract_metadata ?? null;
+    timestampOsmBase = raw.osm3s?.timestamp_osm_base ?? extractMetadata?.createdAt ?? null;
     fetchedRegions.push(path.basename(args[inputIdx + 1]));
   } else if (shouldFetch) {
     for (const tile of fetchTiles) {
@@ -608,7 +614,9 @@ async function main() {
   const parsed = parseElements(allElements);
   console.log(
     `[osm] parsed: ${parsed.roads.length} roads, ${parsed.buildings.length} buildings, ` +
-      `${parsed.parks.length} parks, ${parsed.water.length} water, ${parsed.pois.length} POIs`
+      `${parsed.railways.length} railway ways, ${parsed.waterways.length} waterways, ` +
+      `${parsed.coastlines.length} coastline ways, ${parsed.parks.length} parks, ` +
+      `${parsed.water.length} water polygons, ${parsed.pois.length} POIs`
   );
 
   // Partition into stable 500-unit sectors. Roads are clipped to each cell so a
@@ -620,6 +628,16 @@ async function main() {
   };
 
   let roadFragmentsWritten = 0;
+  let railwayFragmentsWritten = 0;
+  let waterwayFragmentsWritten = 0;
+  let coastlineFragmentsWritten = 0;
+  const sectorBounds = (sx, sz) => ({
+    minX: sx * SECTOR_SIZE - SECTOR_SIZE * 0.5,
+    maxX: sx * SECTOR_SIZE + SECTOR_SIZE * 0.5,
+    minZ: sz * SECTOR_SIZE - SECTOR_SIZE * 0.5,
+    maxZ: sz * SECTOR_SIZE + SECTOR_SIZE * 0.5,
+  });
+
   for (const r of parsed.roads) {
     const minSx = getSectorKey(r.minX, 0).sx;
     const maxSx = getSectorKey(r.maxX, 0).sx;
@@ -627,12 +645,7 @@ async function main() {
     const maxSz = getSectorKey(0, r.maxZ).sz;
     for (let sx = minSx; sx <= maxSx; sx++) {
       for (let sz = minSz; sz <= maxSz; sz++) {
-        const bounds = {
-          minX: sx * SECTOR_SIZE - SECTOR_SIZE * 0.5,
-          maxX: sx * SECTOR_SIZE + SECTOR_SIZE * 0.5,
-          minZ: sz * SECTOR_SIZE - SECTOR_SIZE * 0.5,
-          maxZ: sz * SECTOR_SIZE + SECTOR_SIZE * 0.5,
-        };
+        const bounds = sectorBounds(sx, sz);
         const fragments = clipPolylineToBounds(r.points, bounds);
         for (const points of fragments) {
           const fragmentBounds = polygonBounds(points);
@@ -646,6 +659,36 @@ async function main() {
       }
     }
   }
+  const lineCollections = [
+    ['railways', parsed.railways, 'railwayFragmentsWritten'],
+    ['waterways', parsed.waterways, 'waterwayFragmentsWritten'],
+    ['coastlines', parsed.coastlines, 'coastlineFragmentsWritten'],
+  ];
+  for (const [collectionName, features, counterName] of lineCollections) {
+    for (const feature of features) {
+      const minSx = getSectorKey(feature.minX, 0).sx;
+      const maxSx = getSectorKey(feature.maxX, 0).sx;
+      const minSz = getSectorKey(0, feature.minZ).sz;
+      const maxSz = getSectorKey(0, feature.maxZ).sz;
+      for (let sx = minSx; sx <= maxSx; sx++) {
+        for (let sz = minSz; sz <= maxSz; sz++) {
+          const fragments = clipPolylineToBounds(feature.points, sectorBounds(sx, sz));
+          for (const points of fragments) {
+            const fragmentBounds = polygonBounds(points);
+            ensureSectorRecord(sectorMap, sx, sz)[collectionName].push({
+              ...feature,
+              points,
+              ...fragmentBounds,
+            });
+            if (counterName === 'railwayFragmentsWritten') railwayFragmentsWritten++;
+            else if (counterName === 'waterwayFragmentsWritten') waterwayFragmentsWritten++;
+            else coastlineFragmentsWritten++;
+          }
+        }
+      }
+    }
+  }
+
   for (const b of parsed.buildings) ensure(b.x, b.z).buildings.push(b);
   for (const pk of parsed.parks) {
     const b = polygonBounds(pk.polygon);
@@ -677,6 +720,9 @@ async function main() {
       buildings,
       parks: rec.parks,
       water: rec.water,
+      railways: rec.railways,
+      waterways: rec.waterways,
+      coastlines: rec.coastlines,
       pois: rec.pois,
     };
     const fileName = `${rec.sx}_${rec.sz}.json`;
@@ -690,14 +736,21 @@ async function main() {
       buildings: buildings.length,
       parks: rec.parks.length,
       water: rec.water.length,
+      railways: rec.railways.length,
+      waterways: rec.waterways.length,
+      coastlines: rec.coastlines.length,
       pois: rec.pois.length,
     });
   }
 
   const manifest = {
     version: 1,
-    source: 'OpenStreetMap contributors via api.openstreetmap.org v0.6 JSON API',
+    source: extractMetadata
+      ? `OpenStreetMap contributors via ${extractMetadata.sourceFormat || 'regional OSM extract'}`
+      : 'OpenStreetMap contributors via api.openstreetmap.org v0.6 JSON API',
+    attribution: '© OpenStreetMap contributors',
     license: 'ODbL 1.0 (https://www.openstreetmap.org/copyright)',
+    extractMetadata,
     extractedAt: new Date().toISOString(),
     osmBaseTimestamp: timestampOsmBase,
     origin: KARACHI_ORIGIN,
@@ -707,6 +760,12 @@ async function main() {
     totals: {
       roads: parsed.roads.length,
       roadFragments: roadFragmentsWritten,
+      railways: parsed.railways.length,
+      railwayFragments: railwayFragmentsWritten,
+      waterways: parsed.waterways.length,
+      waterwayFragments: waterwayFragmentsWritten,
+      coastlines: parsed.coastlines.length,
+      coastlineFragments: coastlineFragmentsWritten,
       buildings: parsed.buildings.length,
       buildingsWritten,
       buildingsOmitted: parsed.buildings.length - buildingsWritten,
@@ -731,7 +790,8 @@ async function main() {
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(
     `[osm] wrote ${manifestSectors.length} sectors + manifest.json to ${OUT_DIR} ` +
-    `(${buildingsWritten}/${parsed.buildings.length} buildings stored; ${roadFragmentsWritten} road fragments)`
+    `(${buildingsWritten}/${parsed.buildings.length} buildings stored; ${roadFragmentsWritten} road, ` +
+    `${railwayFragmentsWritten} railway, ${waterwayFragmentsWritten} waterway and ${coastlineFragmentsWritten} coastline fragments)`
   );
 }
 
