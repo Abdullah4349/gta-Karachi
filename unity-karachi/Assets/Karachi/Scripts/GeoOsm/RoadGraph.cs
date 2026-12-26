@@ -11,6 +11,7 @@ namespace Karachi.GeoOsm
         public Vector3 position; // Unity XZ
         public int layer;
         public readonly List<RoadGraphEdge> outgoing = new List<RoadGraphEdge>();
+        public readonly List<RoadGraphEdge> incoming = new List<RoadGraphEdge>();
     }
 
     public sealed class RoadGraphEdge
@@ -56,12 +57,14 @@ namespace Karachi.GeoOsm
         public readonly List<RoadGraphNode> Nodes = new List<RoadGraphNode>();
         public readonly List<RoadGraphEdge> Edges = new List<RoadGraphEdge>();
         private readonly Dictionary<Vector3Int, List<RoadGraphNode>> _grid = new Dictionary<Vector3Int, List<RoadGraphNode>>();
+        private readonly HashSet<int> _layers = new HashSet<int>();
 
         public void Clear()
         {
             Nodes.Clear();
             Edges.Clear();
             _grid.Clear();
+            _layers.Clear();
         }
 
         public void AddOsmRoads(IEnumerable<OsmRoad> roads)
@@ -124,6 +127,7 @@ namespace Karachi.GeoOsm
             };
             Edges.Add(e);
             from.outgoing.Add(e);
+            to.incoming.Add(e);
         }
 
         private RoadGraphNode GetOrCreateNode(Vector3 pos, int layer)
@@ -143,6 +147,7 @@ namespace Karachi.GeoOsm
             }
             var created = new RoadGraphNode { id = Nodes.Count, position = pos, layer = layer };
             Nodes.Add(created);
+            _layers.Add(layer);
             if (!_grid.TryGetValue(key, out var list))
             {
                 list = new List<RoadGraphNode>();
@@ -154,32 +159,103 @@ namespace Karachi.GeoOsm
 
         public RoadGraphNode FindNearestNode(Vector3 worldPos, int preferredLayer = 0)
         {
-            return FindNearestNode(worldPos, float.PositiveInfinity, preferredLayer);
+            return FindNearestNode(worldPos, float.PositiveInfinity, preferredLayer, false);
         }
 
         /// <summary>
-        /// Finds the nearest routable node and rejects distant matches. maxDistance is in Unity units.
+        /// Finds a nearby road node using the graph's spatial hash. maxDistance is in Unity units.
+        /// Set requireIncoming for a route destination on a one-way road; starts require outgoing edges.
         /// </summary>
-        public RoadGraphNode FindNearestNode(Vector3 worldPos, float maxDistance, int preferredLayer = 0)
+        public RoadGraphNode FindNearestNode(
+            Vector3 worldPos,
+            float maxDistance,
+            int preferredLayer = 0,
+            bool requireIncoming = false)
         {
+            if (float.IsNaN(maxDistance) || maxDistance < 0f)
+                return null;
+
             RoadGraphNode best = null;
             float bestScore = float.PositiveInfinity;
             float maxDistanceSq = maxDistance * maxDistance;
 
-            for (int i = 0; i < Nodes.Count; i++)
+            void ConsiderBucket(List<RoadGraphNode> bucket)
             {
-                var node = Nodes[i];
-                if (node.outgoing.Count == 0) continue;
-                float distanceSq = (node.position - worldPos).sqrMagnitude;
-                if (distanceSq > maxDistanceSq) continue;
-
-                // Prefer the player's current road level, while still allowing a nearby
-                // bridge/underpass when no same-layer segment is within a short distance.
-                float score = distanceSq + (node.layer == preferredLayer ? 0f : 16f);
-                if (score < bestScore)
+                if (bucket == null) return;
+                for (int i = 0; i < bucket.Count; i++)
                 {
-                    bestScore = score;
-                    best = node;
+                    RoadGraphNode node = bucket[i];
+                    if (requireIncoming ? node.incoming.Count == 0 : node.outgoing.Count == 0)
+                        continue;
+
+                    float distanceSq = (node.position - worldPos).sqrMagnitude;
+                    if (distanceSq > maxDistanceSq) continue;
+
+                    // Prefer the player's/current road level, but allow another layer
+                    // only when it is genuinely closer within the requested snap radius.
+                    float score = distanceSq + (node.layer == preferredLayer ? 0f : 16f);
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = node;
+                    }
+                }
+            }
+
+            if (float.IsPositiveInfinity(maxDistance))
+            {
+                for (int i = 0; i < Nodes.Count; i++)
+                {
+                    RoadGraphNode node = Nodes[i];
+                    if (requireIncoming ? node.incoming.Count == 0 : node.outgoing.Count == 0)
+                        continue;
+                    float distanceSq = (node.position - worldPos).sqrMagnitude;
+                    float score = distanceSq + (node.layer == preferredLayer ? 0f : 16f);
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = node;
+                    }
+                }
+                return best;
+            }
+
+            int minCellX = Mathf.FloorToInt((worldPos.x - maxDistance) / CellSize);
+            int maxCellX = Mathf.FloorToInt((worldPos.x + maxDistance) / CellSize);
+            int minCellZ = Mathf.FloorToInt((worldPos.z - maxDistance) / CellSize);
+            int maxCellZ = Mathf.FloorToInt((worldPos.z + maxDistance) / CellSize);
+
+            // A very large radius is cheaper as a direct node scan than a huge empty
+            // cell-by-layer loop. Normal gameplay snaps (20 Unity units) inspect a few cells.
+            long cellCount = (long)(maxCellX - minCellX + 1) * (maxCellZ - minCellZ + 1);
+            if (cellCount > Math.Max(1, Nodes.Count * 2L))
+            {
+                for (int i = 0; i < Nodes.Count; i++)
+                {
+                    RoadGraphNode node = Nodes[i];
+                    if (requireIncoming ? node.incoming.Count == 0 : node.outgoing.Count == 0)
+                        continue;
+                    float distanceSq = (node.position - worldPos).sqrMagnitude;
+                    if (distanceSq > maxDistanceSq) continue;
+                    float score = distanceSq + (node.layer == preferredLayer ? 0f : 16f);
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = node;
+                    }
+                }
+                return best;
+            }
+
+            foreach (int layer in _layers)
+            {
+                for (int x = minCellX; x <= maxCellX; x++)
+                {
+                    for (int z = minCellZ; z <= maxCellZ; z++)
+                    {
+                        _grid.TryGetValue(new Vector3Int(x, layer, z), out List<RoadGraphNode> bucket);
+                        ConsiderBucket(bucket);
+                    }
                 }
             }
             return best;
