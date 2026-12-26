@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0072b74fa77f02b93c18509d535ff4f4, type: 3}
+  m_Name: Mission_story_mazar_dusk
+  m_EditorClassIdentifier: Karachi.Core:Karachi.Core:MissionSO
+  id: story_mazar_dusk
+  title: Mazar-e-Quaid Procession
+  category: 0
+  district: 1
+  reward: 5000
+  timeLimitSeconds: 110
+  recommendedVehicle: 2
+  description: Cruise from Metropole down Shahrah-e-Faisal and Shahrah-e-Qaideen to Mazar-e-Quaid.
+  checkpoints:
+  - lat: 24.8512
+    lng: 67.0316
+    unityPosition: {x: 54.54195, y: 0, z: -228.17796}
+    label: Metropole Hotel
+    radius: 10
+  - lat: 24.8568
+    lng: 67.0518
+    unityPosition: {x: 462.59656, y: 0, z: -104.12004}
+    label: FTC Flyover
+    radius: 10
+  - lat: 24.8614
+    lng: 67.063
+    unityPosition: {x: 688.84467, y: 0, z: -2.21532}
+    label: Nursery Turn
+    radius: 10
+  - lat: 24.8754
+    lng: 67.0409
+    unityPosition: {x: 242.40868, y: 0, z: 307.92947}
+    label: Mazar-e-Quaid Plaza
+    radius: 14

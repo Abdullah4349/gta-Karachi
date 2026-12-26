@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0072b74fa77f02b93c18509d535ff4f4, type: 3}
+  m_Name: Mission_story_chai_run
+  m_EditorClassIdentifier: Karachi.Core:Karachi.Core:MissionSO
+  id: story_chai_run
+  title: Chai Run at Saddar
+  category: 0
+  district: 0
+  reward: 3500
+  timeLimitSeconds: 90
+  recommendedVehicle: 0
+  description: Pick up fresh chai near Empress Market and weave across Zaibunnisa Street to Burns Road.
+  checkpoints:
+  - lat: 24.8615
+    lng: 67.0289
+    unityPosition: {x: 0, y: 0, z: 0}
+    label: Empress Market
+    radius: 10
+  - lat: 24.8632
+    lng: 67.0294
+    unityPosition: {x: 10.100361, y: 0, z: 37.660442}
+    label: M.A. Jinnah North
+    radius: 10
+  - lat: 24.8599
+    lng: 67.0165
+    unityPosition: {x: -250.48895, y: 0, z: -35.44512}
+    label: Urdu Bazaar Turn
+    radius: 10
+  - lat: 24.8578
+    lng: 67.0185
+    unityPosition: {x: -210.08751, y: 0, z: -81.96684}
+    label: Burns Road Fresco
+    radius: 10

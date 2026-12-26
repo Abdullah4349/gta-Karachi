@@ -50,7 +50,7 @@ namespace Karachi.Editor
                 return;
             }
 
-            PlayerController player = Object.FindFirstObjectByType<PlayerController>();
+            PlayerController player = Object.FindAnyObjectByType<PlayerController>();
             if (player == null)
             {
                 EditorUtility.DisplayDialog(
@@ -276,7 +276,7 @@ namespace Karachi.Editor
             controller.wheelColliders = wheelColliders;
             controller.wheelVisuals = wheelVisuals;
             controller.inputAdapter = inputAdapter;
-            controller.skyController = Object.FindFirstObjectByType<KarachiSkyController>();
+            controller.skyController = Object.FindAnyObjectByType<KarachiSkyController>();
             controller.isPlayerDriven = false;
 
             root.AddComponent<KarachiVehicleTestInteraction>();

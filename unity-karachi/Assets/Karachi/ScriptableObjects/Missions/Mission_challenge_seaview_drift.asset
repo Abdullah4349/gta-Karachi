@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0072b74fa77f02b93c18509d535ff4f4, type: 3}
+  m_Name: Mission_challenge_seaview_drift
+  m_EditorClassIdentifier: Karachi.Core:Karachi.Core:MissionSO
+  id: challenge_seaview_drift
+  title: Sea View Coastal Circuit
+  category: 2
+  district: 5
+  reward: 6000
+  timeLimitSeconds: 130
+  recommendedVehicle: 5
+  description: Blast along the curved Arabian Sea Marine Drive from Boat Basin past Sea View into DHA.
+  checkpoints:
+  - lat: 24.8148
+    lng: 66.999
+    unityPosition: {x: -604.0016, y: 0, z: -1034.5544}
+    label: Boat Basin West
+    radius: 12
+  - lat: 24.8086
+    lng: 67.0165
+    unityPosition: {x: -250.48895, y: 0, z: -1171.9043}
+    label: Clifton Block 2
+    radius: 10
+  - lat: 24.7942
+    lng: 67.0372
+    unityPosition: {x: 167.666, y: 0, z: -1490.9104}
+    label: Sea View Main
+    radius: 12
+  - lat: 24.7832
+    lng: 67.0545
+    unityPosition: {x: 517.1385, y: 0, z: -1734.5956}
+    label: DHA Phase 6 Coast
+    radius: 12
+  - lat: 24.8058
+    lng: 67.0612
+    unityPosition: {x: 652.48334, y: 0, z: -1233.9332}
+    label: DHA Sunset Blvd
+    radius: 12

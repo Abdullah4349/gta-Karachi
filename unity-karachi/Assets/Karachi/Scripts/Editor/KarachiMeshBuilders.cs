@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Karachi.Core;
+using Karachi.Buildings;
 using Karachi.GeoOsm;
 using UnityEngine;
 
@@ -56,72 +57,110 @@ namespace Karachi.Editor
             return mesh;
         }
 
-        public static Mesh BuildExtrudedPolygon(IList<OsmPoint2D> polygon, float height, float baseY = 0f, string meshName = "Extrusion")
+        /// <summary>
+        /// Builds one lightweight oriented-box mesh for every valid building footprint.
+        /// Used as a distant LOD representation, while the detailed polygon mesh remains LOD0.
+        /// </summary>
+        public static Mesh BuildBuildingLowLod(IList<OsmBuilding> buildings, string meshName)
+        {
+            var combined = new Mesh
+            {
+                name = meshName,
+                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+            };
+            if (buildings == null || buildings.Count == 0) return combined;
+
+            var ordered = new List<OsmBuilding>(buildings);
+            ordered.Sort((a, b) => string.CompareOrdinal(a?.id ?? string.Empty, b?.id ?? string.Empty));
+            var combines = new List<CombineInstance>(ordered.Count);
+            var temporaryMeshes = new List<Mesh>(ordered.Count);
+
+            try
+            {
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    OsmBuilding source = ordered[i];
+                    if (!BuildingGeometryAdapter.TryConvert(source, out var geometry))
+                        continue;
+
+                    Mesh featureMesh = BuildingMeshBuilder.BuildLowDetailMesh(
+                        geometry, meshName + "_" + (source.id ?? i.ToString()));
+                    if (featureMesh == null || featureMesh.vertexCount == 0)
+                    {
+                        if (featureMesh != null) UnityEngine.Object.DestroyImmediate(featureMesh);
+                        continue;
+                    }
+
+                    temporaryMeshes.Add(featureMesh);
+                    combines.Add(new CombineInstance { mesh = featureMesh, transform = Matrix4x4.identity });
+                }
+
+                if (combines.Count == 0) return combined;
+                combined.CombineMeshes(combines.ToArray(), true, false);
+                combined.RecalculateBounds();
+                return combined;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(combined);
+                throw;
+            }
+            finally
+            {
+                for (int i = 0; i < temporaryMeshes.Count; i++)
+                    if (temporaryMeshes[i] != null)
+                        UnityEngine.Object.DestroyImmediate(temporaryMeshes[i]);
+            }
+        }
+
+        public static Mesh BuildLinearRibbon(IList<OsmPoint2D> points, float width, float yOffset, string meshName)
         {
             var mesh = new Mesh { name = meshName };
-            if (polygon == null || polygon.Count < 3) return mesh;
-
-            int count = polygon.Count;
-            if (count >= 4 &&
-                Mathf.Abs(polygon[0].x - polygon[count - 1].x) < 0.05f &&
-                Mathf.Abs(polygon[0].z - polygon[count - 1].z) < 0.05f)
-            {
-                count--;
-            }
-            if (count < 3) return mesh;
+            if (points == null || points.Count < 2) return mesh;
 
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
+            float halfW = Mathf.Max(0.12f, width * 0.5f);
+            float distAcc = 0f;
 
-            // Build side walls
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < points.Count; i++)
             {
-                int next = (i + 1) % count;
-                Vector3 a0 = polygon[i].ToUnity(baseY);
-                Vector3 b0 = polygon[next].ToUnity(baseY);
-                Vector3 a1 = a0 + Vector3.up * height;
-                Vector3 b1 = b0 + Vector3.up * height;
-                float edgeLen = Vector3.Distance(a0, b0);
+                Vector3 p = points[i].ToUnity(yOffset);
+                Vector3 dir;
+                if (i == 0) dir = (points[1].ToUnity(yOffset) - p).normalized;
+                else if (i == points.Count - 1) dir = (p - points[i - 1].ToUnity(yOffset)).normalized;
+                else dir = (points[i + 1].ToUnity(yOffset) - points[i - 1].ToUnity(yOffset)).normalized;
 
-                int idx = verts.Count;
-                verts.Add(a0); verts.Add(b0); verts.Add(a1); verts.Add(b1);
-                uvs.Add(new Vector2(0f, 0f));
-                uvs.Add(new Vector2(edgeLen * 0.25f, 0f));
-                uvs.Add(new Vector2(0f, height * 0.25f));
-                uvs.Add(new Vector2(edgeLen * 0.25f, height * 0.25f));
+                if (dir.sqrMagnitude < 0.001f) continue;
+                Vector3 left = new Vector3(-dir.z, 0f, dir.x);
+                if (i > 0) distAcc += Vector3.Distance(points[i - 1].ToUnity(yOffset), p);
 
-                tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 1);
-                tris.Add(idx + 1); tris.Add(idx + 2); tris.Add(idx + 3);
+                verts.Add(p + left * halfW);
+                verts.Add(p - left * halfW);
+                uvs.Add(new Vector2(0f, distAcc * 0.12f));
+                uvs.Add(new Vector2(1f, distAcc * 0.12f));
+
+                if (verts.Count >= 4)
+                {
+                    int b = verts.Count - 4;
+                    tris.Add(b); tris.Add(b + 2); tris.Add(b + 1);
+                    tris.Add(b + 1); tris.Add(b + 2); tris.Add(b + 3);
+                }
             }
 
-            // Build flat roof fan around centroid
-            Vector3 center = Vector3.zero;
-            for (int i = 0; i < count; i++) center += polygon[i].ToUnity(baseY + height);
-            center /= count;
-            int cIdx = verts.Count;
-            verts.Add(center);
-            uvs.Add(new Vector2(0.5f, 0.5f));
-            for (int i = 0; i < count; i++)
-            {
-                Vector3 p = polygon[i].ToUnity(baseY + height);
-                verts.Add(p);
-                uvs.Add(new Vector2(p.x * 0.08f, p.z * 0.08f));
-            }
-            for (int i = 0; i < count; i++)
-            {
-                int next = (i + 1) % count;
-                tris.Add(cIdx);
-                tris.Add(cIdx + 1 + next);
-                tris.Add(cIdx + 1 + i);
-            }
-
+            if (verts.Count < 4) return mesh;
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        public static Mesh BuildExtrudedPolygon(IList<OsmPoint2D> polygon, float height, float baseY = 0f, string meshName = "Extrusion")
+        {
+            return BuildingMeshBuilder.BuildLegacyPolygon(polygon, height, baseY, meshName);
         }
 
         public static Mesh BuildFlyoverDeckMesh(KarachiFlyoverDef f)
