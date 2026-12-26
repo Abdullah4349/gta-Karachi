@@ -76,6 +76,12 @@ namespace Karachi.Editor
             mapImage.raycastTarget = true;
             mapImage.uvRect = new Rect(0f, 0f, 1f, 1f);
 
+            // Keep the atlas' real geographic aspect ratio; never stretch the city
+            // wider or taller to fill an arbitrary monitor aspect ratio.
+            AspectRatioFitter aspect = mapObject.AddComponent<AspectRatioFitter>();
+            aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            aspect.aspectRatio = (float)mapTexture.width / Mathf.Max(1, mapTexture.height);
+
             var mapController = mapObject.AddComponent<KarachiWorldMapController>();
             mapController.mapPanel = panel;
             mapController.mapCanvasGroup = canvasGroup;
