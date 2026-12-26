@@ -33,6 +33,7 @@ const METRES_PER_DEG_LAT = 110766;
 const METRES_PER_DEG_LNG = Math.cos((KARACHI_ORIGIN.lat * Math.PI) / 180) * 111320;
 const WORLD_GEO_SCALE = 0.20;
 const SECTOR_SIZE = 500;
+const BUILDING_GEOMETRY_DIAGNOSTICS = [];
 
 // Focused, authentic Karachi district tiles (~0.011° x 0.011° each)
 // Covers Saddar / Empress Market / Burns Rd, M.A. Jinnah, Tower/Chundrigar,
@@ -256,6 +257,153 @@ function styleHintForBuilding(tags, cx, cz) {
   return 'residential';
 }
 
+function ringCross2D(a, b, c) {
+  return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+function ringSegmentsIntersect2D(a, b, c, d) {
+  const abC = ringCross2D(a, b, c);
+  const abD = ringCross2D(a, b, d);
+  const cdA = ringCross2D(c, d, a);
+  const cdB = ringCross2D(c, d, b);
+  const eps = 0.0001;
+  const proper =
+    ((abC > eps && abD < -eps) || (abC < -eps && abD > eps)) &&
+    ((cdA > eps && cdB < -eps) || (cdA < -eps && cdB > eps));
+  if (proper) return true;
+  const on = (p, q, r) =>
+    r.x >= Math.min(p.x, q.x) - eps && r.x <= Math.max(p.x, q.x) + eps &&
+    r.z >= Math.min(p.z, q.z) - eps && r.z <= Math.max(p.z, q.z) + eps;
+  return (Math.abs(abC) <= eps && on(a, b, c)) ||
+    (Math.abs(abD) <= eps && on(a, b, d)) ||
+    (Math.abs(cdA) <= eps && on(c, d, a)) ||
+    (Math.abs(cdB) <= eps && on(c, d, b));
+}
+
+function ringIntersects2D(a, b) {
+  for (let i = 0; i < a.length; i++)
+    for (let j = 0; j < b.length; j++)
+      if (ringSegmentsIntersect2D(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length]))
+        return true;
+  return false;
+}
+
+function pointStrictlyInRing2D(point, ring) {
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const cross = ringCross2D(a, b, point);
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const dot = (point.x - a.x) * (point.x - b.x) +
+      (point.z - a.z) * (point.z - b.z);
+    if (Math.abs(cross) <= 0.0001 * Math.max(1, length) && dot <= 0.0001)
+      return false;
+  }
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if (((a.z > point.z) !== (b.z > point.z)) &&
+        point.x < (b.x - a.x) * (point.z - a.z) /
+          ((b.z - a.z) || 0.000001) + a.x)
+      inside = !inside;
+  }
+  return inside;
+}
+
+function validateBuildingRing2D(input, label) {
+  if (!Array.isArray(input) || input.length < 3)
+    return { valid: false, reason: label + " has fewer than three coordinates" };
+
+  const points = [];
+  for (let i = 0; i < input.length; i++) {
+    const point = input[i];
+    if (!Number.isFinite(point?.x) || !Number.isFinite(point?.z))
+      return { valid: false, reason: label + " has a non-finite coordinate at index " + i };
+    if (points.length === 0 ||
+        Math.hypot(points[points.length - 1].x - point.x, points[points.length - 1].z - point.z) > 0.005)
+      points.push(point);
+  }
+  if (points.length > 2 &&
+      Math.hypot(points[0].x - points[points.length - 1].x,
+        points[0].z - points[points.length - 1].z) <= 0.005)
+    points.pop();
+
+  let changed = true;
+  while (changed && points.length >= 3) {
+    changed = false;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[(i + points.length - 1) % points.length];
+      const b = points[i];
+      const c = points[(i + 1) % points.length];
+      const cross = ringCross2D(a, b, c);
+      const scale = Math.max(1, Math.hypot(b.x - a.x, b.z - a.z) + Math.hypot(c.x - b.x, c.z - b.z));
+      if (Math.abs(cross) <= 0.001 * scale) {
+        points.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  if (points.length < 3)
+    return { valid: false, reason: label + " collapsed after duplicate/collinear cleanup" };
+  let twiceArea = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    twiceArea += a.x * b.z - b.x * a.z;
+  }
+  if (Math.abs(twiceArea) * 0.5 < 0.02)
+    return { valid: false, reason: label + " has degenerate area" };
+
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      if (j === i || j === (i + 1) % points.length || (j + 1) % points.length === i)
+        continue;
+      if (ringSegmentsIntersect2D(
+        points[i], points[(i + 1) % points.length],
+        points[j], points[(j + 1) % points.length]))
+        return { valid: false, reason: label + " self-intersects between edges " + i + " and " + j };
+    }
+  }
+  return { valid: true, points };
+}
+
+function validateBuildingParts(parts) {
+  if (!Array.isArray(parts) || parts.length === 0)
+    return "building has no polygon parts";
+
+  const accepted = [];
+  for (let p = 0; p < parts.length; p++) {
+    const part = parts[p];
+    const outer = validateBuildingRing2D(part?.outer, "part " + p + " exterior");
+    if (!outer.valid) return outer.reason;
+
+    const holes = [];
+    for (let h = 0; h < (part?.holes ?? []).length; h++) {
+      const hole = validateBuildingRing2D(part.holes[h], "part " + p + " courtyard " + h);
+      if (!hole.valid) return hole.reason;
+      if (hole.points.some(point => !pointStrictlyInRing2D(point, outer.points)) ||
+          ringIntersects2D(hole.points, outer.points))
+        return "part " + p + " courtyard " + h + " is outside or touches its exterior boundary";
+      for (let previous = 0; previous < holes.length; previous++) {
+        if (ringIntersects2D(hole.points, holes[previous]) ||
+            pointStrictlyInRing2D(hole.points[0], holes[previous]) ||
+            pointStrictlyInRing2D(holes[previous][0], hole.points))
+          return "part " + p + " courtyard " + h + " overlaps another courtyard";
+      }
+      holes.push(hole.points);
+    }
+
+    for (let previous = 0; previous < accepted.length; previous++) {
+      if (ringIntersects2D(outer.points, accepted[previous]) ||
+          pointStrictlyInRing2D(outer.points[0], accepted[previous]) ||
+          pointStrictlyInRing2D(accepted[previous][0], outer.points))
+        return "part " + p + " overlaps another exterior component";
+    }
+    accepted.push(outer.points);
+  }
+  return null;
+}
+
 function parseElements(elements) {
   // Build node lookup table for OSM API v0.6 JSON (where ways reference node IDs)
   const nodes = new Map();
@@ -451,6 +599,13 @@ function parseElements(elements) {
         holes: (part?.holes ?? []).map((hole) =>
           projectClosedRing(Array.isArray(hole) ? hole : hole?.points ?? [])),
       }));
+      const geometryProblem = validateBuildingParts(parts);
+      if (geometryProblem) {
+        const diagnostic = { id: "osm_b_" + el.id, reason: geometryProblem };
+        BUILDING_GEOMETRY_DIAGNOSTICS.push(diagnostic);
+        console.warn("[osm] rejected building " + diagnostic.id + ": " + diagnostic.reason);
+        continue;
+      }
       const footprintPoints = parts.flatMap((part) => part.outer);
       if (footprintPoints.length < 3) {
         console.warn(`[osm] rejected building feature ${el.id}: no exterior component has three usable coordinates`);
@@ -922,6 +1077,7 @@ async function main() {
     worldGeoScale: WORLD_GEO_SCALE,
     sectorSize: SECTOR_SIZE,
     regions: fetchedRegions,
+    buildingGeometryDiagnostics: BUILDING_GEOMETRY_DIAGNOSTICS,
     totals: {
       roads: totals.roads,
       roadFragments: totals.roadFragments,
@@ -934,6 +1090,7 @@ async function main() {
       coastlineFragments: totals.coastlineFragments,
       buildings: totals.buildings,
       buildingsWritten,
+      buildingsRejectedInvalidGeometry: BUILDING_GEOMETRY_DIAGNOSTICS.length,
       buildingsOmitted: totals.buildings - buildingsWritten,
       parks: totals.parks,
       water: totals.water,

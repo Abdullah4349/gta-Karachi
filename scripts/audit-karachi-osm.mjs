@@ -470,7 +470,10 @@ if (fs.existsSync(sectorDir)) {
   }
 }
 
-const expectedBuildings = Number(manifest.totals?.buildings ?? 0);
+const rejectedGeometry = Array.isArray(manifest.buildingGeometryDiagnostics)
+  ? manifest.buildingGeometryDiagnostics
+  : [];
+const expectedBuildings = Number(manifest.totals?.buildingsWritten ?? manifest.totals?.buildings ?? 0);
 const omittedBuildings = Math.max(0, expectedBuildings - stored.buildings);
 if (omittedBuildings > 0) {
   warnings.push(
@@ -548,8 +551,12 @@ console.log(
   `Stored: ${stored.roads} road, ${stored.railways} railway, ${stored.waterways} waterway and ${stored.coastlines} coastline fragments; ${stored.buildings} buildings, ${stored.parks} parks, ${stored.water} water polygons, ${stored.landuse} land-use polygons, ${stored.pois} POIs`,
 );
 console.log(
-  `Source totals: ${manifest.totals?.roads ?? 'n/a'} roads, ${expectedBuildings} buildings, ${manifest.totals?.parks ?? 'n/a'} parks, ${manifest.totals?.water ?? 'n/a'} water polygons, ${manifest.totals?.pois ?? 'n/a'} POIs`,
+  `Source totals: ${manifest.totals?.roads ?? 'n/a'} roads, ${expectedBuildings} exportable buildings, ${rejectedGeometry.length} buildings rejected for invalid polygon topology, ${manifest.totals?.parks ?? 'n/a'} parks, ${manifest.totals?.water ?? 'n/a'} water polygons, ${manifest.totals?.pois ?? 'n/a'} POIs`,
 );
+for (const diagnostic of rejectedGeometry.slice(0, 100))
+  console.log("REJECTED_BUILDING_GEOMETRY: " + JSON.stringify(diagnostic));
+if (rejectedGeometry.length > 100)
+  console.log("Additional rejected building diagnostics truncated after 100 entries.");
 console.log(
   `Building placement: ${buildingPlacementStats.validCoordinates}/${buildingPlacementStats.checked} finite centers; ${buildingPlacementStats.assignedToExpectedSector} assigned to expected sector; ${buildingPlacementStats.outsideAssignedSector} sector mismatches; ${buildingPlacementStats.invalidPolygons} invalid footprints; ${buildingPlacementStats.duplicateIds} duplicate IDs`,
 );
