@@ -16,7 +16,8 @@ namespace Karachi.WorldStreaming
     }
 
     /// <summary>
-    /// 500m sector world streamer. Tracks player position, swaps Near/Mid/Far/Unloaded tiers,
+    /// 500 Unity-unit sector world streamer (approximately 2.5km real-world per sector at WorldGeoScale 0.20).
+    /// Tracks player position, swaps Near/Mid/Far/Unloaded tiers,
     /// and notifies HUD/AI systems when district or neighborhood changes.
     /// Designed to accept baked sector prefabs from OsmSectorBakerWindow (or Addressables later).
     /// </summary>
@@ -27,7 +28,7 @@ namespace Karachi.WorldStreaming
         public CityDatabaseSO cityDatabase;
         public Transform sectorsRoot;
 
-        [Header("Streaming Radii (in 500m sectors)")]
+        [Header("Streaming Radii (in 500 Unity-unit sectors; ~2.5km each)")]
         public int nearRadiusSectors = 1;
         public int midRadiusSectors = 2;
         public int farRadiusSectors = 3;
