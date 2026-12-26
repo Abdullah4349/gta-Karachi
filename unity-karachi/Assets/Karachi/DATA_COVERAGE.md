@@ -3,7 +3,7 @@
 **Dataset build:** 2026-12-26  
 **Unity project:** Unity 6.7.1 LTS (6000.7.1f1)  
 **Feature branch:** feature/greater-karachi-osm-expansion  
-**Dataset commit:** b138954f3e5204583c5e3b8858c697c12bfdf1df
+**Dataset commit:** e80c266 (audited sector data, map atlas and map manifest)
 
 This report distinguishes the old central-city extract from the new seven-district
 OSM build. The new data is committed under Assets/Karachi/Data/Osm/; the
@@ -26,7 +26,7 @@ sectors, and checked by the strict dataset auditor.
 | Parks/open spaces | 3,208 | 3,208 |
 | Water polygons | 276 | 276 |
 | Land-use polygons | 1,889 | 1,889 |
-| Named points of interest | 37,972 | 37,972 |
+| Named points of interest and place labels | 39,980 | 39,980 |
 | Unity sectors | — | **657** |
 
 **Building loss: 0.** The previous hidden 900-building-per-sector cap has been
@@ -83,6 +83,8 @@ The final build reports:
 - **657** manifest sectors; the directory is regenerated from the manifest.
 - **100,853 / 100,853** building footprints stored; zero omitted.
 - **0 / 630,874** road centerline points outside their assigned sector cell.
+- The generated 2,180 × 2,304 atlas contains 7 district labels and up to 80
+  collision-spaced neighbourhood/locality labels sourced from named OSM place features.
 - No missing sector file or manifest/file count mismatch.
 - No feature geometry outside the selected district union's bounding envelope.
 - No failed fetch tiles; coverage metadata is marked complete for the selected
