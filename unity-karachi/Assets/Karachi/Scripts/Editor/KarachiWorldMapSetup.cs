@@ -213,12 +213,27 @@ namespace Karachi.Editor
                 eventSystem = eventObject.GetComponent<EventSystem>();
             }
 
-            if (eventSystem.GetComponent<BaseInputModule>() == null)
+            var inputModule = eventSystem.GetComponent<InputSystemUIInputModule>();
+            if (inputModule == null)
             {
-                var inputModule = eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
-                inputModule.AssignDefaultActions();
-                EditorUtility.SetDirty(inputModule);
+                // The project uses the new Input System. Disable an old Standalone
+                // module if present so EventSystem does not arbitrate two input backends.
+                var legacyModule = eventSystem.GetComponent<StandaloneInputModule>();
+                if (legacyModule != null)
+                {
+                    Undo.RecordObject(legacyModule, "Disable Legacy UI Input Module");
+                    legacyModule.enabled = false;
+                }
+
+                inputModule = eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
             }
+
+            // Programmatic AddComponent normally assigns defaults on enable, but
+            // explicitly ensure an existing EventSystem has usable UI actions too.
+            if (inputModule.actionsAsset == null)
+                inputModule.AssignDefaultActions();
+
+            EditorUtility.SetDirty(inputModule);
         }
 
         private static Transform FindPlayerTransform()
