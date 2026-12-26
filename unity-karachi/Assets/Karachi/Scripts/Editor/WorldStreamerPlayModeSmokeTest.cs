@@ -24,6 +24,7 @@ namespace Karachi.Editor
         private const string RootName = "__Karachi_StreamSmoke_Root";
         private const string PlayerName = "__Karachi_StreamSmoke_Player";
         private const string TemplateName = "__Karachi_StreamSmoke_Template";
+        private const string ReplacementTemplateName = "__Karachi_StreamSmoke_ReplacementTemplate";
 
         static WorldStreamerPlayModeSmokeTest()
         {
@@ -75,6 +76,11 @@ namespace Karachi.Editor
             var colliderRenderer = colliderFixture.GetComponent<MeshRenderer>();
             if (colliderRenderer != null) colliderRenderer.enabled = false;
             template.SetActive(false);
+
+            var replacementTemplate = new GameObject(ReplacementTemplateName);
+            var replacementMarker = new GameObject("ReplacementMarker");
+            replacementMarker.transform.SetParent(replacementTemplate.transform, false);
+            replacementTemplate.SetActive(false);
 
             var player = new GameObject(PlayerName);
             player.transform.position = Vector3.zero;
@@ -166,8 +172,16 @@ namespace Karachi.Editor
                     if (streamer != null)
                     {
                         for (int i = streamer.sectorPrefabs.Count - 1; i >= 0; i--)
-                            if (streamer.sectorPrefabs[i].coord == new Vector2Int(-3, 0))
+                        {
+                            var entry = streamer.sectorPrefabs[i];
+                            if (entry.coord == new Vector2Int(-3, 0))
                                 streamer.sectorPrefabs.RemoveAt(i);
+                            else if (entry.coord == new Vector2Int(1, 0))
+                            {
+                                entry.prefab = replacementTemplate;
+                                streamer.sectorPrefabs[i] = entry;
+                            }
+                        }
                         streamer.RebuildPrefabMap();
                     }
                     Advance(3);
@@ -177,6 +191,10 @@ namespace Karachi.Editor
                 if (step == 3)
                 {
                     Check(FindSector(root, "Sector_-3_0") == null, "runtime rebind removes retired sector instance");
+                    var replacementSector = FindSector(root, "Sector_1_0");
+                    Check(replacementSector != null &&
+                        replacementSector.transform.Find("ReplacementMarker") != null,
+                        "runtime rebind replaces an existing sector prefab at the same coordinate");
                     var streamer = root.GetComponent<WorldStreamer>();
                     if (streamer != null) Destroy(streamer);
                     Advance(4);

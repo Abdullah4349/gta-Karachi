@@ -14,6 +14,7 @@ namespace Karachi.WorldStreaming
         public string key;
         public SectorLoadTier tier = SectorLoadTier.Unloaded;
         public GameObject instance;
+        public GameObject prefab;
         public LODGroup[] lodGroups;
         public GameObject detailProps;
         public GameObject buildingColliders;
@@ -119,10 +120,17 @@ namespace Karachi.WorldStreaming
             var removed = new List<Vector2Int>();
             foreach (var handlePair in _handles)
             {
-                if (rebuilt.ContainsKey(handlePair.Key)) continue;
-                if (handlePair.Value.instance != null) Destroy(handlePair.Value.instance);
-                ClearCachedReferences(handlePair.Value);
-                removed.Add(handlePair.Key);
+                var handle = handlePair.Value;
+                bool stillBound = rebuilt.TryGetValue(handlePair.Key, out var nextPrefab);
+                bool prefabChanged = stillBound && handle.prefab != null && handle.prefab != nextPrefab;
+                if (stillBound && !prefabChanged) continue;
+
+                if (handle.instance != null) Destroy(handle.instance);
+                handle.instance = null;
+                handle.prefab = null;
+                handle.tier = SectorLoadTier.Unloaded;
+                ClearCachedReferences(handle);
+                if (!stillBound) removed.Add(handlePair.Key);
             }
             for (int i = 0; i < removed.Count; i++) _handles.Remove(removed[i]);
 
@@ -358,6 +366,7 @@ namespace Karachi.WorldStreaming
                 }
 
                 handle.instance.name = instanceName;
+                handle.prefab = prefab;
                 CacheSectorReferences(handle);
             }
             else if (handle.lodGroups == null)
