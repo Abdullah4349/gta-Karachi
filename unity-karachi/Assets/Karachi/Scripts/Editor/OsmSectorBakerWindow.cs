@@ -30,7 +30,7 @@ namespace Karachi.Editor
         {
             GUILayout.Label("Greater Karachi OSM Sector Baker", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Reads Assets/Karachi/Data/Osm/manifest.json + 20 sector JSONs, flips Three.js +Z South to Unity +Z North, " +
+                "Reads every sector listed in Assets/Karachi/Data/Osm/manifest.json, flips Three.js +Z South to Unity +Z North, " +
                 "and saves combined 500 Unity-unit prefabs (~2.5km real-world per sector at scale 0.20) ready for WorldStreamer.",
                 MessageType.Info);
 
@@ -41,7 +41,7 @@ namespace Karachi.Editor
             _bakeColliders = EditorGUILayout.Toggle("Generate Physics Colliders", _bakeColliders);
             _outputFolder = EditorGUILayout.TextField("Output Folder", _outputFolder);
 
-            if (GUILayout.Button("Bake All 20 OSM Sectors", GUILayout.Height(34)))
+            if (GUILayout.Button("Bake All OSM Sectors", GUILayout.Height(34)))
             {
                 BakeAllSectors();
             }
