@@ -594,6 +594,9 @@ function addParsedToSectorMap(sectorMap, parsed, totals) {
 
   const addLines = (collectionName, features, sourceCounter, fragmentCounter) => {
     totals[sourceCounter] += features.length;
+    if (collectionName === 'roads') {
+      for (const feature of features) totals.roadVertices += feature.points?.length ?? 0;
+    }
     for (const feature of features) {
       const minSx = getSectorKey(feature.minX, 0).sx;
       const maxSx = getSectorKey(feature.maxX, 0).sx;
@@ -684,7 +687,7 @@ async function main() {
   const ndjsonIdx = args.indexOf('--input-ndjson');
   const sectorMap = new Map();
   const totals = {
-    roads: 0, roadFragments: 0,
+    roads: 0, roadFragments: 0, roadVertices: 0,
     buildings: 0, buildingsWritten: 0,
     parks: 0, water: 0, landuse: 0, pois: 0,
     railways: 0, railwayFragments: 0,
@@ -771,7 +774,8 @@ async function main() {
   }
 
   console.log(
-    `[osm] imported ${inputRecords.toLocaleString()} records: ${totals.roads} roads, ` +
+    `[osm] imported ${inputRecords.toLocaleString()} records: ${totals.roads} roads ` +
+    `(${totals.roadVertices.toLocaleString()} vertices), ` +
     `${totals.buildings} buildings, ${totals.railways} railway ways, ` +
     `${totals.waterways} waterways, ${totals.coastlines} coastline ways, ` +
     `${totals.parks} parks, ${totals.water} water polygons, ${totals.pois} POIs`
@@ -844,6 +848,7 @@ async function main() {
     totals: {
       roads: totals.roads,
       roadFragments: totals.roadFragments,
+      roadVertices: totals.roadVertices,
       railways: totals.railways,
       railwayFragments: totals.railwayFragments,
       waterways: totals.waterways,
