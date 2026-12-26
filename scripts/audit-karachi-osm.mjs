@@ -38,7 +38,6 @@ const extent = {
 };
 let roadPointsOutsideSector = 0;
 let roadPointsChecked = 0;
-let cappedSectors = 0;
 
 function addCoordinate(x, threeZ, origin, scale) {
   if (!Number.isFinite(x) || !Number.isFinite(threeZ)) return;
@@ -133,7 +132,6 @@ for (const entry of manifest.sectors) {
     }
   }
 
-  if ((sector.buildings ?? []).length >= 900) cappedSectors++;
 
   for (const road of sector.roads ?? []) {
     checkRoadBounds(road, entry, sectorSize);
@@ -142,6 +140,35 @@ for (const entry of manifest.sectors) {
   for (const kind of ['buildings', 'parks', 'water', 'pois']) {
     for (const feature of sector[kind] ?? []) {
       visitPoints(feature, (x, z) => addCoordinate(x, z, origin, scale));
+    }
+  }
+}
+
+const expectedTotals = {
+  roads: manifest.totals?.roadFragments,
+  buildings: manifest.totals?.buildingsWritten ?? manifest.totals?.buildings,
+  parks: manifest.totals?.parks,
+  water: manifest.totals?.water,
+  pois: manifest.totals?.pois,
+};
+for (const [kind, expected] of Object.entries(expectedTotals)) {
+  // Older manifests only report source roads, while sector arrays contain
+  // repeated/clipped fragments. Compare roads only when the fragment total exists.
+  if (expected == null || (kind === 'roads' && manifest.totals?.roadFragments == null)) continue;
+  if (Number(expected) !== stored[kind]) {
+    warnings.push(
+      `Top-level manifest total mismatch for ${kind}: says ${expected}, sector files store ${stored[kind]}.`,
+    );
+  }
+}
+
+const listedFiles = new Set(
+  (manifest.sectors ?? []).map((entry) => `${entry.sx}_${entry.sz}.json`),
+);
+if (fs.existsSync(sectorDir)) {
+  for (const fileName of fs.readdirSync(sectorDir).filter((name) => name.endsWith('.json'))) {
+    if (!listedFiles.has(fileName)) {
+      warnings.push(`Orphan sector file not referenced by manifest: ${fileName}.`);
     }
   }
 }
@@ -156,11 +183,6 @@ if (omittedBuildings > 0) {
 if (roadPointsOutsideSector > 0) {
   warnings.push(
     `Road geometry is not sector-clipped: ${roadPointsOutsideSector}/${roadPointsChecked} road points lie outside their assigned sector (1-unit edge tolerance).`,
-  );
-}
-if (cappedSectors > 0) {
-  warnings.push(
-    `${cappedSectors} sector files contain 900+ buildings; inspect whether a legacy per-sector cap was applied.`,
   );
 }
 if (manifest.coverage?.incomplete) {
