@@ -212,7 +212,7 @@ def coords_from_way(way: Any) -> list[dict[str, float]]:
         points.append({"lat": float(node.lat), "lon": float(node.lon)})
     return points
 
-def convert_pbf_to_osm_json(pbf_path: Path, output_path: Path) -> dict[str, int]:
+def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, int]:
     try:
         import osmium
     except ImportError as error:
@@ -228,17 +228,10 @@ def convert_pbf_to_osm_json(pbf_path: Path, output_path: Path) -> dict[str, int]
         "waysMissingGeometry": 0,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    first = True
-
     with output_path.open("w", encoding="utf-8") as output:
-        output.write('{"elements":[')
-
         def emit(element: dict[str, Any]) -> None:
-            nonlocal first
-            if not first:
-                output.write(",")
             json.dump(element, output, separators=(",", ":"), ensure_ascii=False)
-            first = False
+            output.write("\n")
 
         processor = osmium.FileProcessor(str(pbf_path)).with_locations().with_areas()
         for obj in processor:
@@ -298,28 +291,19 @@ def convert_pbf_to_osm_json(pbf_path: Path, output_path: Path) -> dict[str, int]
                             points.append({"lat": float(node.lat), "lon": float(node.lon)})
                     if len(points) < 4:
                         continue
+                    # Negative numeric IDs keep JS height seeding deterministic
+                    # while keeping relation-derived outer rings distinct.
+                    synthetic_id = -((relation_id * 1000) + ring_index + 1)
                     emit({
                         "type": "way",
-                        "id": f"relation_{relation_id}_outer_{ring_index}",
+                        "id": synthetic_id,
                         "tags": tags,
                         "geometry": points,
                     })
                     stats["outerRings"] += 1
+                    stats["innerRingsIgnored"] += sum(1 for _ in obj.inner_rings(outer))
                     ring_index += 1
                 stats["multipolygonAreas"] += 1
-                for outer in obj.outer_rings():
-                    stats["innerRingsIgnored"] += sum(1 for _ in obj.inner_rings(outer))
-
-        output.write('],"extract_metadata":')
-        json.dump({
-            "createdAt": datetime.now(timezone.utc).isoformat(),
-            "sourceFormat": "OSM PBF converted with PyOsmium",
-            "sourcePbf": pbf_path.name,
-            "boundaryFile": "karachi-districts.geojson",
-            "boundaryRelations": EXPECTED_DISTRICTS,
-            "featureCounts": stats,
-        }, output, separators=(",", ":"))
-        output.write("}\n")
 
     print("Converted PBF feature counts:")
     for key, value in stats.items():
@@ -370,9 +354,10 @@ def main() -> int:
         str(source_pbf),
     ])
 
-    feature_stats = convert_pbf_to_osm_json(clipped_pbf, args.out_json)
+    feature_stats = convert_pbf_to_osm_ndjson(clipped_pbf, args.out_json)
     build_info = {
         "createdAt": datetime.now(timezone.utc).isoformat(),
+        "sourceFormat": "Geofabrik Pakistan OSM PBF via PyOsmium NDJSON stream",
         "pbfUrl": args.pbf_url if not args.pbf else None,
         "pbfLastModified": modified,
         "pbfMd5": checksum,
