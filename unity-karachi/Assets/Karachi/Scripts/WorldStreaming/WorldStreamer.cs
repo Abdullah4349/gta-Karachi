@@ -385,8 +385,11 @@ namespace Karachi.WorldStreaming
 
             if (handle.detailProps != null)
                 handle.detailProps.SetActive(target == SectorLoadTier.Near);
+            // Physics remains enabled for every loaded sector tier. Far LOD reduces
+            // renderer detail only; it must never hide missing/incorrect geometry by disabling
+            // the building collision shell. Unloaded sectors are destroyed above.
             if (handle.buildingColliders != null)
-                handle.buildingColliders.SetActive(target == SectorLoadTier.Near || target == SectorLoadTier.Mid);
+                handle.buildingColliders.SetActive(true);
         }
         private static void CacheSectorReferences(SectorHandle handle)
         {

@@ -102,7 +102,9 @@ namespace Karachi.Buildings
                         roof, eaveY, vertices, triangles);
                 }
 
-                if (roof.Gabled) AddGableCollisionFaces(part.Outer, roof, eaveY, vertices, triangles);
+                // The gabled end face is already emitted by the footprint wall strip:
+                // RoofVertex raises the centre of each short gable edge to the ridge.
+                // Emitting a second explicit gable face here would create coincident triangles.
                 AddCollisionWalls(part.Outer, bottomY, eaveY, roof, vertices, triangles);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddCollisionWalls(part.Holes[h], bottomY, eaveY, roof, vertices, triangles);
@@ -417,7 +419,8 @@ namespace Karachi.Buildings
                     AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
-                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, eaveY);
+                // Gable end triangles are part of the wall strips through RoofVertex;
+                // do not emit a second overlapping cap over the same surface.
                 AddWalls(data, part.Outer, bottomY, eaveY, roof);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddWalls(data, part.Holes[h], bottomY, eaveY, roof);

@@ -145,7 +145,7 @@ namespace Karachi.Editor
                     Check(GroupActive(root, "Sector_0_0", "DetailProps"), "Near details enabled");
                     Check(GroupActive(root, "Sector_2_0", "BuildingColliders"), "Mid building colliders enabled");
                     Check(!GroupActive(root, "Sector_2_0", "DetailProps"), "Mid details disabled");
-                    Check(!GroupActive(root, "Sector_3_0", "BuildingColliders"), "Far building colliders disabled");
+                    Check(GroupActive(root, "Sector_3_0", "BuildingColliders"), "Far building colliders remain enabled");
                     Check(CountSectorRoots(root) == 7, "exactly the expected seven sector instances loaded");
                     player.transform.position = new Vector3(1000f, 0f, 0f);
                     Advance(1);

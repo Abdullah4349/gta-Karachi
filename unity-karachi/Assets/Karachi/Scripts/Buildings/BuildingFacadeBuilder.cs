@@ -91,7 +91,8 @@ namespace Karachi.Buildings
                     if (profile.enableParapets && geometry.RoofType == BuildingRoofType.Flat &&
                         profile.parapetHeight > 0.02f)
                     {
-                        AddParapet(data, a, b, outward, geometry.BaseY + geometry.Height,
+                        AddParapet(data, a, b, outward,
+                            geometry.BaseY + geometry.Height - profile.parapetHeight,
                             profile.parapetHeight);
                     }
                 }
