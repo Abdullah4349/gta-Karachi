@@ -119,6 +119,11 @@ jobs:
           git add "$target/manifest.json" "$target/sectors" "$target/extract-metadata.json" "$target/map-manifest.json" unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png
           if ! git diff --cached --quiet; then
             git commit -m "Add audited Greater Karachi OSM sector dataset"
+            # Later commits may land on the feature branch while this large
+            # extraction is running. Rebase the generated-data commit on top
+            # of the latest branch head before pushing.
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase FETCH_HEAD
             git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "Generated OSM dataset is unchanged."
