@@ -59,7 +59,7 @@ namespace Karachi.Gameplay
 
                     if (_cameraRig != null)
                     {
-                        _cameraRig.target = _player.transform;
+                        _cameraRig.SetTarget(_player.transform);
                     }
                 }
 
@@ -86,7 +86,7 @@ namespace Karachi.Gameplay
 
             if (_cameraRig != null)
             {
-                _cameraRig.target = transform;
+                _cameraRig.SetTarget(transform);
             }
         }
 
