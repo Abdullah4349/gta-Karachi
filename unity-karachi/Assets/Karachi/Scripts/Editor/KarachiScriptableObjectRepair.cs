@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Karachi.Core;
 using UnityEditor;
 using UnityEngine;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.Editor
 {
@@ -13,6 +14,7 @@ namespace Karachi.Editor
     /// Safely repairs broken m_Script references (fileID: 0) on existing Karachi ScriptableObject assets
     /// in-place without deleting, recreating, or discarding any serialized data.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class KarachiScriptableObjectRepair
     {
         private const string SoRoot = "Assets/Karachi/ScriptableObjects";
