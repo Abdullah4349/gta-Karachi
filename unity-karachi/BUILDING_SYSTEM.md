@@ -82,3 +82,24 @@ The `KarachiBuildingStyleLibrary` ScriptableObject defines four shared building 
 - Existing sector prefabs are not trustworthy proof of current generator output; they must be rebaked after code changes.
 - Existing scene, prefab and asset GUIDs are not regenerated or replaced during migration.
 - Unity compilation, asset import, PhysX behavior, visual inspection and streaming profiling are Editor-only verification gates.
+
+
+## Unity Editor verification and rebake checklist
+
+**Branch snapshot at this documentation update:** the OSM manifest declares 657 sectors; 20 sector prefabs are currently checked in under `Assets/Karachi/Prefabs/Sectors`. The remaining 637 sector prefabs must be produced by a full Editor bake. The current `Data/Osm/sectors/0_0.json` already contains multipart `parts[]` records with `outer` and `holes`, plus `heightMeters`; the legacy `polygon` field is retained for compatibility.
+
+1. In the repository working copy, run `git status` first and preserve any local changes. On the target branch, use `git pull --ff-only origin feature/greater-karachi-osm-expansion`. Open `unity-karachi/` in Unity **6000.7.1f1** and wait for script compilation/import to finish.
+2. Run **Tools > Karachi > 4. Generate Default Building Style Assets**. Confirm the `KarachiBuildingStyleLibrary` asset appears under `Assets/Karachi/ScriptableObjects/Buildings` and shared category materials appear under `Assets/Karachi/Materials/Buildings`.
+3. Open **Tools > Karachi > 3. Open OSM Sector Baker Window**. Check the output folder is `Assets/Karachi/Prefabs/Sectors`; click **Bake All OSM Sectors**. Do not stop at the first visible sector: the bake should process the complete manifest.
+4. After baking, run **Tools > Karachi > 7. Validate Sector Prefab Coverage**. Expected result: 657 manifest sectors, 657 prefab coordinates, zero missing, zero extra and zero duplicate coordinates. Then run **Tools > Karachi > 6. Create & Bind World Streamer**. Select `KarachiWorldStreamer` and assign the active player Transform in the `WorldStreamer` Inspector.
+5. Run **Tools > Karachi > 8. Validate Building Geometry Pipeline**. Each fixture should log `PASS`; any `FAIL` or exception must be fixed before rebaking/releasing. Fixtures cover rectangles, concave polygons, holes/courtyards, multipart features, invalid-part atomic rejection, tight spacing, sector boundary crossing, tall buildings, flat/gabled/pitched/hipped roofs, duplicate/collinear points, self-intersection, invalid holes, overlapping components, collider assignment and streamer lifecycle hooks.
+6. Run **Tools > Karachi > 9. Run Sector Streaming Cycle Test (Play Mode)** with the Editor out of Play Mode. It creates an isolated temporary additive scene, verifies Near/Mid/Far residency and collider/detail group activation, moves a test player across boundaries in both directions, checks unload/reload and duplicate roots, removes a binding, checks teardown, then restores the previous scene. Review the final PASS/FAIL report in the Console and dialog.
+7. In the Scene view, run **Tools > Karachi > Buildings > Toggle Collider Debug**. Select a sector and inspect the wireframe building colliders against the rendered footprints. The toggle is visualization-only; it must not change collider enabled state.
+8. Inspect a loaded sector hierarchy. Expected building layout: `Sector_<x>_<z>/Buildings/{Residential,Commercial,Industrial,Landmarks}`; the sector also owns `BuildingColliders`. The sector root must remain at position `(0,0,0)`, rotation `(0,0,0)`, scale `(1,1,1)` because all OSM road/building vertices are already in absolute projected Unity coordinates. Building render/collider children should use the existing `Buildings` layer.
+9. Run `node scripts/audit-karachi-osm.mjs --strict` from the repository root. Review invalid exterior/hole rings, duplicate feature IDs, sector ownership, footprint bounds and OBB overflow. Invalid geometry should be reported with feature IDs rather than replaced with a box.
+
+**Expected baker Console output:** one `[OsmSectorBaker]` sector summary per baked sector showing accepted/rejected buildings, accepted polygon parts and courtyard counts. Investigate any rejected building diagnostics. Do not consider a bake complete until the coverage validator reports zero missing sector prefabs.
+
+## Verification boundary
+
+The repository changes and GitHub commits are verified. Unity compilation, Editor fixture execution, the Play Mode streaming-cycle run, visible roof/facade review, PhysX vehicle/player collision behavior and Profiler measurements have **not** been executed by the remote GitHub connection. Those checks must be performed in Unity 6000.7.1f1 using the steps above.
