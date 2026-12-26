@@ -47,7 +47,11 @@ namespace Karachi.GeoOsm
     public sealed class RoadGraph
     {
         private const float CellSize = 40f;
-        private const float SnapRadius = 4.5f;
+        // Coordinates are scaled to 0.20 Unity units per real metre.
+        // 0.20 world units is about 1m: enough for rounded shared OSM nodes,
+        // but deliberately much smaller than the old 22.5m snap radius.
+        private const float SnapRadius = 0.20f;
+        private const float MinimumTravelCostPerWorldUnit = 12f / 32f;
 
         public readonly List<RoadGraphNode> Nodes = new List<RoadGraphNode>();
         public readonly List<RoadGraphEdge> Edges = new List<RoadGraphEdge>();
@@ -150,45 +154,121 @@ namespace Karachi.GeoOsm
 
         public RoadGraphNode FindNearestNode(Vector3 worldPos, int preferredLayer = 0)
         {
+            return FindNearestNode(worldPos, float.PositiveInfinity, preferredLayer);
+        }
+
+        /// <summary>
+        /// Finds the nearest routable node and rejects distant matches. maxDistance is in Unity units.
+        /// </summary>
+        public RoadGraphNode FindNearestNode(Vector3 worldPos, float maxDistance, int preferredLayer = 0)
+        {
             RoadGraphNode best = null;
-            float bestDistSq = float.MaxValue;
+            float bestScore = float.PositiveInfinity;
+            float maxDistanceSq = maxDistance * maxDistance;
+
             for (int i = 0; i < Nodes.Count; i++)
             {
-                var n = Nodes[i];
-                if (n.outgoing.Count == 0) continue;
-                float layerPenalty = n.layer == preferredLayer ? 0f : 400f;
-                float d2 = (n.position - worldPos).sqrMagnitude + layerPenalty;
-                if (d2 < bestDistSq)
+                var node = Nodes[i];
+                if (node.outgoing.Count == 0) continue;
+                float distanceSq = (node.position - worldPos).sqrMagnitude;
+                if (distanceSq > maxDistanceSq) continue;
+
+                // Prefer the player's current road level, while still allowing a nearby
+                // bridge/underpass when no same-layer segment is within a short distance.
+                float score = distanceSq + (node.layer == preferredLayer ? 0f : 16f);
+                if (score < bestScore)
                 {
-                    bestDistSq = d2;
-                    best = n;
+                    bestScore = score;
+                    best = node;
                 }
             }
             return best;
         }
 
-        public List<RoadGraphEdge> FindPathAStar(RoadGraphNode start, RoadGraphNode goal, int maxIterations = 1200)
+        private struct OpenEntry
+        {
+            public int nodeId;
+            public float g;
+            public float f;
+
+            public OpenEntry(int nodeId, float g, float f)
+            {
+                this.nodeId = nodeId;
+                this.g = g;
+                this.f = f;
+            }
+        }
+
+        private sealed class MinHeap
+        {
+            private readonly List<OpenEntry> _items = new List<OpenEntry>();
+
+            public int Count => _items.Count;
+
+            public void Push(OpenEntry item)
+            {
+                int index = _items.Count;
+                _items.Add(item);
+                while (index > 0)
+                {
+                    int parent = (index - 1) >> 1;
+                    if (_items[parent].f <= item.f) break;
+                    _items[index] = _items[parent];
+                    index = parent;
+                }
+                _items[index] = item;
+            }
+
+            public OpenEntry Pop()
+            {
+                OpenEntry root = _items[0];
+                OpenEntry last = _items[_items.Count - 1];
+                _items.RemoveAt(_items.Count - 1);
+                if (_items.Count == 0) return root;
+
+                int index = 0;
+                while (true)
+                {
+                    int left = index * 2 + 1;
+                    if (left >= _items.Count) break;
+                    int right = left + 1;
+                    int child = right < _items.Count && _items[right].f < _items[left].f
+                        ? right
+                        : left;
+                    if (_items[child].f >= last.f) break;
+                    _items[index] = _items[child];
+                    index = child;
+                }
+                _items[index] = last;
+                return root;
+            }
+        }
+
+        public List<RoadGraphEdge> FindPathAStar(
+            RoadGraphNode start,
+            RoadGraphNode goal,
+            int maxIterations = 500000)
         {
             var result = new List<RoadGraphEdge>();
             if (start == null || goal == null || start.id == goal.id) return result;
 
             var gScore = new Dictionary<int, float> { [start.id] = 0f };
             var cameFrom = new Dictionary<int, RoadGraphEdge>();
-            var open = new List<(int nodeId, float f)> { (start.id, Vector3.Distance(start.position, goal.position)) };
             var closed = new HashSet<int>();
+            var open = new MinHeap();
+
+            float initialH = Vector3.Distance(start.position, goal.position) * MinimumTravelCostPerWorldUnit;
+            open.Push(new OpenEntry(start.id, 0f, initialH));
 
             int iterations = 0;
             while (open.Count > 0 && iterations++ < maxIterations)
             {
-                int bestIdx = 0;
-                for (int i = 1; i < open.Count; i++)
-                {
-                    if (open[i].f < open[bestIdx].f) bestIdx = i;
-                }
-                int currentId = open[bestIdx].nodeId;
-                open.RemoveAt(bestIdx);
+                OpenEntry entry = open.Pop();
+                int currentId = entry.nodeId;
+
                 if (closed.Contains(currentId)) continue;
-                closed.Add(currentId);
+                if (!gScore.TryGetValue(currentId, out float currentG) || entry.g > currentG + 0.0001f)
+                    continue;
 
                 if (currentId == goal.id)
                 {
@@ -202,21 +282,29 @@ namespace Karachi.GeoOsm
                     return result;
                 }
 
+                closed.Add(currentId);
                 var current = Nodes[currentId];
-                float curG = gScore[currentId];
+
                 foreach (var edge in current.outgoing)
                 {
-                    if (closed.Contains(edge.to.id)) continue;
-                    float tentativeG = curG + edge.length / Mathf.Max(5f, edge.speedLimitMs) * 12f;
-                    if (!gScore.TryGetValue(edge.to.id, out float oldG) || tentativeG < oldG)
+                    int nextId = edge.to.id;
+                    if (closed.Contains(nextId)) continue;
+
+                    // Existing speed model: edge cost = seconds * 12.
+                    float tentativeG = currentG +
+                        edge.length / Mathf.Max(5f, edge.speedLimitMs) * 12f;
+
+                    if (!gScore.TryGetValue(nextId, out float oldG) || tentativeG < oldG)
                     {
-                        cameFrom[edge.to.id] = edge;
-                        gScore[edge.to.id] = tentativeG;
-                        float h = Vector3.Distance(edge.to.position, goal.position);
-                        open.Add((edge.to.id, tentativeG + h));
+                        cameFrom[nextId] = edge;
+                        gScore[nextId] = tentativeG;
+                        float h = Vector3.Distance(edge.to.position, goal.position) *
+                                  MinimumTravelCostPerWorldUnit;
+                        open.Push(new OpenEntry(nextId, tentativeG, tentativeG + h));
                     }
                 }
             }
+
             return result;
         }
     }
