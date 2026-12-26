@@ -57,6 +57,10 @@ const buildingPlacementStats = {
   obbOutOfBounds: 0,
   obbVerticesOutOfBounds: 0,
   maxObbOverflow: 0,
+  multipartBuildings: 0,
+  holeRings: 0,
+  invalidHoleRings: 0,
+  invalidParts: 0,
 };
 const seenBuildingIds = new Set();
 
@@ -113,6 +117,54 @@ function checkLineBounds(line, entry, sectorSize, kind) {
   }
 }
 
+function validateRing(input) {
+  if (!Array.isArray(input) || input.length < 3) return { valid: false, points: [] };
+  const points = [];
+  for (const item of input) {
+    const x = Number(item?.x), z = Number(item?.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return { valid: false, points: [] };
+    if (points.length === 0 || Math.hypot(points[points.length-1].x-x, points[points.length-1].z-z) > 0.01)
+      points.push({x,z});
+  }
+  if (points.length > 2 && Math.hypot(points[0].x-points[points.length-1].x, points[0].z-points[points.length-1].z) <= 0.01)
+    points.pop();
+  if (points.length < 3) return { valid: false, points };
+  const unique = new Set(points.map(p => p.x.toFixed(2)+','+p.z.toFixed(2)));
+  let areaTwice = 0;
+  for (let i=0;i<points.length;i++) {
+    const a=points[i], b=points[(i+1)%points.length];
+    areaTwice += a.x*b.z-b.x*a.z;
+  }
+  if (unique.size < 3 || Math.abs(areaTwice)*0.5 < 0.05) return { valid:false, points };
+  for (let i=0;i<points.length;i++) {
+    const a=points[i], b=points[(i+1)%points.length];
+    for (let j=i+1;j<points.length;j++) {
+      if (j===i || j===(i+1)%points.length || (j+1)%points.length===i) continue;
+      const c=points[j], d=points[(j+1)%points.length];
+      if (segmentsCross(a,b,c,d)) return { valid:false, points };
+    }
+  }
+  return { valid:true, points };
+}
+
+function segmentsCross(a,b,c,d) {
+  const cross=(p,q,r)=>(q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x);
+  const abC=cross(a,b,c), abD=cross(a,b,d), cdA=cross(c,d,a), cdB=cross(c,d,b);
+  const eps=0.0001;
+  return ((abC>eps && abD< -eps)||(abC< -eps && abD>eps)) &&
+    ((cdA>eps && cdB< -eps)||(cdA< -eps && cdB>eps));
+}
+
+function pointInRing(point, ring) {
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const a=ring[i], b=ring[j];
+    if (((a.z>point.z)!==(b.z>point.z)) &&
+      point.x < (b.x-a.x)*(point.z-a.z)/((b.z-a.z)||0.000001)+a.x) inside=!inside;
+  }
+  return inside;
+}
+
 function inspectBuildingPlacement(building, entry, sectorSize) {
   buildingPlacementStats.checked++;
 
@@ -142,41 +194,42 @@ function inspectBuildingPlacement(building, entry, sectorSize) {
     else seenBuildingIds.add(id);
   }
 
-  const polygon = Array.isArray(building?.polygon) ? building.polygon : [];
-  if (polygon.length < 3) {
-    buildingPlacementStats.invalidPolygons++;
-    return;
-  }
+  const legacyPolygon = Array.isArray(building?.polygon) ? building.polygon : [];
+  const parts = Array.isArray(building?.parts) && building.parts.length > 0
+    ? building.parts
+    : [{ outer: legacyPolygon, holes: [] }];
+  if (parts.length > 1) buildingPlacementStats.multipartBuildings++;
 
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  let areaTwice = 0;
-  const unique = new Set();
-  for (let i = 0; i < polygon.length; i++) {
-    const point = polygon[i];
-    const px = Number(point?.x);
-    const pz = Number(point?.z);
-    if (!Number.isFinite(px) || !Number.isFinite(pz)) {
+  const outerPoints = [];
+  for (let partIndex = 0; partIndex < parts.length; partIndex++) {
+    const part = parts[partIndex];
+    const outer = Array.isArray(part?.outer) ? part.outer : (partIndex === 0 ? legacyPolygon : []);
+    const outerCheck = validateRing(outer);
+    if (!outerCheck.valid) {
+      buildingPlacementStats.invalidParts++;
       buildingPlacementStats.invalidPolygons++;
       return;
     }
-
-    minX = Math.min(minX, px);
-    maxX = Math.max(maxX, px);
-    minZ = Math.min(minZ, pz);
-    maxZ = Math.max(maxZ, pz);
-    unique.add(px.toFixed(2) + ',' + pz.toFixed(2));
-
-    const next = polygon[(i + 1) % polygon.length];
-    const nx = Number(next?.x);
-    const nz = Number(next?.z);
-    if (!Number.isFinite(nx) || !Number.isFinite(nz)) {
-      buildingPlacementStats.invalidPolygons++;
-      return;
+    for (const point of outerCheck.points) {
+      outerPoints.push(point);
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minZ = Math.min(minZ, point.z);
+      maxZ = Math.max(maxZ, point.z);
     }
-    areaTwice += px * nz - nx * pz;
+
+    for (const holeValue of part?.holes ?? []) {
+      buildingPlacementStats.holeRings++;
+      const hole = Array.isArray(holeValue) ? holeValue : (holeValue?.points ?? []);
+      const holeCheck = validateRing(hole);
+      if (!holeCheck.valid || holeCheck.points.some(point => !pointInRing(point, outerCheck.points))) {
+        buildingPlacementStats.invalidHoleRings++;
+        continue;
+      }
+    }
   }
-
-  if (unique.size < 3 || Math.abs(areaTwice) * 0.5 < 0.05) {
+  if (outerPoints.length < 3) {
     buildingPlacementStats.invalidPolygons++;
     return;
   }
@@ -198,7 +251,7 @@ function inspectBuildingPlacement(building, entry, sectorSize) {
   let outOfBoundsVertices = 0;
   let maxOverflow = 0;
   const boxTolerance = 0.35;
-  for (const point of polygon) {
+  for (const point of outerPoints) {
     const dx = Number(point.x) - x;
     const dz = Number(point.z) - z;
     const u = dx * cos - dz * sin;
@@ -400,10 +453,13 @@ if (buildingPlacementStats.outsideAssignedSector > 0) {
     `Building sector assignment mismatch: ${buildingPlacementStats.outsideAssignedSector}/${buildingPlacementStats.checked} building centers do not belong to their manifest sector.`,
   );
 }
-if (buildingPlacementStats.invalidPolygons > 0) {
+if (buildingPlacementStats.invalidPolygons > 0 || buildingPlacementStats.invalidParts > 0) {
   errors.push(
-    `Invalid building geometry: ${buildingPlacementStats.invalidPolygons} footprints contain missing, non-finite, degenerate or fewer than three vertices.`,
+    `Invalid building geometry: ${buildingPlacementStats.invalidPolygons} features contain missing, non-finite, degenerate, self-intersecting or fewer than three-point exterior rings; invalid parts: ${buildingPlacementStats.invalidParts}.`,
   );
+}
+if (buildingPlacementStats.invalidHoleRings > 0) {
+  errors.push(`Invalid courtyard geometry: ${buildingPlacementStats.invalidHoleRings}/${buildingPlacementStats.holeRings} hole rings are invalid or outside their exterior ring.`);
 }
 if (buildingPlacementStats.duplicateIds > 0) {
   errors.push(
@@ -474,7 +530,7 @@ console.log(
   `Building placement: ${buildingPlacementStats.validCoordinates}/${buildingPlacementStats.checked} finite centers; ${buildingPlacementStats.assignedToExpectedSector} assigned to expected sector; ${buildingPlacementStats.outsideAssignedSector} sector mismatches; ${buildingPlacementStats.invalidPolygons} invalid footprints; ${buildingPlacementStats.duplicateIds} duplicate IDs`,
 );
 console.log(
-  `Footprints crossing sector edges (informational): ${buildingPlacementStats.footprintsCrossingSector}; LOD boxes checked: ${buildingPlacementStats.checked - buildingPlacementStats.invalidPolygons}; LOD boxes outside footprint tolerance: ${buildingPlacementStats.obbOutOfBounds}; vertices outside: ${buildingPlacementStats.obbVerticesOutOfBounds}; max overflow: ${buildingPlacementStats.maxObbOverflow.toFixed(2)} units`,
+  `Multipart features: ${buildingPlacementStats.multipartBuildings}; courtyard rings: ${buildingPlacementStats.holeRings}; invalid courtyard rings: ${buildingPlacementStats.invalidHoleRings}; footprints crossing sector edges (informational): ${buildingPlacementStats.footprintsCrossingSector}; LOD boxes checked: ${buildingPlacementStats.checked - buildingPlacementStats.invalidPolygons}; LOD boxes outside footprint tolerance: ${buildingPlacementStats.obbOutOfBounds}; vertices outside: ${buildingPlacementStats.obbVerticesOutOfBounds}; max overflow: ${buildingPlacementStats.maxObbOverflow.toFixed(2)} units`,
 );
 console.log(
   `Coordinate contract: origin ${origin.lat.toFixed(6)}, ${origin.lng.toFixed(6)}; scale ${scale}; sector size ${sectorSize}; source +Z south is flipped to Unity +Z north`,

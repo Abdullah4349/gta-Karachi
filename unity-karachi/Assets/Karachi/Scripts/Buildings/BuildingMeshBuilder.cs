@@ -82,26 +82,24 @@ namespace Karachi.Buildings
                     continue;
                 }
 
-                // Every triangulation vertex gets one bottom and one top vertex.
-                // These surfaces cap the exterior and preserve courtyard openings.
-                int capStart = vertices.Count;
+                // Bottom cap is triangulated once; the upper surface is split along
+                // roof ridge lines so inserted ridge vertices form actual sloped planes.
+                int bottomStart = vertices.Count;
                 for (int i = 0; i < roofPolygon.Count; i++)
                 {
                     Vector2 point = roofPolygon[i];
                     vertices.Add(new Vector3(point.x, bottomY, point.y));
-                    vertices.Add(RoofVertex(point, topY, roof));
                 }
                 for (int t = 0; t < roofTriangles.Count; t += 3)
                 {
                     int a = roofTriangles[t];
                     int b = roofTriangles[t + 1];
                     int c = roofTriangles[t + 2];
-                    triangles.Add(capStart + a * 2 + 1);
-                    triangles.Add(capStart + b * 2 + 1);
-                    triangles.Add(capStart + c * 2 + 1);
-                    triangles.Add(capStart + c * 2);
-                    triangles.Add(capStart + b * 2);
-                    triangles.Add(capStart + a * 2);
+                    triangles.Add(bottomStart + c);
+                    triangles.Add(bottomStart + b);
+                    triangles.Add(bottomStart + a);
+                    AddRoofCollisionTriangle(roofPolygon[a], roofPolygon[b], roofPolygon[c],
+                        roof, topY, vertices, triangles);
                 }
 
                 if (roof.Gabled) AddGableCollisionFaces(part.Outer, roof, topY, vertices, triangles);
@@ -135,10 +133,8 @@ namespace Karachi.Buildings
 
             float longest = 0f;
             Vector2 axis = Vector2.right;
-            Vector2 centroid = Vector2.zero;
             for (int i = 0; i < outer.Count; i++)
             {
-                centroid += outer[i];
                 Vector2 edge = outer[(i + 1) % outer.Count] - outer[i];
                 if (edge.sqrMagnitude > longest)
                 {
@@ -146,7 +142,6 @@ namespace Karachi.Buildings
                     axis = edge.normalized;
                 }
             }
-            centroid /= outer.Count;
             Vector2 crossAxis = new Vector2(-axis.y, axis.x);
             float minU = float.PositiveInfinity, maxU = float.NegativeInfinity;
             float minV = float.PositiveInfinity, maxV = float.NegativeInfinity;
@@ -190,6 +185,109 @@ namespace Karachi.Buildings
                 roofFactor *= alongFactor;
             }
             return new Vector3(point.x, eaveY + roof.Height * roofFactor, point.y);
+        }
+
+        private static void AddRoofRenderTriangle(VertexData data, Vector2 a, Vector2 b, Vector2 c, RoofProfile roof, float topY)
+        {
+            var sections = SplitRoofTriangle(a, b, c, roof);
+            for (int section = 0; section < sections.Count; section++)
+            {
+                List<Vector2> polygon = sections[section];
+                for (int i = 1; i < polygon.Count - 1; i++)
+                {
+                    Vector2 p0 = polygon[0], p1 = polygon[i], p2 = polygon[i + 1];
+                    if (Mathf.Abs(Cross(p1 - p0, p2 - p0)) < 0.00001f) continue;
+                    AddTriangle(data, RoofVertex(p0, topY, roof), RoofVertex(p1, topY, roof),
+                        RoofVertex(p2, topY, roof), topY);
+                }
+            }
+        }
+
+        private static void AddRoofCollisionTriangle(Vector2 a, Vector2 b, Vector2 c,
+            RoofProfile roof, float topY, List<Vector3> vertices, List<int> triangles)
+        {
+            var sections = SplitRoofTriangle(a, b, c, roof);
+            for (int section = 0; section < sections.Count; section++)
+            {
+                List<Vector2> polygon = sections[section];
+                for (int i = 1; i < polygon.Count - 1; i++)
+                {
+                    Vector2 p0 = polygon[0], p1 = polygon[i], p2 = polygon[i + 1];
+                    if (Mathf.Abs(Cross(p1 - p0, p2 - p0)) < 0.00001f) continue;
+                    int start = vertices.Count;
+                    vertices.Add(RoofVertex(p0, topY, roof));
+                    vertices.Add(RoofVertex(p1, topY, roof));
+                    vertices.Add(RoofVertex(p2, topY, roof));
+                    triangles.Add(start); triangles.Add(start + 1); triangles.Add(start + 2);
+                }
+            }
+        }
+
+        // Split each triangulated footprint triangle where the roof ridge plane(s) cross it.
+        private static List<List<Vector2>> SplitRoofTriangle(Vector2 a, Vector2 b, Vector2 c, RoofProfile roof)
+        {
+            var result = new List<List<Vector2>>(4);
+            var triangle = new List<Vector2>(3) { a, b, c };
+            if (roof.Gabled)
+            {
+                AddRoofSection(result, ClipPolygonToAxis(triangle, roof.AxisV, roof.CenterV, false));
+                AddRoofSection(result, ClipPolygonToAxis(triangle, roof.AxisV, roof.CenterV, true));
+                return result;
+            }
+            if (roof.Hipped)
+            {
+                for (int uSide = 0; uSide < 2; uSide++)
+                {
+                    var uClipped = ClipPolygonToAxis(triangle, roof.AxisU, roof.CenterU, uSide == 1);
+                    if (uClipped.Count < 3) continue;
+                    for (int vSide = 0; vSide < 2; vSide++)
+                        AddRoofSection(result, ClipPolygonToAxis(uClipped, roof.AxisV, roof.CenterV, vSide == 1));
+                }
+                return result;
+            }
+            result.Add(triangle);
+            return result;
+        }
+
+        private static void AddRoofSection(List<List<Vector2>> output, List<Vector2> polygon)
+        {
+            if (polygon != null && polygon.Count >= 3 &&
+                Mathf.Abs(BuildingPolygonSanitizer.SignedArea(polygon)) > 0.00001f)
+                output.Add(polygon);
+        }
+
+        private static List<Vector2> ClipPolygonToAxis(IList<Vector2> polygon, Vector2 axis, float boundary, bool keepGreater)
+        {
+            var output = new List<Vector2>(polygon.Count + 2);
+            if (polygon == null || polygon.Count < 3) return output;
+            Vector2 previous = polygon[polygon.Count - 1];
+            float previousDistance = Vector2.Dot(previous, axis) - boundary;
+            bool previousInside = keepGreater ? previousDistance >= -0.00001f : previousDistance <= 0.00001f;
+            for (int i = 0; i < polygon.Count; i++)
+            {
+                Vector2 current = polygon[i];
+                float currentDistance = Vector2.Dot(current, axis) - boundary;
+                bool currentInside = keepGreater ? currentDistance >= -0.00001f : currentDistance <= 0.00001f;
+                if (currentInside != previousInside)
+                {
+                    float denominator = previousDistance - currentDistance;
+                    if (Mathf.Abs(denominator) > 0.000001f)
+                        AddUnique(output, Vector2.Lerp(previous, current, Mathf.Clamp01(previousDistance / denominator)));
+                }
+                if (currentInside) AddUnique(output, current);
+                previous = current;
+                previousDistance = currentDistance;
+                previousInside = currentInside;
+            }
+            if (output.Count > 1 && (output[0] - output[output.Count - 1]).sqrMagnitude < 0.000001f)
+                output.RemoveAt(output.Count - 1);
+            return output;
+        }
+
+        private static void AddUnique(List<Vector2> points, Vector2 point)
+        {
+            if (points.Count == 0 || (points[points.Count - 1] - point).sqrMagnitude > 0.000001f)
+                points.Add(point);
         }
 
         private static void AddGableRenderFaces(VertexData data, IList<Vector2> outer, RoofProfile roof, float eaveY)
@@ -309,7 +407,10 @@ namespace Karachi.Buildings
                     Vector2 a = roofPolygon[roofTriangles[t]];
                     Vector2 b = roofPolygon[roofTriangles[t + 1]];
                     Vector2 c = roofPolygon[roofTriangles[t + 2]];
-                    AddTriangle(data, RoofVertex(a, topY, roof), RoofVertex(b, topY, roof), RoofVertex(c, topY, roof), topY);
+                    if (roof.Enabled)
+                        AddRoofRenderTriangle(data, a, b, c, roof, topY);
+                    else
+                        AddTriangle(data, new Vector3(a.x, topY, a.y), new Vector3(b.x, topY, b.y), new Vector3(c.x, topY, c.y), topY);
                     AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
