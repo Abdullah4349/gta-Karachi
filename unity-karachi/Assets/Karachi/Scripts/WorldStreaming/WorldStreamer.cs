@@ -198,11 +198,18 @@ namespace Karachi.WorldStreaming
         {
             if (target == null) return true;
 
-            const float positionTolerance = 0.001f;
-            const float scaleTolerance = 0.001f;
-            return target.position.sqrMagnitude <= positionTolerance * positionTolerance &&
-                   Quaternion.Angle(target.rotation, Quaternion.identity) <= 0.01f &&
-                   (target.lossyScale - Vector3.one).sqrMagnitude <= scaleTolerance * scaleTolerance;
+            // Compare the full matrix, not only position/rotation/lossyScale:
+            // rotated non-uniform ancestors can introduce shear that those
+            // separate properties do not reliably describe.
+            Matrix4x4 world = target.localToWorldMatrix;
+            Matrix4x4 identity = Matrix4x4.identity;
+            const float tolerance = 0.001f;
+            for (int i = 0; i < 16; i++)
+            {
+                if (Mathf.Abs(world[i] - identity[i]) > tolerance)
+                    return false;
+            }
+            return true;
         }
 
         private void ApplyTier(SectorHandle handle, GameObject prefab, SectorLoadTier target)
