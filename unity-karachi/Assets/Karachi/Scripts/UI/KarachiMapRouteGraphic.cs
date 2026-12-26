@@ -19,6 +19,7 @@ namespace Karachi.UI
         protected override void Awake()
         {
             base.Awake();
+            color = new Color(0.06f, 0.48f, 0.96f, 0.96f);
             raycastTarget = false;
         }
 
