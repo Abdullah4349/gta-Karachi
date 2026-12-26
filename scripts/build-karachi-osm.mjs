@@ -446,16 +446,25 @@ function parseElements(elements) {
       };
       const parts = rawParts.map((part) => ({
         outer: projectClosedRing(part?.outer ?? []),
+        // Keep even malformed courtyard loops in the exported record so the strict
+        // dataset audit can identify/reject the building. Never silently fill a hole.
         holes: (part?.holes ?? []).map((hole) =>
-          projectClosedRing(Array.isArray(hole) ? hole : hole?.points ?? []))
-          .filter((ring) => ring.length >= 3),
-      })).filter((part) => part.outer.length >= 3);
-      if (parts.length === 0) continue;
+          projectClosedRing(Array.isArray(hole) ? hole : hole?.points ?? [])),
+      }));
       const footprintPoints = parts.flatMap((part) => part.outer);
+      if (footprintPoints.length < 3) {
+        console.warn(`[osm] rejected building feature ${el.id}: no exterior component has three usable coordinates`);
+        continue;
+      }
       const b = polygonBounds(footprintPoints);
       const spanW = b.maxX - b.minX;
       const spanD = b.maxZ - b.minZ;
-      if (spanW < 2.2 || spanD < 2.2 || spanW > 130 || spanD > 130) continue;
+      if (![spanW, spanD].every(Number.isFinite)) {
+        console.warn(`[osm] rejected building feature ${el.id}: exterior bounds are non-finite`);
+        continue;
+      }
+      // No arbitrary width/depth cutoff: valid small buildings and large warehouses
+      // remain geographic OSM geometry. The sanitizer/auditor owns degeneracy checks.
       const obb = computeOrientedBox(footprintPoints);
       const levels = Number(tags['building:levels'] ?? 0);
       const rawHeightMeters = parseHeightMeters(tags.height);
