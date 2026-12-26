@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Karachi.WorldStreaming;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -52,13 +53,15 @@ namespace Karachi.Editor
             }
 
             Scene previousScene = EditorSceneManager.GetActiveScene();
-            EditorPrefs.SetInt(PreviousSceneHandleKey, previousScene.handle);
+            EditorPrefs.SetString(PreviousSceneHandleKey,
+                previousScene.handle.GetRawData().ToString(CultureInfo.InvariantCulture));
             EditorPrefs.SetString(ResultKey, string.Empty);
             EditorPrefs.SetInt(StepKey, 0);
             EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
 
             Scene testScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            EditorPrefs.SetInt(TestSceneHandleKey, testScene.handle);
+            EditorPrefs.SetString(TestSceneHandleKey,
+                testScene.handle.GetRawData().ToString(CultureInfo.InvariantCulture));
             EditorSceneManager.SetActiveScene(testScene);
 
             var template = new GameObject(TemplateName);
@@ -170,6 +173,14 @@ namespace Karachi.Editor
                     Check(FindSector(root, "Sector_4_0") == null, "return crossing unloads distant sector");
                     CheckUniqueSectorNames(root, "return boundary crossing");
 
+                    GameObject replacementTemplate = FindSceneObjectIncludingInactive(ReplacementTemplateName);
+                    Check(replacementTemplate != null, "replacement prefab fixture remains available after entering Play Mode");
+                    if (replacementTemplate == null)
+                    {
+                        ExitPlayMode();
+                        return;
+                    }
+
                     var streamer = root.GetComponent<WorldStreamer>();
                     if (streamer != null)
                     {
@@ -198,7 +209,7 @@ namespace Karachi.Editor
                         replacementSector.transform.Find("ReplacementMarker") != null,
                         "runtime rebind replaces an existing sector prefab at the same coordinate");
                     var streamer = root.GetComponent<WorldStreamer>();
-                    if (streamer != null) Destroy(streamer);
+                    if (streamer != null) UnityEngine.Object.Destroy(streamer);
                     Advance(4);
                     return;
                 }
@@ -258,6 +269,21 @@ namespace Karachi.Editor
             return group != null && group.gameObject.activeSelf;
         }
 
+        private static GameObject FindSceneObjectIncludingInactive(string objectName)
+        {
+            GameObject[] candidates = Resources.FindObjectsOfTypeAll<GameObject>();
+            for (int index = 0; index < candidates.Length; index++)
+            {
+                GameObject candidate = candidates[index];
+                if (candidate != null && candidate.name == objectName &&
+                    candidate.scene.IsValid() && candidate.scene.isLoaded)
+                {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
         private static void Advance(int nextStep)
         {
             EditorPrefs.SetInt(StepKey, nextStep);
@@ -284,15 +310,25 @@ namespace Karachi.Editor
                 !EditorPrefs.GetBool(ActiveKey, false))
                 return;
 
-            int previousHandle = EditorPrefs.GetInt(PreviousSceneHandleKey, -1);
-            int testHandle = EditorPrefs.GetInt(TestSceneHandleKey, -1);
+            bool hasPreviousHandle = ulong.TryParse(
+                EditorPrefs.GetString(PreviousSceneHandleKey, string.Empty),
+                NumberStyles.None, CultureInfo.InvariantCulture, out ulong previousRawHandle);
+            bool hasTestHandle = ulong.TryParse(
+                EditorPrefs.GetString(TestSceneHandleKey, string.Empty),
+                NumberStyles.None, CultureInfo.InvariantCulture, out ulong testRawHandle);
+            SceneHandle previousHandle = hasPreviousHandle
+                ? SceneHandle.FromRawData(previousRawHandle)
+                : default;
+            SceneHandle testHandle = hasTestHandle
+                ? SceneHandle.FromRawData(testRawHandle)
+                : default;
             Scene previous = default;
             Scene testScene = default;
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 Scene candidate = SceneManager.GetSceneAt(i);
-                if (candidate.handle == previousHandle) previous = candidate;
-                if (candidate.handle == testHandle) testScene = candidate;
+                if (hasPreviousHandle && candidate.handle == previousHandle) previous = candidate;
+                if (hasTestHandle && candidate.handle == testHandle) testScene = candidate;
             }
 
             if (previous.IsValid() && previous.isLoaded)

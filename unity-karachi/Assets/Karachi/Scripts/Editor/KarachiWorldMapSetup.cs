@@ -174,7 +174,7 @@ namespace Karachi.Editor
 
         private static Canvas FindOrCreateCanvas()
         {
-            Canvas[] canvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+            Canvas[] canvases = Object.FindObjectsByType<Canvas>();
             for (int i = 0; i < canvases.Length; i++)
             {
                 if (canvases[i].isRootCanvas && canvases[i].renderMode == RenderMode.ScreenSpaceOverlay)

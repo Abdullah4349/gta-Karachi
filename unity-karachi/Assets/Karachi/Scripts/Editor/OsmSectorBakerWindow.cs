@@ -372,10 +372,10 @@ namespace Karachi.Editor
 
                         // Exact OSM footprint collision is independent from render detail and palette.
                         var colliderCombines = new List<CombineInstance>();
-                        for (int i = 0; i < buildingGeometries.Count; i++)
+                        for (int buildingIndex = 0; buildingIndex < buildingGeometries.Count; buildingIndex++)
                         {
                             var collisionMesh = BuildingColliderBuilder.Build(
-                                buildingGeometries[i], "BuildingCollision_" + i);
+                                buildingGeometries[buildingIndex], "BuildingCollision_" + buildingIndex);
                             if (collisionMesh != null && collisionMesh.vertexCount > 0)
                                 colliderCombines.Add(new CombineInstance { mesh = collisionMesh, transform = Matrix4x4.identity });
                             else if (collisionMesh != null)
