@@ -182,6 +182,11 @@ def tags_dict(tags: Any) -> dict[str, str]:
     return {tag.k: tag.v for tag in tags}
 
 def relevant_way(tags: dict[str, str]) -> bool:
+    named_poi = bool(tags.get("name") or tags.get("name:en")) and any(
+        tags.get(key) for key in POI_TAG_KEYS
+    )
+    if named_poi:
+        return True
     if "highway" in tags:
         return True
     if "railway" in tags:
