@@ -9,7 +9,7 @@ Requires:
 
 Example:
   python scripts/extract-karachi-osm.py \
-    --out-json build/karachi-division.osm.json \
+    --out-json build/karachi-division.osm.ndjson \
     --work-dir build/osm-work
 
 The output is OSM-derived JSON consumed by scripts/build-karachi-osm.mjs.
@@ -320,7 +320,7 @@ def main() -> int:
     parser.add_argument("--pbf", type=Path, default=None, help="Use an existing Geofabrik-compatible Pakistan PBF.")
     parser.add_argument("--pbf-url", default=DEFAULT_PBF_URL)
     parser.add_argument("--work-dir", type=Path, default=Path("build/karachi-osm-work"))
-    parser.add_argument("--out-json", type=Path, default=Path("build/karachi-division.osm.json"))
+    parser.add_argument("--out-json", type=Path, default=Path("build/karachi-division.osm.ndjson"))
     parser.add_argument("--keep-work", action="store_true")
     args = parser.parse_args()
 
@@ -368,7 +368,7 @@ def main() -> int:
     }
     build_info_path = args.out_json.with_suffix(args.out_json.suffix + ".metadata.json")
     build_info_path.write_text(json.dumps(build_info, indent=2), encoding="utf-8")
-    print(f"OSM JSON written to: {args.out_json}")
+    print(f"OSM NDJSON stream written to: {args.out_json}")
     print(f"Build metadata written to: {build_info_path}")
 
     if not args.keep_work:
