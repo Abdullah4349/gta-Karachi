@@ -36,6 +36,36 @@ This directory is a genuine, modular **Unity 6 (6000.7.1f1) URP** project skelet
 6. Create or open your gameplay scene, then run **Tools > Karachi > 6. Create & Bind World Streamer**. This creates/configures the scene `WorldStreamer` and automatically binds the baked sector prefabs. Assign the player Transform in its Inspector before Play mode.
 6. Create a new URP scene (`File > New Scene > Basic (URP)`), save as `Assets/Karachi/Scenes/KarachiOpenWorld.unity`, add `GameBootstrap` + directional light + `WorldStreamer` + `KarachiSkyController` + player/vehicle prefabs, and press Play.
 
+## OSM Data Expansion & Validation
+
+Read [DATA_COVERAGE.md](DATA_COVERAGE.md) before treating the map as a complete Karachi recreation. The currently committed OSM extract is concentrated around central Karachi, Lyari, the western port area, Clifton and Sea View; it does not prove coverage of the outer districts.
+
+The repository-root data builder supports larger extracts while preserving the browser game's default data output:
+
+```bash
+# Rebuild the original browser-game core extract (default output).
+node scripts/build-karachi-osm.mjs --fetch
+
+# Build a chosen GIS coverage rectangle into the Unity OSM folder.
+# This replaces that output folder's manifest and sector files; it does not merge.
+node scripts/build-karachi-osm.mjs --fetch \
+  --bbox SOUTH,WEST,NORTH,EAST \
+  --tile-degrees 0.01 \
+  --max-tiles 600 \
+  --out-dir unity-karachi/Assets/Karachi/Data/Osm
+
+# Validate counts and road-sector geometry before baking.
+node scripts/audit-karachi-osm.mjs \
+  --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
+```
+
+The builder no longer drops buildings at a hidden per-sector cap, and clips road
+centerlines to sector bounds. Use an explicit `--max-buildings-per-sector N`
+only when a deliberate, recorded data reduction is needed. Large city-wide
+extracts should be prepared from verified OSM administrative coverage or an
+offline OSM PBF/JSON workflow, not an arbitrary rectangle. Keep OpenStreetMap
+attribution and the ODbL notice with redistributed extracts.
+
 ## Coordinate Convention (Critical)
 - `WorldGeoScale = 0.20` means one real-world metre occupies 0.20 Unity units.
 - `SectorSize = 500` is measured in Unity units, so each sector spans approximately 2,500 real-world metres. Streaming radii are counts of these sectors, not 500-metre cells.
