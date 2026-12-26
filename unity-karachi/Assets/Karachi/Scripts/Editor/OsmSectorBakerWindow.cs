@@ -25,6 +25,23 @@ namespace Karachi.Editor
         private const bool BakeColliders = true;
         private string _outputFolder = "Assets/Karachi/Prefabs/Sectors";
 
+        private void OnEnable()
+        {
+            // Resolve the project's existing shared materials automatically. Only
+            // optional rail/water overrides remain user-configurable.
+            if (_roadMaterial == null)
+                _roadMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Road.mat");
+            if (_buildingMaterial == null)
+                _buildingMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Building.mat");
+            if (_parkMaterial == null)
+                _parkMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Park.mat");
+            if (_bridgeMaterial == null)
+                _bridgeMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Bridge.mat");
+            if (_styleLibrary == null)
+                _styleLibrary = AssetDatabase.LoadAssetAtPath<BuildingStyleLibrarySO>(
+                    "Assets/Karachi/ScriptableObjects/Buildings/KarachiBuildingStyleLibrary.asset");
+        }
+
         [MenuItem("Tools/Karachi/3. Open OSM Sector Baker Window")]
         public static void Open()
         {
@@ -62,8 +79,11 @@ namespace Karachi.Editor
 
         private void BakeAllSectors()
         {
-            if (_styleLibrary == null)
-                _styleLibrary = KarachiBuildingStyleSetup.EnsureStyleAssets();
+            if (_roadMaterial == null) _roadMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Road.mat");
+            if (_buildingMaterial == null) _buildingMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Building.mat");
+            if (_parkMaterial == null) _parkMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Park.mat");
+            if (_bridgeMaterial == null) _bridgeMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Bridge.mat");
+            if (_styleLibrary == null) _styleLibrary = KarachiBuildingStyleSetup.EnsureStyleAssets();
             if (string.IsNullOrWhiteSpace(_outputFolder) || !_outputFolder.StartsWith("Assets/", StringComparison.Ordinal))
             {
                 EditorUtility.DisplayDialog("Karachi OSM Baker",
