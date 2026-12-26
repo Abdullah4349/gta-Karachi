@@ -329,7 +329,8 @@ function parseElements(elements) {
       });
     } else if (
       tags.railway &&
-      !['abandoned', 'disused', 'razed', 'construction', 'proposed'].includes(String(tags.railway).toLowerCase())
+      ['rail', 'light_rail', 'subway', 'tram', 'narrow_gauge', 'monorail', 'preserved', 'miniature', 'funicular']
+        .includes(String(tags.railway).toLowerCase())
     ) {
       const b = polygonBounds(pts);
       const railKind = String(tags.railway).toLowerCase();
@@ -432,12 +433,18 @@ function parseElements(elements) {
         });
       }
     } else if (
-      (tags.natural === 'water' || tags.waterway === 'riverbank' || tags.landuse === 'basin') &&
+      (tags.natural === 'water' || tags.natural === 'wetland' ||
+        tags.waterway === 'riverbank' || tags.landuse === 'basin' || tags.water) &&
       pts.length >= 4
     ) {
       const ring = simplifyPolyline(pts, 16);
       if (ring.length >= 3) {
-        water.push({ id: `osm_wt_${el.id}`, name: tags.name ? String(tags.name) : undefined, polygon: ring });
+        water.push({
+          id: `osm_wt_${el.id}`,
+          name: tags.name ? String(tags.name) : undefined,
+          kind: String(tags.water || tags.natural || tags.waterway || tags.landuse || 'water'),
+          polygon: ring,
+        });
       }
     }
   }
