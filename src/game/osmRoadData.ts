@@ -85,7 +85,7 @@ export interface OsmPoiFeature {
 }
 
 export interface OsmTileRecord {
-  key: string; // `${sx},${sz}` matching 500m sector grid
+  key: string; // `${sx},${sz}` matching the 500-Unity-unit sector grid (~2.5km ground cells at scale 0.20)
   version: number;
   fetchedAt: number;
   roads: OsmRoadEdge[];
