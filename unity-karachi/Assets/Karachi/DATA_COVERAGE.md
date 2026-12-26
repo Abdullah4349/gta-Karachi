@@ -101,9 +101,9 @@ From the repository root:
 # Rebuild the existing core tile set (default output remains the browser data folder).
 node scripts/build-karachi-osm.mjs --fetch
 
-# Build an additional geographic rectangle directly into the Unity OSM folder.
-# Choose the bounds from the intended OSM administrative coverage; a bbox is
-# only a request rectangle and is not itself a legal/official city boundary.
+# Build a selected geographic coverage rectangle directly into the Unity OSM folder.
+# This writes a new dataset to that output folder; it does not merge with the
+# existing 20-sector data. Choose bounds from a verified GIS boundary.
 node scripts/build-karachi-osm.mjs --fetch \
   --bbox SOUTH,WEST,NORTH,EAST \
   --tile-degrees 0.01 \
