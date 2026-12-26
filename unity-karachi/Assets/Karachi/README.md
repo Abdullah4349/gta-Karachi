@@ -5,7 +5,7 @@ This directory is a genuine, modular **Unity 6 (6000.7.1f1) URP** project skelet
 > **Important Honesty Notice**: Unity Editor is not installed inside this web build container. No fake `.unity` scene YAML files have been generated, and Unity compilation / Android APK / Windows EXE builds have **not** been executed here. All JSON manifests, `.asmdef` files, copied OSM datasets, textures, and C# scripts have been structurally checked, and all Editor bakers are ready to run inside Unity 6 on your machine.
 
 ## Included Assets (Copied from Browser Game)
-- `Assets/Karachi/Data/Osm/manifest.json` + 20 sector JSON files (`Assets/Karachi/Data/Osm/sectors/*.json`) covering 4,538 roads, 10,554 buildings, 512 parks, 6 water polygons, and 4,113 POIs (ODbL 1.0).
+- `Assets/Karachi/Data/Osm/manifest.json` + 657 sector JSON files covering 102,944 roads, 100,853 buildings, 3,208 parks, 276 water polygons, 1,889 land-use polygons, 481 railway ways, 1,065 waterways, 97 coastline ways, and 37,972 POIs (ODbL 1.0).
 - `Assets/Karachi/Textures/` — 12 seamless photographic JPEG textures.
 - `Assets/Karachi/Data/asset_manifest.json` — Original reference manifest showing missing GLB/HDR assets.
 
@@ -38,54 +38,75 @@ This directory is a genuine, modular **Unity 6 (6000.7.1f1) URP** project skelet
 
 ## OSM Data Expansion & Validation
 
-Read DATA_COVERAGE.md before treating the current map as a complete Karachi
-recreation. The committed 20-sector extract is a central-city baseline. The
-feature branch adds a seven-district OSM boundary snapshot and a PBF-to-sector
-pipeline; the expanded JSON is not installed until extraction and strict audit
-complete.
+The active Unity OSM data now covers the seven selected Karachi district
+polygons and is committed in Assets/Karachi/Data/Osm/. See DATA_COVERAGE.md for
+feature totals, source boundary IDs, audit results and remaining limitations.
+The seven-district boundary is an OSM administrative-orientation snapshot, not
+a cadastral survey boundary.
 
-### Build the Greater Karachi extract
+### Rebuild the Greater Karachi dataset
 
-The reproducible extraction uses:
+The pipeline uses the Geofabrik Pakistan OSM PBF, verifies its MD5 checksum,
+clips it to the seven district polygons, streams features as NDJSON, partitions
+them into Unity sectors and runs a strict audit. The browser game's
+public/assets/osm/ output remains unchanged.
 
-- Geofabrik Pakistan OSM PBF, with MD5 verification.
-- Seven district relation polygons from
-  Assets/Karachi/Data/Boundaries/karachi-districts.geojson.
-- osmium-tool and PyOsmium for clipping and streaming OSM geometry.
-- The existing Node sector builder for the Unity coordinate convention,
-  road/rail/water line clipping, building/park/land-use polygons and POIs.
-
-On Linux, WSL or Git Bash with Python and Node installed:
+On Linux, WSL or Git Bash:
 
     sudo apt-get update
     sudo apt-get install -y osmium-tool
-    python -m pip install osmium shapely
-    python scripts/extract-karachi-osm.py --out-json build/karachi-districts.osm.ndjson --work-dir build/osm-work
-    node scripts/build-karachi-osm.mjs --input-ndjson build/karachi-districts.osm.ndjson --metadata build/karachi-districts.osm.ndjson.metadata.json --out-dir unity-karachi/Assets/Karachi/Data/Osm
-    node scripts/audit-karachi-osm.mjs --osm-dir unity-karachi/Assets/Karachi/Data/Osm --strict
+    python -m pip install osmium shapely pillow
 
-The output directory is a replacement target, not a merge target. Build the
-full selected district coverage before replacing the active Unity dataset.
-Do not change the browser game's default public/assets/osm output.
+    python scripts/extract-karachi-osm.py --out-json build/karachi-districts.osm.ndjson --work-dir build/osm-work
+    node scripts/build-karachi-osm.mjs --input-ndjson build/karachi-districts.osm.ndjson --metadata build/karachi-districts.osm.ndjson.metadata.json --out-dir build/greater-karachi-osm
+    node scripts/audit-karachi-osm.mjs --osm-dir build/greater-karachi-osm --strict
+    python scripts/build-karachi-world-map.py --osm-dir build/greater-karachi-osm --boundary unity-karachi/Assets/Karachi/Data/Boundaries/karachi-districts.geojson --output-png unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png --manifest-out unity-karachi/Assets/Karachi/Data/Osm/map-manifest.json
+
+The output directory is a replacement target, not a merge target. Generate the
+complete selected boundary before replacing the active OSM dataset.
+
+### Unity sector baking
+
+1. Open the OSM Sector Baker with Tools > Karachi > 3. Open OSM Sector Baker Window.
+2. Assign road, building, park, railway, waterway and water-polygon materials.
+3. Bake all sectors listed by the manifest.
+4. Run Tools > Karachi > 6. Create & Bind World Streamer.
+5. Assign the player Transform and save the scene.
+
+The baker builds combined road/building meshes, one combined static building
+MeshCollider per sector, railway/waterway ribbons and optional water polygon
+meshes. The WorldStreamer destroys out-of-range sector instances to keep
+visited sectors from accumulating in memory.
+
+### Full-city world map UI
+
+The atlas is Assets/Karachi/Textures/GreaterKarachiWorldMap.png; coordinate
+bounds and district label positions are in
+Assets/Karachi/Data/Osm/map-manifest.json.
+
+To wire it into a scene, add a Canvas and a RawImage, assign the atlas PNG,
+enable Raycast Target, and add KarachiWorldMapController to the RawImage
+GameObject. Assign the atlas manifest TextAsset, the player Transform, player
+and destination marker RectTransforms, and a CanvasGroup on the map panel.
+Optionally assign district label Text objects and their district names. A UI
+button can call ToggleMap(). The On Destination Selected UnityEvent sends the
+clicked world coordinate to the game's route/mission system.
+
+The full-map controller provides a live player marker and click-to-select
+destination. It does not yet render turn-by-turn routes; the existing RoadGraph
+A* foundation still needs a city-scale navigation service and route overlay.
 
 ### GitHub Actions
 
-The workflow .github/workflows/karachi-greater-osm-extract.yml runs on a push
-to the feature branch or by manual dispatch. It downloads and clips the OSM
-PBF, streams NDJSON into sectors, runs the strict audit and uploads the
-generated OSM dataset as an artifact. A manual dispatch can opt into committing
-the audited sector JSON files to the selected branch.
+The workflow .github/workflows/karachi-greater-osm-extract.yml rebuilds and
+audits the seven-district data and world-map atlas on feature-branch pushes or
+manual dispatch. Successful feature-branch builds commit the audited OSM
+sector data, map manifest and map texture to the feature branch.
 
-The baker now supports any manifest sector count, renders imported railway
-and waterway ribbons, and uses one combined static building MeshCollider per
-sector instead of one BoxCollider GameObject for every building. Coastline
-and land-use features are retained in source sector data for subsequent
-shoreline and district styling work.
-
-Unity Editor validation is still required: run the sector baker, bind the
-WorldStreamer, assign the player Transform, and test roads, collisions,
-shorelines and sector transitions in Play Mode. No Unity compilation or
-Play Mode result is claimed by the GitHub pipeline.
+Unity compilation, Prefab baking, scene setup, Play Mode, continuous driving,
+collision, shoreline and performance tests must still be run in Unity
+6000.7.1f1. The cloud GitHub workflow does not run Unity Editor and no Unity
+build or Play Mode success is claimed.
 
 ## Coordinate Convention (Critical)
 - `WorldGeoScale = 0.20` means one real-world metre occupies 0.20 Unity units.
