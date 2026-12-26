@@ -69,7 +69,7 @@ namespace Karachi.Buildings
                         {
                             float bottom;
                             float windowHeight;
-                            float windowWidth = width;
+                            float facadeWindowWidth = width;
                             bool shopfront = profile.category == BuildingCategory.Commercial &&
                                 floor == 0 && profile.enableShopfronts;
                             if (shopfront)
@@ -77,7 +77,7 @@ namespace Karachi.Buildings
                                 bottom = geometry.BaseY + geometry.MinHeight + 0.15f * scale;
                                 windowHeight = Mathf.Min(shopfrontHeight,
                                     Mathf.Max(0.5f * scale, facadeTop - bottom - 0.15f * scale));
-                                windowWidth = Mathf.Min(width * 1.5f, spacing * 0.8f);
+                                facadeWindowWidth = Mathf.Min(width * 1.5f, spacing * 0.8f);
                             }
                             else
                             {
@@ -87,13 +87,13 @@ namespace Karachi.Buildings
                             }
 
                             if (bottom + windowHeight > facadeTop - 0.08f * scale) continue;
-                            AddWindow(data, center, tangent, outward, windowWidth, windowHeight, bottom);
+                            AddWindow(data, center, tangent, outward, facadeWindowWidth, windowHeight, bottom);
 
                             if (!shopfront && profile.enableBalconies && profile.balconyEveryFloors > 0 &&
                                 floor > 0 && floor % profile.balconyEveryFloors == 0 &&
                                 ((windowSeed + floor * 13) & 3) == 0)
                             {
-                                AddBalcony(data, center, tangent, outward, windowWidth, bottom - 0.08f * scale,
+                                AddBalcony(data, center, tangent, outward, facadeWindowWidth, bottom - 0.08f * scale,
                                     balconyDepth, balconyRailHeight);
                             }
                         }

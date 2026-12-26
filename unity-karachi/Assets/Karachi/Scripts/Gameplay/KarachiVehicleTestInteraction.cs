@@ -36,7 +36,7 @@ namespace Karachi.Gameplay
             // Keep the reference after entering: PlayerController disables its own GameObject.
             if (_player == null)
             {
-                _player = FindFirstObjectByType<PlayerController>();
+                _player = FindAnyObjectByType<PlayerController>();
             }
 
             if (_player == null)
@@ -54,7 +54,7 @@ namespace Karachi.Gameplay
 
                     if (_cameraRig == null)
                     {
-                        _cameraRig = FindFirstObjectByType<KarachiCameraRig>();
+                        _cameraRig = FindAnyObjectByType<KarachiCameraRig>();
                     }
 
                     if (_cameraRig != null)
@@ -79,7 +79,7 @@ namespace Karachi.Gameplay
 
             if (_cameraRig == null)
             {
-                _cameraRig = FindFirstObjectByType<KarachiCameraRig>();
+                _cameraRig = FindAnyObjectByType<KarachiCameraRig>();
             }
 
             _player.EnterVehicle(_vehicle);

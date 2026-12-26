@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Karachi.Core;
 using Karachi.GeoOsm;
 using UnityEngine;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.AI
 {
@@ -52,6 +53,7 @@ namespace Karachi.AI
     /// Uses real Unity Physics.Raycast line-of-sight building occlusion, LKP perimeter sweeps,
     /// vehicle APB/incognito swap, and PIT/box/flank/dismount choreography.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class PoliceDirector : MonoBehaviour
     {
         [Header("References")]
