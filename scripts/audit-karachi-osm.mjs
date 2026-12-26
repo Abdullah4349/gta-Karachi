@@ -32,7 +32,7 @@ const strict = process.argv.includes('--strict');
 const errors = [];
 const warnings = [];
 const stored = {
-  roads: 0, buildings: 0, parks: 0, water: 0,
+  roads: 0, buildings: 0, parks: 0, water: 0, landuse: 0,
   railways: 0, waterways: 0, coastlines: 0, pois: 0,
 };
 const extent = {
@@ -142,7 +142,7 @@ for (const entry of manifest.sectors) {
       visitPoints(feature, (x, z) => addCoordinate(x, z, origin, scale));
     }
   }
-  for (const kind of ['buildings', 'parks', 'water', 'pois']) {
+  for (const kind of ['buildings', 'parks', 'water', 'landuse', 'pois']) {
     for (const feature of sector[kind] ?? []) {
       visitPoints(feature, (x, z) => addCoordinate(x, z, origin, scale));
     }
@@ -157,6 +157,7 @@ const expectedTotals = {
   buildings: manifest.totals?.buildingsWritten ?? manifest.totals?.buildings,
   parks: manifest.totals?.parks,
   water: manifest.totals?.water,
+  landuse: manifest.totals?.landuse,
   pois: manifest.totals?.pois,
 };
 for (const [kind, expected] of Object.entries(expectedTotals)) {
@@ -203,7 +204,7 @@ console.log(`Dataset: ${root}`);
 console.log(`Source: ${manifest.source ?? 'not specified'}`);
 console.log(`Sectors: ${manifest.sectors.length} (manifest total: ${manifest.totals?.sectors ?? 'n/a'})`);
 console.log(
-  `Stored: ${stored.roads} road, ${stored.railways} railway, ${stored.waterways} waterway and ${stored.coastlines} coastline fragments; ${stored.buildings} buildings, ${stored.parks} parks, ${stored.water} water polygons, ${stored.pois} POIs`,
+  `Stored: ${stored.roads} road, ${stored.railways} railway, ${stored.waterways} waterway and ${stored.coastlines} coastline fragments; ${stored.buildings} buildings, ${stored.parks} parks, ${stored.water} water polygons, ${stored.landuse} land-use polygons, ${stored.pois} POIs`,
 );
 console.log(
   `Source totals: ${manifest.totals?.roads ?? 'n/a'} roads, ${expectedBuildings} buildings, ${manifest.totals?.parks ?? 'n/a'} parks, ${manifest.totals?.water ?? 'n/a'} water polygons, ${manifest.totals?.pois ?? 'n/a'} POIs`,
