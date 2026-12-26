@@ -171,7 +171,14 @@ namespace Karachi.Editor
             {
                 id = "fixture_legacy_height",
                 h = 15f,
-                heightMeters = 0f
+                heightMeters = 0f,
+                polygon = new List<Karachi.GeoOsm.OsmPoint2D>
+                {
+                    new Karachi.GeoOsm.OsmPoint2D { x = 0f, z = 0f },
+                    new Karachi.GeoOsm.OsmPoint2D { x = 0f, z = -4f },
+                    new Karachi.GeoOsm.OsmPoint2D { x = 4f, z = -4f },
+                    new Karachi.GeoOsm.OsmPoint2D { x = 4f, z = 0f }
+                }
             };
             return BuildingGeometryAdapter.TryConvert(source, out var geometry) &&
                 Mathf.Abs(geometry.Height - 15f) < 0.001f;
