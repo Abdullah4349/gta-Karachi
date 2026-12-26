@@ -20,7 +20,7 @@ namespace Karachi.Editor
         private Material _railMaterial;
         private Material _waterMaterial;
         private Material _bridgeMaterial;
-        private bool _bakeColliders = true;
+        private const bool BakeColliders = true;
         private string _outputFolder = "Assets/Karachi/Prefabs/Sectors";
 
         [MenuItem("Tools/Karachi/3. Open OSM Sector Baker Window")]
@@ -43,7 +43,7 @@ namespace Karachi.Editor
             _railMaterial = (Material)EditorGUILayout.ObjectField("Rail Material", _railMaterial, typeof(Material), false);
             _waterMaterial = (Material)EditorGUILayout.ObjectField("Waterway Material", _waterMaterial, typeof(Material), false);
             _bridgeMaterial = (Material)EditorGUILayout.ObjectField("Bridge Material", _bridgeMaterial, typeof(Material), false);
-            _bakeColliders = EditorGUILayout.Toggle("Generate Physics Colliders", _bakeColliders);
+            EditorGUILayout.HelpBox("Physics colliders are baked for roads, buildings, parks and structures. Use Tools > Karachi > Buildings > Toggle Collider Debug to inspect them.", MessageType.Info);
             _outputFolder = EditorGUILayout.TextField("Output Folder", _outputFolder);
 
             if (GUILayout.Button("Bake All OSM Sectors", GUILayout.Height(34)))
@@ -111,7 +111,7 @@ namespace Karachi.Editor
                         var mr = roadsRoot.AddComponent<MeshRenderer>();
                         mr.sharedMaterial = _roadMaterial;
                         if (groundLayer >= 0) roadsRoot.layer = groundLayer;
-                        if (_bakeColliders)
+                        if (BakeColliders)
                         {
                             var mc = roadsRoot.AddComponent<MeshCollider>();
                             mc.sharedMesh = roadMesh;
@@ -189,6 +189,7 @@ namespace Karachi.Editor
 
                     // Bake Buildings through the shared runtime geometry contract.
                     var bldgCombines = new List<CombineInstance>();
+                    var buildingGeometries = new List<BuildingGeometry>();
                     var buildingReport = new BuildingBuildReport();
                     buildingReport.InputFeatures = sector.buildings != null ? sector.buildings.Count : 0;
                     foreach (var sourceBuilding in sector.buildings ?? new List<OsmBuilding>())
@@ -201,9 +202,14 @@ namespace Karachi.Editor
                         var renderMesh = BuildingMeshBuilder.BuildRenderMesh(
                             geometry, sourceBuilding.id + "_Render", buildingReport);
                         if (renderMesh.vertexCount > 0)
+                        {
+                            buildingGeometries.Add(geometry);
                             bldgCombines.Add(new CombineInstance { mesh = renderMesh, transform = Matrix4x4.identity });
+                        }
                         else
+                        {
                             buildingReport.RejectedFeatures++;
+                        }
                     }
                     if (bldgCombines.Count > 0)
                     {
@@ -244,12 +250,29 @@ namespace Karachi.Editor
                             lodGroup.RecalculateBounds();
                         }
 
-                        // Collision output is separated from rendering in Phase 3.
-                        if (_bakeColliders)
+                        // Always bake footprint-derived colliders. They are independent of
+                        // the render mesh and contain no per-building OBB proxy objects.
+                        var colliderCombines = new List<CombineInstance>();
+                        for (int i = 0; i < buildingGeometries.Count; i++)
+                        {
+                            var collisionMesh = BuildingColliderBuilder.Build(
+                                buildingGeometries[i], "BuildingCollision_" + i);
+                            if (collisionMesh.vertexCount > 0)
+                                colliderCombines.Add(new CombineInstance { mesh = collisionMesh, transform = Matrix4x4.identity });
+                            else
+                                buildingReport.RejectedFeatures++;
+                        }
+                        if (colliderCombines.Count > 0)
                         {
                             if (bldgLayer >= 0) colRoot.layer = bldgLayer;
+                            var collisionMesh = CombineMeshesAndRelease(
+                                colliderCombines, "BuildingColliders_" + sector.sx + "_" + (-sector.sz));
+                            collisionMesh = SaveMeshAsset(
+                                collisionMesh, "BuildingColliders_" + sector.sx + "_" + (-sector.sz));
                             var buildingCollider = colRoot.AddComponent<MeshCollider>();
-                            buildingCollider.sharedMesh = bldgMesh;
+                            buildingCollider.sharedMesh = collisionMesh;
+                            buildingCollider.convex = false;
+                            buildingCollider.enabled = true;
                         }
                     }
                     if (buildingReport.Diagnostics.Count > 0)
@@ -381,7 +404,7 @@ namespace Karachi.Editor
                 mesh = SaveMeshAsset(mesh, $"Bridge_{f.id}");
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = _bridgeMaterial;
-                if (_bakeColliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+                if (BakeColliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
 
                 foreach (var pier in KarachiStructuresData.GetPierPositions(f))
                 {

@@ -22,8 +22,7 @@ namespace Karachi.Buildings
 
         public static Mesh BuildCollisionMesh(BuildingGeometry geometry, string meshName, BuildingBuildReport report = null)
         {
-            // Collision uses the same exact footprint/solid envelope but carries no facade data or render LOD.
-            return BuildClosedMesh(geometry, meshName, report);
+            return BuildClosedCollisionMesh(geometry, meshName, report);
         }
 
         public static Mesh BuildLegacyPolygon(IList<Karachi.GeoOsm.OsmPoint2D> polygon, float height, float baseY, string meshName)
@@ -43,6 +42,95 @@ namespace Karachi.Buildings
             geometry.Parts.Add(part);
             if (!BuildingPolygonSanitizer.TrySanitize(geometry, out var clean)) return new Mesh { name = meshName };
             return BuildRenderMesh(clean, meshName);
+        }
+
+        private static Mesh BuildClosedCollisionMesh(BuildingGeometry input, string meshName, BuildingBuildReport report)
+        {
+            if (!BuildingPolygonSanitizer.TrySanitize(input, out var geometry, report))
+                return new Mesh { name = meshName };
+
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            float baseY = geometry.BaseY;
+            float bottomY = baseY + Mathf.Clamp(geometry.MinHeight, 0f, Mathf.Max(0f, geometry.Height - 0.05f));
+            float topY = baseY + geometry.Height;
+
+            foreach (var part in geometry.Parts)
+            {
+                if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
+                {
+                    report?.Add(new BuildingDiagnostic(geometry.Id, "COLLIDER_TRIANGULATION_FAILED",
+                        "Could not triangulate footprint for collision; collider part was omitted.",
+                        BuildingDiagnosticSeverity.Error));
+                    continue;
+                }
+
+                // Every triangulation vertex gets one bottom and one top vertex.
+                // These surfaces cap the exterior and preserve courtyard openings.
+                int capStart = vertices.Count;
+                for (int i = 0; i < roofPolygon.Count; i++)
+                {
+                    Vector2 point = roofPolygon[i];
+                    vertices.Add(new Vector3(point.x, bottomY, point.y));
+                    vertices.Add(new Vector3(point.x, topY, point.y));
+                }
+                for (int t = 0; t < roofTriangles.Count; t += 3)
+                {
+                    int a = roofTriangles[t];
+                    int b = roofTriangles[t + 1];
+                    int c = roofTriangles[t + 2];
+                    triangles.Add(capStart + a * 2 + 1);
+                    triangles.Add(capStart + b * 2 + 1);
+                    triangles.Add(capStart + c * 2 + 1);
+                    triangles.Add(capStart + c * 2);
+                    triangles.Add(capStart + b * 2);
+                    triangles.Add(capStart + a * 2);
+                }
+
+                AddCollisionWalls(part.Outer, bottomY, topY, vertices, triangles);
+                for (int h = 0; h < part.Holes.Count; h++)
+                    AddCollisionWalls(part.Holes[h], bottomY, topY, vertices, triangles);
+            }
+
+            var mesh = new Mesh
+            {
+                name = meshName,
+                indexFormat = vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16
+            };
+            if (vertices.Count == 0) return mesh;
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0, true);
+            mesh.RecalculateBounds();
+            if (report != null) report.CollisionVertices += mesh.vertexCount;
+            return mesh;
+        }
+
+        private static void AddCollisionWalls(
+            IList<Vector2> ring,
+            float bottomY,
+            float topY,
+            List<Vector3> vertices,
+            List<int> triangles)
+        {
+            int start = vertices.Count;
+            for (int i = 0; i < ring.Count; i++)
+            {
+                Vector2 point = ring[i];
+                vertices.Add(new Vector3(point.x, bottomY, point.y));
+                vertices.Add(new Vector3(point.x, topY, point.y));
+            }
+
+            for (int i = 0; i < ring.Count; i++)
+            {
+                int next = (i + 1) % ring.Count;
+                int a0 = start + i * 2;
+                int a1 = a0 + 1;
+                int b0 = start + next * 2;
+                int b1 = b0 + 1;
+                // Sanitizer winding makes exterior and courtyard surfaces face out of solid.
+                triangles.Add(a0); triangles.Add(b0); triangles.Add(a1);
+                triangles.Add(b0); triangles.Add(b1); triangles.Add(a1);
+            }
         }
 
         private static Mesh BuildClosedMesh(BuildingGeometry input, string meshName, BuildingBuildReport report)
