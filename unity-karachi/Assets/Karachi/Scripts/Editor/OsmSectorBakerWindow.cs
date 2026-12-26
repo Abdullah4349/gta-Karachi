@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Karachi.Editor
 {
     /// <summary>
-    /// Editor window baking the 20 copied OSM sector JSON files + 27 Karachi bridges + 17 roundabouts
+    /// Editor window baking the copied OSM sector JSON files + 27 Karachi bridges + 17 roundabouts
     /// into streaming-ready sector prefabs under Assets/Karachi/Prefabs/Sectors/.
     /// </summary>
     public sealed class OsmSectorBakerWindow : EditorWindow
@@ -31,7 +31,7 @@ namespace Karachi.Editor
             GUILayout.Label("Greater Karachi OSM Sector Baker", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Reads Assets/Karachi/Data/Osm/manifest.json + 20 sector JSONs, flips Three.js +Z South to Unity +Z North, " +
-                "and saves combined 500m prefabs ready for WorldStreamer.",
+                "and saves combined 500 Unity-unit prefabs (~2.5km real-world per sector at scale 0.20) ready for WorldStreamer.",
                 MessageType.Info);
 
             _roadMaterial = (Material)EditorGUILayout.ObjectField("Road Material", _roadMaterial, typeof(Material), false);
