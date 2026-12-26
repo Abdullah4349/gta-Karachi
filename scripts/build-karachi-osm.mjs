@@ -249,6 +249,7 @@ function parseElements(elements) {
   const buildings = [];
   const parks = [];
   const water = [];
+  const landuse = [];
   const railways = [];
   const waterways = [];
   const coastlines = [];
@@ -417,6 +418,20 @@ function parseElements(elements) {
         });
       }
     } else if (
+      tags.landuse &&
+      ['industrial', 'commercial', 'residential', 'retail', 'port', 'railway', 'quarry', 'cemetery', 'allotments', 'farmland'].includes(String(tags.landuse)) &&
+      pts.length >= 4
+    ) {
+      const ring = simplifyPolyline(pts, 24);
+      if (ring.length >= 3) {
+        landuse.push({
+          id: `osm_lu_${el.id}`,
+          name: tags.name ? String(tags.name) : undefined,
+          kind: String(tags.landuse),
+          polygon: ring,
+        });
+      }
+    } else if (
       (tags.natural === 'water' || tags.waterway === 'riverbank' || tags.landuse === 'basin') &&
       pts.length >= 4
     ) {
@@ -427,7 +442,7 @@ function parseElements(elements) {
     }
   }
 
-  return { roads, buildings, parks, water, railways, waterways, coastlines, pois };
+  return { roads, buildings, parks, water, landuse, railways, waterways, coastlines, pois };
 }
 
 async function fetchOsmApiTile(tile) {
@@ -535,7 +550,7 @@ function ensureSectorRecord(sectorMap, sx, sz) {
   if (!rec) {
     rec = {
       sx, sz, key,
-      roads: [], buildings: [], parks: [], water: [],
+      roads: [], buildings: [], parks: [], water: [], landuse: [],
       railways: [], waterways: [], coastlines: [], pois: [],
     };
     sectorMap.set(key, rec);
@@ -600,6 +615,13 @@ function addParsedToSectorMap(sectorMap, parsed, totals) {
     ensureSectorRecord(sectorMap, center.sx, center.sz).water.push(body);
   }
 
+  totals.landuse += parsed.landuse.length;
+  for (const area of parsed.landuse) {
+    const bounds = polygonBounds(area.polygon);
+    const center = getSectorKey((bounds.minX + bounds.maxX) * 0.5, (bounds.minZ + bounds.maxZ) * 0.5);
+    ensureSectorRecord(sectorMap, center.sx, center.sz).landuse.push(area);
+  }
+
   totals.pois += parsed.pois.length;
   for (const poi of parsed.pois) {
     const sector = getSectorKey(poi.x, poi.z);
@@ -638,7 +660,7 @@ async function main() {
   const totals = {
     roads: 0, roadFragments: 0,
     buildings: 0, buildingsWritten: 0,
-    parks: 0, water: 0, pois: 0,
+    parks: 0, water: 0, landuse: 0, pois: 0,
     railways: 0, railwayFragments: 0,
     waterways: 0, waterwayFragments: 0,
     coastlines: 0, coastlineFragments: 0,
@@ -749,6 +771,7 @@ async function main() {
       buildings,
       parks: rec.parks,
       water: rec.water,
+      landuse: rec.landuse,
       railways: rec.railways,
       waterways: rec.waterways,
       coastlines: rec.coastlines,
@@ -765,6 +788,7 @@ async function main() {
       buildings: buildings.length,
       parks: rec.parks.length,
       water: rec.water.length,
+      landuse: rec.landuse.length,
       railways: rec.railways.length,
       waterways: rec.waterways.length,
       coastlines: rec.coastlines.length,
@@ -800,6 +824,7 @@ async function main() {
       buildingsOmitted: totals.buildings - buildingsWritten,
       parks: totals.parks,
       water: totals.water,
+      landuse: totals.landuse,
       pois: totals.pois,
       sectors: manifestSectors.length,
     },
