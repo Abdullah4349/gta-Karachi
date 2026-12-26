@@ -71,10 +71,31 @@ namespace Karachi.Vehicles
                     }
                     var spring = wc.suspensionSpring;
                     spring.spring = profile.suspensionStiffness * profile.massKg * 0.45f;
-                    spring.damper = profile.suspensionCompression * profile.massKg * 0.25f;
+                    // Use both compression and rebound settings to give the chassis adequate damping.
+            // The previous 0.25 multiplier made the light Mehran suspension noticeably underdamped.
+            float dampingSetting = (profile.suspensionCompression + profile.suspensionRelaxation) * 0.5f;
+            spring.damper = dampingSetting * profile.massKg * 0.75f;
                     spring.targetPosition = 0.5f;
                     wc.suspensionSpring = spring;
                 }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            // WheelCollider simulation runs on the fixed physics clock. Synchronize visual
+            // wheels during the render frame so they do not visibly step between physics ticks.
+            if (wheelColliders == null || wheelVisuals == null) return;
+
+            int count = Mathf.Min(wheelColliders.Length, wheelVisuals.Length);
+            for (int i = 0; i < count; i++)
+            {
+                WheelCollider wheel = wheelColliders[i];
+                Transform visual = wheelVisuals[i];
+                if (wheel == null || visual == null) continue;
+
+                wheel.GetWorldPose(out Vector3 wheelPosition, out Quaternion wheelRotation);
+                visual.SetPositionAndRotation(wheelPosition, wheelRotation);
             }
         }
 
@@ -213,11 +234,6 @@ namespace Karachi.Vehicles
                 side.stiffness = profile.sideFrictionStiffness * 0.68f * gripScale * hbDrift;
                 wc.sidewaysFriction = side;
 
-                if (wheelVisuals != null && i < wheelVisuals.Length && wheelVisuals[i] != null)
-                {
-                    wc.GetWorldPose(out var wPos, out var wRot);
-                    wheelVisuals[i].SetPositionAndRotation(wPos, wRot);
-                }
             }
 
             // Anti-roll bar stabilization for 4-wheel vehicles
