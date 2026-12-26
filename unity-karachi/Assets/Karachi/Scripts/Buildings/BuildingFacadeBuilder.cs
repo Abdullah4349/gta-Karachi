@@ -49,7 +49,7 @@ namespace Karachi.Buildings
                     {
                         int windowSeed = stable + edgeIndex * 31 + window * 17;
                         // Stable small variation: omit selected windows to avoid repeated procedural grids.
-                        if ((windowSeed & 7) == 0) continue;
+                        if (!profile.enableWindows || (windowSeed & 7) == 0) continue;
                         float along = spacing * (window + 1);
                         Vector2 center = a + tangent * along + outward * 0.025f;
                         float width = Mathf.Min(profile.windowWidth, spacing * 0.58f);

@@ -21,6 +21,7 @@ namespace Karachi.Editor
         private const string TimeKey = "Karachi.Buildings.StreamSmoke.Time";
         private const string ResultKey = "Karachi.Buildings.StreamSmoke.Result";
         private const string PreviousSceneHandleKey = "Karachi.Buildings.StreamSmoke.PreviousSceneHandle";
+        private const string TestSceneHandleKey = "Karachi.Buildings.StreamSmoke.TestSceneHandle";
         private const string RootName = "__Karachi_StreamSmoke_Root";
         private const string PlayerName = "__Karachi_StreamSmoke_Player";
         private const string TemplateName = "__Karachi_StreamSmoke_Template";
@@ -57,6 +58,7 @@ namespace Karachi.Editor
             EditorPrefs.SetFloat(TimeKey, (float)EditorApplication.timeSinceStartup);
 
             Scene testScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            EditorPrefs.SetInt(TestSceneHandleKey, testScene.handle);
             EditorSceneManager.SetActiveScene(testScene);
 
             var template = new GameObject(TemplateName);
@@ -283,24 +285,20 @@ namespace Karachi.Editor
                 return;
 
             int previousHandle = EditorPrefs.GetInt(PreviousSceneHandleKey, -1);
+            int testHandle = EditorPrefs.GetInt(TestSceneHandleKey, -1);
             Scene previous = default;
+            Scene testScene = default;
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 Scene candidate = SceneManager.GetSceneAt(i);
-                if (candidate.handle != previousHandle) continue;
-                previous = candidate;
-                break;
+                if (candidate.handle == previousHandle) previous = candidate;
+                if (candidate.handle == testHandle) testScene = candidate;
             }
+
             if (previous.IsValid() && previous.isLoaded)
                 EditorSceneManager.SetActiveScene(previous);
-
-            GameObject root = GameObject.Find(RootName);
-            if (root != null)
-            {
-                Scene testScene = root.scene;
-                if (testScene.IsValid() && testScene.isLoaded)
-                    EditorSceneManager.CloseScene(testScene, true);
-            }
+            if (testScene.IsValid() && testScene.isLoaded)
+                EditorSceneManager.CloseScene(testScene, true);
 
             string result = EditorPrefs.GetString(ResultKey,
                 "FAIL: Play Mode exited before the streaming cycle completed.");
@@ -308,6 +306,7 @@ namespace Karachi.Editor
             EditorPrefs.DeleteKey(StepKey);
             EditorPrefs.DeleteKey(TimeKey);
             EditorPrefs.DeleteKey(PreviousSceneHandleKey);
+            EditorPrefs.DeleteKey(TestSceneHandleKey);
 
             Debug.Log("[Karachi Stream Test] Final result:\n" + result);
             EditorUtility.DisplayDialog("Karachi Sector Streaming Test", result, "OK");

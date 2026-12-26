@@ -52,7 +52,12 @@ namespace Karachi.Buildings
                 for (int i = 0; i < source.parts.Count; i++)
                 {
                     var part = source.parts[i];
-                    if (part == null) continue;
+                    if (part == null)
+                    {
+                        report?.Add(new BuildingDiagnostic(source.id, "BUILDING_PART_NULL",
+                            "Multipart building contains a null component.", BuildingDiagnosticSeverity.Error));
+                        return false;
+                    }
                     var converted = new BuildingPolygonPart();
                     CopyRing(part.outer, converted.Outer);
                     if (part.holes != null)
@@ -60,7 +65,12 @@ namespace Karachi.Buildings
                         for (int h = 0; h < part.holes.Count; h++)
                         {
                             var hole = part.holes[h];
-                            if (hole == null) continue;
+                            if (hole == null)
+                            {
+                                report?.Add(new BuildingDiagnostic(source.id, "BUILDING_HOLE_NULL",
+                                    "Building part contains a null courtyard record.", BuildingDiagnosticSeverity.Error));
+                                return false;
+                            }
                             var points = new List<Vector2>();
                             CopyRing(hole.points, points);
                             converted.Holes.Add(points);

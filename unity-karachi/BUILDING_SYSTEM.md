@@ -1,6 +1,6 @@
 # Building Generation System Architecture
 
-**Status:** Phase 1 architecture contract  
+**Status:** phased source overhaul committed; Unity Editor verification pending  
 **Unity:** 6000.7.1f1  
 **Coordinate datum:** Empress Market / Saddar, Karachi  
 **Scale:** 0.20 Unity units per source metre  
@@ -69,7 +69,7 @@ Category names and object/asset names are stable. Feature processing is sorted b
 
 Each building feature has one owner sector, chosen by its source OSM center after projection. The complete absolute-world polygon is kept in that owner's prefab, even if its footprint crosses the cell edge. The default Near radius of one sector makes the owning and adjacent sector resident together near a boundary; the pipeline does not duplicate a building render mesh or collider into neighbouring sectors. The prefab binder validates manifest coverage and duplicate coordinate bindings. Stream updates are sorted by load priority and distance for deterministic progressive loading. The streamer destroys removed/orphaned owned instances and clears handles on teardown.
 
-`WorldStreamer` owns one prefab instance per sector key. It must make state transitions idempotent, destroy the sector root on unload, clear all references to the instance, and never move absolute-coordinate sector roots to sector-cell offsets. The baker and validator compare every baked prefab key with the source manifest. Sector mesh combination uses UInt32 index buffers where needed and destroys temporary per-feature meshes after combining; runtime sector tier transitions reuse cached LOD and child-group references instead of repeatedly allocating component arrays.
+`WorldStreamer` owns one prefab instance per sector key. In every loaded tier, including Far, the building-collider group remains active; only `DetailProps` are disabled at Far and unloaded sectors are destroyed. It must make state transitions idempotent, destroy the sector root on unload, clear all references to the instance, and never move absolute-coordinate sector roots to sector-cell offsets. The baker and validator compare every baked prefab key with the source manifest. Sector mesh combination uses UInt32 index buffers where needed and destroys temporary per-feature meshes after combining; runtime sector tier transitions reuse cached LOD and child-group references instead of repeatedly allocating component arrays.
 
 ## Karachi visual archetypes
 

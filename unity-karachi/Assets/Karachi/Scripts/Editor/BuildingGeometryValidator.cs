@@ -11,62 +11,64 @@ namespace Karachi.Editor
     /// <summary>Deterministic in-memory regression fixtures. Does not modify scene objects or save assets.</summary>
     public static class BuildingGeometryValidator
     {
-        private static int passed;
-        private static int failed;
+        private sealed class ValidationTotals
+        {
+            public int Passed;
+            public int Failed;
+        }
 
         [MenuItem("Tools/Karachi/8. Validate Building Geometry Pipeline")]
         public static void RunAll()
         {
-            passed = 0;
-            failed = 0;
-            Run("Rectangle footprint", TestRectangle);
-            Run("Concave irregular footprint", TestConcave);
-            Run("Courtyard / interior hole", TestCourtyard);
-            Run("Multi-part building", TestMultipart);
-            Run("Invalid multipart feature rejected atomically", TestMultipartFailureAtomicity);
-            Run("Tight spacing", TestTightSpacing);
-            Run("Sector boundary crossing", TestBoundaryCrossing);
-            Run("Tall building", TestTallBuilding);
-            Run("Legacy height fallback preserves Unity-unit h", TestLegacyHeightFallback);
-            Run("Gabled roof", () => TestRoof(BuildingRoofType.Gabled));
-            Run("Gabled roof has closed end infill", TestGableEndFaces);
-            Run("Pitched roof", () => TestRoof(BuildingRoofType.Pitched));
-            Run("Hipped roof", () => TestRoof(BuildingRoofType.Hipped));
-            Run("Duplicate/collinear vertices", TestDuplicateVertices);
-            Run("Self-intersection rejection", TestSelfIntersection);
-            Run("Exterior/hole containment", TestInvalidHole);
-            Run("Overlapping multipart components rejected", TestOverlappingParts);
-            Run("Collider component uses generated mesh and remains solid", TestColliderComponent);
-            Run("Building layer collides with Player and Vehicles", TestPhysicsLayerMatrix);
-            Run("Far LOD preserves the concave OSM footprint", TestLowLodFootprint);
-            Run("Streamer lifecycle hooks", TestStreamerContract);
+            var totals = new ValidationTotals();
+            Run("Rectangle footprint", TestRectangle, totals);
+            Run("Concave irregular footprint", TestConcave, totals);
+            Run("Courtyard / interior hole", TestCourtyard, totals);
+            Run("Multi-part building", TestMultipart, totals);
+            Run("Invalid multipart feature rejected atomically", TestMultipartFailureAtomicity, totals);
+            Run("Tight spacing", TestTightSpacing, totals);
+            Run("Sector boundary crossing", TestBoundaryCrossing, totals);
+            Run("Tall building", TestTallBuilding, totals);
+            Run("Legacy height fallback preserves Unity-unit h", TestLegacyHeightFallback, totals);
+            Run("Gabled roof", () => TestRoof(BuildingRoofType.Gabled), totals);
+            Run("Gabled roof has closed end infill", TestGableEndFaces, totals);
+            Run("Pitched roof", () => TestRoof(BuildingRoofType.Pitched), totals);
+            Run("Hipped roof", () => TestRoof(BuildingRoofType.Hipped), totals);
+            Run("Duplicate/collinear vertices", TestDuplicateVertices, totals);
+            Run("Self-intersection rejection", TestSelfIntersection, totals);
+            Run("Exterior/hole containment", TestInvalidHole, totals);
+            Run("Overlapping multipart components rejected", TestOverlappingParts, totals);
+            Run("Collider component uses generated mesh and remains solid", TestColliderComponent, totals);
+            Run("Building layer collides with Player and Vehicles", TestPhysicsLayerMatrix, totals);
+            Run("Far LOD preserves the concave OSM footprint", TestLowLodFootprint, totals);
+            Run("Streamer lifecycle hooks", TestStreamerContract, totals);
 
-            string summary = "Building geometry validation complete.\n\nPassed: " + passed +
-                "\nFailed: " + failed +
+            string summary = "Building geometry validation complete.\n\nPassed: " + totals.Passed +
+                "\nFailed: " + totals.Failed +
                 "\n\nThese are in-memory geometry tests. Play Mode sector streaming, player/vehicle physics, visual quality and profiling still require Unity Editor verification.";
-            if (failed == 0) Debug.Log("[Karachi Building Validation] " + summary);
+            if (totals.Failed == 0) Debug.Log("[Karachi Building Validation] " + summary);
             else Debug.LogError("[Karachi Building Validation] " + summary);
             EditorUtility.DisplayDialog("Karachi Building Validation", summary, "OK");
         }
 
-        private static void Run(string name, Func<bool> test)
+        private static void Run(string name, Func<bool> test, ValidationTotals totals)
         {
             try
             {
                 if (test())
                 {
-                    passed++;
+                    totals.Passed++;
                     Debug.Log("[Karachi Building Validation] PASS: " + name);
                 }
                 else
                 {
-                    failed++;
+                    totals.Failed++;
                     Debug.LogError("[Karachi Building Validation] FAIL: " + name);
                 }
             }
             catch (Exception exception)
             {
-                failed++;
+                totals.Failed++;
                 Debug.LogError("[Karachi Building Validation] EXCEPTION: " + name + "\n" + exception);
             }
         }
