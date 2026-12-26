@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Karachi.Core;
+using Karachi.Buildings;
 using Karachi.GeoOsm;
 using UnityEngine;
 
@@ -103,10 +104,10 @@ namespace Karachi.Editor
                     new Vector3( halfW, 0f, -halfD),
                     new Vector3( halfW, 0f,  halfD),
                     new Vector3(-halfW, 0f,  halfD),
-                    new Vector3(-halfW, building.h, -halfD),
-                    new Vector3( halfW, building.h, -halfD),
-                    new Vector3( halfW, building.h,  halfD),
-                    new Vector3(-halfW, building.h,  halfD)
+                    new Vector3(-halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale), -halfD),
+                    new Vector3( halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale), -halfD),
+                    new Vector3( halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale),  halfD),
+                    new Vector3(-halfW, Mathf.Max(0.1f, building.heightMeters > 0f ? building.heightMeters * GeoProjection.WorldGeoScale : building.h * GeoProjection.WorldGeoScale),  halfD)
                 };
 
                 for (int i = 0; i < local.Length; i++)
@@ -176,70 +177,7 @@ namespace Karachi.Editor
 
         public static Mesh BuildExtrudedPolygon(IList<OsmPoint2D> polygon, float height, float baseY = 0f, string meshName = "Extrusion")
         {
-            var mesh = new Mesh { name = meshName };
-            if (polygon == null || polygon.Count < 3) return mesh;
-
-            int count = polygon.Count;
-            if (count >= 4 &&
-                Mathf.Abs(polygon[0].x - polygon[count - 1].x) < 0.05f &&
-                Mathf.Abs(polygon[0].z - polygon[count - 1].z) < 0.05f)
-            {
-                count--;
-            }
-            if (count < 3) return mesh;
-
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-
-            // Build side walls
-            for (int i = 0; i < count; i++)
-            {
-                int next = (i + 1) % count;
-                Vector3 a0 = polygon[i].ToUnity(baseY);
-                Vector3 b0 = polygon[next].ToUnity(baseY);
-                Vector3 a1 = a0 + Vector3.up * height;
-                Vector3 b1 = b0 + Vector3.up * height;
-                float edgeLen = Vector3.Distance(a0, b0);
-
-                int idx = verts.Count;
-                verts.Add(a0); verts.Add(b0); verts.Add(a1); verts.Add(b1);
-                uvs.Add(new Vector2(0f, 0f));
-                uvs.Add(new Vector2(edgeLen * 0.25f, 0f));
-                uvs.Add(new Vector2(0f, height * 0.25f));
-                uvs.Add(new Vector2(edgeLen * 0.25f, height * 0.25f));
-
-                tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 1);
-                tris.Add(idx + 1); tris.Add(idx + 2); tris.Add(idx + 3);
-            }
-
-            // Build flat roof fan around centroid
-            Vector3 center = Vector3.zero;
-            for (int i = 0; i < count; i++) center += polygon[i].ToUnity(baseY + height);
-            center /= count;
-            int cIdx = verts.Count;
-            verts.Add(center);
-            uvs.Add(new Vector2(0.5f, 0.5f));
-            for (int i = 0; i < count; i++)
-            {
-                Vector3 p = polygon[i].ToUnity(baseY + height);
-                verts.Add(p);
-                uvs.Add(new Vector2(p.x * 0.08f, p.z * 0.08f));
-            }
-            for (int i = 0; i < count; i++)
-            {
-                int next = (i + 1) % count;
-                tris.Add(cIdx);
-                tris.Add(cIdx + 1 + next);
-                tris.Add(cIdx + 1 + i);
-            }
-
-            mesh.SetVertices(verts);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            return mesh;
+            return BuildingMeshBuilder.BuildLegacyPolygon(polygon, height, baseY, meshName);
         }
 
         public static Mesh BuildFlyoverDeckMesh(KarachiFlyoverDef f)

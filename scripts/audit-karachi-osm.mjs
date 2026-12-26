@@ -74,6 +74,14 @@ function addCoordinate(x, threeZ, origin, scale) {
 function visitPoints(feature, callback) {
   if (Array.isArray(feature?.points)) {
     for (const p of feature.points) callback(p?.x, p?.z);
+  } else if (Array.isArray(feature?.parts)) {
+    for (const part of feature.parts) {
+      for (const p of part?.outer ?? []) callback(p?.x, p?.z);
+      for (const hole of part?.holes ?? []) {
+        const ring = Array.isArray(hole) ? hole : hole?.points ?? [];
+        for (const p of ring) callback(p?.x, p?.z);
+      }
+    }
   } else if (Array.isArray(feature?.polygon)) {
     for (const p of feature.polygon) callback(p?.x, p?.z);
   } else if (Number.isFinite(feature?.x) && Number.isFinite(feature?.z)) {

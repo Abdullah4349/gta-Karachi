@@ -109,6 +109,15 @@ function round1(n) {
   return Math.round(n * 10) / 10;
 }
 
+function parseHeightMeters(raw) {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const match = String(raw).trim().toLowerCase().match(/^(-?\\d+(?:\\.\\d+)?)\\s*(m|meter|meters|metre|metres|ft|feet|foot)?/);
+  if (!match) return 0;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return ['ft', 'feet', 'foot'].includes(match[2]) ? value * 0.3048 : value;
+}
+
 function wgs84ToLocal(lat, lng) {
   return {
     x: round1((lng - KARACHI_ORIGIN.lng) * METRES_PER_DEG_LNG * WORLD_GEO_SCALE),
@@ -287,10 +296,19 @@ function parseElements(elements) {
 
     if (el.type !== 'way') continue;
 
-    // Support both Overpass `geometry` and OSM v0.6 `nodes`
+    // Support legacy geometry arrays, topology-preserving polygon objects, and OSM v0.6 node references.
+    let polygonGeometry = null;
+    if (el.geometry && !Array.isArray(el.geometry) && Array.isArray(el.geometry.outer)) {
+      polygonGeometry = el.geometry;
+    } else if (el.geometry && !Array.isArray(el.geometry) && Array.isArray(el.geometry.parts)) {
+      polygonGeometry = el.geometry;
+    }
     let rawPts = null;
     if (Array.isArray(el.geometry) && el.geometry.length >= 2) {
       rawPts = el.geometry;
+    } else if (polygonGeometry) {
+      const firstPart = Array.isArray(polygonGeometry.parts) ? polygonGeometry.parts[0] : polygonGeometry;
+      if (firstPart && Array.isArray(firstPart.outer) && firstPart.outer.length >= 2) rawPts = firstPart.outer;
     } else if (Array.isArray(el.nodes) && el.nodes.length >= 2) {
       const resolved = [];
       for (const nid of el.nodes) {
@@ -407,26 +425,54 @@ function parseElements(elements) {
         source: 'osm',
       });
     } else if ((tags.building || tags['building:part']) && pts.length >= 4) {
-      const b = polygonBounds(pts);
+      const rawParts = polygonGeometry
+        ? (Array.isArray(polygonGeometry.parts) ? polygonGeometry.parts : [polygonGeometry])
+        : [{ outer: rawPts, holes: [] }];
+      const projectClosedRing = (ring) => {
+        if (!Array.isArray(ring)) return [];
+        const projected = ring.map((point) => wgs84ToLocal(point.lat, point.lon));
+        if (projected.length > 2 &&
+            Math.hypot(projected[0].x - projected[projected.length - 1].x,
+              projected[0].z - projected[projected.length - 1].z) < 0.05) {
+          projected.pop();
+        }
+        return projected;
+      };
+      const parts = rawParts.map((part) => ({
+        outer: projectClosedRing(part?.outer ?? []),
+        holes: (part?.holes ?? []).map((hole) =>
+          projectClosedRing(Array.isArray(hole) ? hole : hole?.points ?? []))
+          .filter((ring) => ring.length >= 3),
+      })).filter((part) => part.outer.length >= 3);
+      if (parts.length === 0) continue;
+      const footprintPoints = parts.flatMap((part) => part.outer);
+      const b = polygonBounds(footprintPoints);
       const spanW = b.maxX - b.minX;
       const spanD = b.maxZ - b.minZ;
       if (spanW < 2.2 || spanD < 2.2 || spanW > 130 || spanD > 130) continue;
-      const obb = computeOrientedBox(pts);
+      const obb = computeOrientedBox(footprintPoints);
       const levels = Number(tags['building:levels'] ?? 0);
-      const rawH = Number(tags.height ?? 0);
-      const h = Number.isFinite(rawH) && rawH >= 3
-        ? round1(Math.min(95, rawH))
+      const rawHeightMeters = parseHeightMeters(tags.height);
+      const heightMeters = rawHeightMeters >= 3
+        ? Math.min(95, rawHeightMeters)
         : Number.isFinite(levels) && levels >= 1
-          ? round1(Math.min(95, levels * 3.5))
-          : round1(7.5 + ((Math.abs(el.id) * 7) % 14));
-      const ring = simplifyPolyline(pts, 14);
-      if (ring.length >= 2 && ring[0].x === ring[ring.length - 1].x && ring[0].z === ring[ring.length - 1].z) {
-        ring.pop();
-      }
+          ? Math.min(95, levels * 3.5)
+          : 7.5 + ((Math.abs(el.id) * 7) % 14);
+      const h = round1(heightMeters * WORLD_GEO_SCALE);
+      const serializedParts = parts.map((part) => ({
+        outer: part.outer,
+        holes: part.holes.map((points) => ({ points })),
+      }));
+      const ring = serializedParts[0].outer;
       buildings.push({
         id: `osm_b_${el.id}`,
         ...obb,
         h,
+        heightMeters: round1(heightMeters * 10) / 10,
+        minHeightMeters: parseHeightMeters(tags.min_height),
+        roofHeightMeters: parseHeightMeters(tags['roof:height']),
+        roofShape: String(tags['roof:shape'] || 'flat').toLowerCase(),
+        parts: serializedParts,
         ...(ring.length >= 3 ? { polygon: ring } : {}),
         ...((tags.building || tags['building:part']) !== 'yes'
           ? { buildingType: String(tags.building || tags['building:part']) }

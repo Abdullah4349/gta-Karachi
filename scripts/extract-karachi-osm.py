@@ -274,8 +274,9 @@ def emit_clipped_way(
     boundary: Any,
     stats: dict[str, int],
     force_polygon: bool | None = None,
+    inner_rings: list[list[dict[str, float]]] | None = None,
 ) -> int:
-    """Clip one complete OSM way/outer ring to the district union before export."""
+    """Clip one OSM geometry while retaining every exterior component and courtyard ring."""
     from shapely.geometry import LineString, Polygon
 
     if len(points) < 2:
@@ -289,30 +290,49 @@ def emit_clipped_way(
         if len(coordinates) < 4 or coordinates[0] != coordinates[-1]:
             stats["waysMissingGeometry"] += 1
             return 0
-        geometry = Polygon(coordinates)
+        hole_coordinates = []
+        for ring in inner_rings or []:
+            coords = [(point["lon"], point["lat"]) for point in ring]
+            if len(coords) >= 4 and coords[0] == coords[-1]:
+                hole_coordinates.append(coords)
+        geometry = Polygon(coordinates, holes=hole_coordinates)
         if not geometry.is_valid:
             geometry = geometry.buffer(0)
         clipped = geometry.intersection(boundary)
         parts = polygon_parts(clipped)
-        for index, part in enumerate(parts):
-            ring = [
+        serialized_parts = []
+        for part in parts:
+            exterior = [
                 {"lat": float(lat), "lon": float(lon)}
                 for lon, lat in part.exterior.coords
             ]
-            if len(ring) < 4:
+            if len(exterior) < 4:
                 continue
-            emit({
-                "type": "way",
-                "id": piece_osm_id(source_id, index),
-                "tags": tags,
-                "geometry": ring,
-            })
-        if not parts:
+            holes = []
+            for interior in part.interiors:
+                hole = [
+                    {"lat": float(lat), "lon": float(lon)}
+                    for lon, lat in interior.coords
+                ]
+                if len(hole) >= 4:
+                    holes.append(hole)
+            serialized_parts.append({"outer": exterior, "holes": holes})
+            stats["innerRingsPreserved"] += len(holes)
+
+        if not serialized_parts:
             stats["waysClippedAway"] += 1
-        if len(parts) > 1:
+            return 0
+        stats["polygonPieces"] += len(serialized_parts)
+        if len(serialized_parts) > 1:
             stats["waysSplitByBoundary"] += 1
-        stats["polygonPieces"] += len(parts)
-        return len(parts)
+        geometry_data = serialized_parts[0] if len(serialized_parts) == 1 else {"parts": serialized_parts}
+        emit({
+            "type": "way",
+            "id": piece_osm_id(source_id, 0),
+            "tags": tags,
+            "geometry": geometry_data,
+        })
+        return len(serialized_parts)
 
     geometry = LineString(coordinates)
     clipped = geometry.intersection(boundary)
@@ -364,7 +384,7 @@ def convert_pbf_to_osm_ndjson(
         "areaWays": 0,
         "multipolygonAreas": 0,
         "outerRings": 0,
-        "innerRingsIgnored": 0,
+        "innerRingsPreserved": 0,
         "waysMissingGeometry": 0,
         "waysClippedAway": 0,
         "waysSplitByBoundary": 0,
@@ -440,14 +460,22 @@ def convert_pbf_to_osm_ndjson(
                             points.append({"lat": float(node.lat), "lon": float(node.lon)})
                     if len(points) < 4:
                         continue
-                    # Each relation outer ring is clipped to the actual
-                    # district union; holes remain counted but are not modeled.
+                    inner_rings = []
+                    for inner in obj.inner_rings(outer):
+                        inner_points = []
+                        for node in inner:
+                            if node.location.valid():
+                                inner_points.append({"lat": float(node.lat), "lon": float(node.lon)})
+                        if len(inner_points) >= 4:
+                            inner_rings.append(inner_points)
+                    # Clipping is performed on the complete polygon so intersecting
+                    # district boundaries preserve valid courtyard topology.
                     synthetic_id = -((relation_id * 1000) + ring_index + 1)
                     emit_clipped_way(
-                        emit, synthetic_id, tags, points, boundary, stats, force_polygon=True
+                        emit, synthetic_id, tags, points, boundary, stats,
+                        force_polygon=True, inner_rings=inner_rings
                     )
                     stats["outerRings"] += 1
-                    stats["innerRingsIgnored"] += sum(1 for _ in obj.inner_rings(outer))
                     ring_index += 1
                 stats["multipolygonAreas"] += 1
 

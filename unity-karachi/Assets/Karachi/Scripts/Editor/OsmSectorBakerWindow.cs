@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using Karachi.Core;
+using Karachi.Buildings;
 using Karachi.GeoOsm;
 using UnityEditor;
 using UnityEngine;
@@ -186,20 +187,29 @@ namespace Karachi.Editor
                         if (waterLayer >= 0) waterPolygonRoot.layer = waterLayer;
                     }
 
-                    // Bake Buildings
+                    // Bake Buildings through the shared runtime geometry contract.
                     var bldgCombines = new List<CombineInstance>();
-                    foreach (var b in sector.buildings ?? new List<OsmBuilding>())
+                    var buildingReport = new BuildingBuildReport();
+                    buildingReport.InputFeatures = sector.buildings != null ? sector.buildings.Count : 0;
+                    foreach (var sourceBuilding in sector.buildings ?? new List<OsmBuilding>())
                     {
-                        if (b.polygon == null || b.polygon.Count < 3) continue;
-                        var m = KarachiMeshBuilders.BuildExtrudedPolygon(b.polygon, b.h, 0f, b.id);
-                        if (m.vertexCount > 0)
-                            bldgCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
+                        if (!BuildingGeometryAdapter.TryConvert(sourceBuilding, out var geometry, buildingReport))
+                        {
+                            buildingReport.RejectedFeatures++;
+                            continue;
+                        }
+                        var renderMesh = BuildingMeshBuilder.BuildRenderMesh(
+                            geometry, sourceBuilding.id + "_Render", buildingReport);
+                        if (renderMesh.vertexCount > 0)
+                            bldgCombines.Add(new CombineInstance { mesh = renderMesh, transform = Matrix4x4.identity });
+                        else
+                            buildingReport.RejectedFeatures++;
                     }
                     if (bldgCombines.Count > 0)
                     {
                         var bldgMesh = CombineMeshesAndRelease(
-                            bldgCombines, $"Buildings_{sector.sx}_{-sector.sz}");
-                        bldgMesh = SaveMeshAsset(bldgMesh, $"Buildings_{sector.sx}_{-sector.sz}");
+                            bldgCombines, "Buildings_" + sector.sx + "_" + (-sector.sz));
+                        bldgMesh = SaveMeshAsset(bldgMesh, "Buildings_" + sector.sx + "_" + (-sector.sz));
                         if (!hasGroundBounds) { groundBounds = bldgMesh.bounds; hasGroundBounds = true; }
                         else groundBounds.Encapsulate(bldgMesh.bounds);
                         var mf = bldgRoot.AddComponent<MeshFilter>();
@@ -208,15 +218,12 @@ namespace Karachi.Editor
                         mr.sharedMaterial = _buildingMaterial;
                         if (bldgLayer >= 0) bldgRoot.layer = bldgLayer;
 
-                        // Distant sectors use a much lighter oriented-box building mesh.
-                        // LOD0 preserves the full OSM footprint extrusion; LOD1 keeps
-                        // the skyline/block massing at a fraction of the triangles.
                         var lowLodMesh = KarachiMeshBuilders.BuildBuildingLowLod(
-                            sector.buildings, $"BuildingsLow_{sector.sx}_{-sector.sz}");
+                            sector.buildings, "BuildingsLow_" + sector.sx + "_" + (-sector.sz));
                         if (lowLodMesh.vertexCount > 0)
                         {
                             lowLodMesh = SaveMeshAsset(
-                                lowLodMesh, $"BuildingsLow_{sector.sx}_{-sector.sz}");
+                                lowLodMesh, "BuildingsLow_" + sector.sx + "_" + (-sector.sz));
                             var lowLodRoot = new GameObject("BuildingsLowLOD");
                             lowLodRoot.transform.SetParent(root.transform);
                             var lowFilter = lowLodRoot.AddComponent<MeshFilter>();
@@ -237,8 +244,7 @@ namespace Karachi.Editor
                             lodGroup.RecalculateBounds();
                         }
 
-                        // One combined static collider per sector avoids thousands of
-                        // individual BoxCollider GameObjects in dense urban districts.
+                        // Collision output is separated from rendering in Phase 3.
                         if (_bakeColliders)
                         {
                             if (bldgLayer >= 0) colRoot.layer = bldgLayer;
@@ -246,7 +252,17 @@ namespace Karachi.Editor
                             buildingCollider.sharedMesh = bldgMesh;
                         }
                     }
-
+                    if (buildingReport.Diagnostics.Count > 0)
+                    {
+                        foreach (var diagnostic in buildingReport.Diagnostics)
+                            Debug.LogWarning("[OsmSectorBaker] " + diagnostic);
+                    }
+                    Debug.Log("[OsmSectorBaker] Sector " + sector.sx + "_" + (-sector.sz) +
+                        " building audit: " + buildingReport.AcceptedFeatures + "/" +
+                        buildingReport.InputFeatures + " accepted, " +
+                        buildingReport.RejectedFeatures + " rejected, " +
+                        buildingReport.AcceptedParts + " parts, " +
+                        buildingReport.AcceptedHoles + " courtyards.");
                     // Bake Parks (as ground overlays inside DetailProps)
                     var parkCombines = new List<CombineInstance>();
                     foreach (var pk in sector.parks ?? new List<OsmPolygonFeature>())
