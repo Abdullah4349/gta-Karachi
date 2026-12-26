@@ -357,6 +357,29 @@ namespace Karachi.Editor
             finally { if (low != null) Dispose(low); }
         }
 
+        private static bool TestFacadeScale()
+        {
+            var geometry = Create("facade_scale",
+                new Vector2(0,0), new Vector2(0,8), new Vector2(16,8), new Vector2(16,0));
+            geometry.Height = 2.4f; // 12 source metres at 0.20 Unity units per metre.
+            var profile = BuildingStyleProfile.CreateDefault(BuildingCategory.Residential);
+            Mesh facade = null;
+            try
+            {
+                facade = BuildingFacadeBuilder.Build(geometry, profile, "fixture_facade_scale");
+                if (!Valid(facade, true)) return false;
+                var elevations = new HashSet<int>();
+                Vector3[] vertices = facade.vertices;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    if (vertices[i].y > 0.001f && vertices[i].y < geometry.Height - 0.001f)
+                        elevations.Add(Mathf.RoundToInt(vertices[i].y * 1000f));
+                }
+                return elevations.Count >= 4 && facade.bounds.max.y <= geometry.Height + 0.001f;
+            }
+            finally { Dispose(facade); }
+        }
+
         private static bool TestStreamerContract()
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;

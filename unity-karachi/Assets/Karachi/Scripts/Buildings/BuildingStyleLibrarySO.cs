@@ -4,6 +4,7 @@ using UnityEngine;
 
 namespace Karachi.Buildings
 {
+    /// <summary>Facade proportions are authored in source metres and scaled into Unity world units by BuildingFacadeBuilder.</summary>
     [Serializable]
     public sealed class BuildingStyleProfile
     {

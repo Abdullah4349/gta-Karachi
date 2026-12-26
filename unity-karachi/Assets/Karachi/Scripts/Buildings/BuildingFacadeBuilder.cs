@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Karachi.Core;
 
 namespace Karachi.Buildings
 {
@@ -23,6 +24,16 @@ namespace Karachi.Buildings
             if (geometry == null || profile == null) return mesh;
             var data = new MeshData();
             int stable = StableHash(geometry.Id);
+            float scale = GeoProjection.WorldGeoScale;
+            float floorHeight = Mathf.Max(0.3f * scale, profile.floorHeight * scale);
+            float windowWidth = profile.windowWidth * scale;
+            float windowHeight = profile.windowHeight * scale;
+            float windowSpacing = Mathf.Max(1.5f * scale, profile.windowSpacing * scale);
+            float windowSill = profile.windowSillHeight * scale;
+            float shopfrontHeight = profile.shopfrontHeight * scale;
+            float balconyDepth = profile.balconyDepth * scale;
+            float balconyRailHeight = profile.balconyRailHeight * scale;
+            float parapetHeight = profile.parapetHeight * scale;
 
             for (int p = 0; p < geometry.Parts.Count; p++)
             {
@@ -35,15 +46,15 @@ namespace Karachi.Buildings
                     Vector2 b = outer[(edgeIndex + 1) % outer.Count];
                     Vector2 edge = b - a;
                     float length = edge.magnitude;
-                    if (length < 3.5f) continue;
+                    if (length < 3.5f * scale) continue;
 
                     Vector2 tangent = edge / length;
                     Vector2 outward = new Vector2(-tangent.y, tangent.x);
-                    int windows = Mathf.Max(1, Mathf.FloorToInt((length - 1.2f) / Mathf.Max(1.5f, profile.windowSpacing)));
+                    int windows = Mathf.Max(1, Mathf.FloorToInt((length - 1.2f * scale) / windowSpacing));
                     float spacing = length / (windows + 1);
                     float facadeTop = geometry.BaseY + geometry.Height - geometry.RoofHeight;
                     int floors = Mathf.Clamp(Mathf.FloorToInt((facadeTop - geometry.BaseY - geometry.MinHeight) /
-                        Mathf.Max(1.5f, profile.floorHeight)), 1, 32);
+                        floorHeight), 1, 32);
 
                     for (int window = 0; window < windows; window++)
                     {
@@ -51,8 +62,8 @@ namespace Karachi.Buildings
                         // Stable small variation: omit selected windows to avoid repeated procedural grids.
                         if (!profile.enableWindows || (windowSeed & 7) == 0) continue;
                         float along = spacing * (window + 1);
-                        Vector2 center = a + tangent * along + outward * 0.025f;
-                        float width = Mathf.Min(profile.windowWidth, spacing * 0.58f);
+                        Vector2 center = a + tangent * along + outward * (0.025f * scale);
+                        float width = Mathf.Min(windowWidth, spacing * 0.58f);
 
                         for (int floor = 0; floor < floors; floor++)
                         {
@@ -63,37 +74,37 @@ namespace Karachi.Buildings
                                 floor == 0 && profile.enableShopfronts;
                             if (shopfront)
                             {
-                                bottom = geometry.BaseY + geometry.MinHeight + 0.15f;
-                                windowHeight = Mathf.Min(profile.shopfrontHeight,
-                                    Mathf.Max(0.5f, facadeTop - bottom - 0.15f));
+                                bottom = geometry.BaseY + geometry.MinHeight + 0.15f * scale;
+                                windowHeight = Mathf.Min(shopfrontHeight,
+                                    Mathf.Max(0.5f * scale, facadeTop - bottom - 0.15f * scale));
                                 windowWidth = Mathf.Min(width * 1.5f, spacing * 0.8f);
                             }
                             else
                             {
                                 bottom = geometry.BaseY + geometry.MinHeight +
-                                    floor * profile.floorHeight + profile.windowSillHeight;
-                                windowHeight = profile.windowHeight;
+                                    floor * floorHeight + windowSill;
+                                windowHeight = windowHeight;
                             }
 
-                            if (bottom + windowHeight > facadeTop - 0.08f) continue;
+                            if (bottom + windowHeight > facadeTop - 0.08f * scale) continue;
                             AddWindow(data, center, tangent, outward, windowWidth, windowHeight, bottom);
 
                             if (!shopfront && profile.enableBalconies && profile.balconyEveryFloors > 0 &&
                                 floor > 0 && floor % profile.balconyEveryFloors == 0 &&
                                 ((windowSeed + floor * 13) & 3) == 0)
                             {
-                                AddBalcony(data, center, tangent, outward, windowWidth, bottom - 0.08f,
-                                    profile.balconyDepth, profile.balconyRailHeight);
+                                AddBalcony(data, center, tangent, outward, windowWidth, bottom - 0.08f * scale,
+                                    balconyDepth, balconyRailHeight);
                             }
                         }
                     }
 
                     if (profile.enableParapets && geometry.RoofType == BuildingRoofType.Flat &&
-                        profile.parapetHeight > 0.02f)
+                        parapetHeight > 0.02f * scale)
                     {
                         AddParapet(data, a, b, outward,
-                            geometry.BaseY + geometry.Height - profile.parapetHeight,
-                            profile.parapetHeight);
+                            geometry.BaseY + geometry.Height - parapetHeight,
+                            parapetHeight);
                     }
                 }
             }
@@ -128,7 +139,7 @@ namespace Karachi.Buildings
             Vector2 right = center + tangent * (width * 0.5f);
             Vector2 outerLeft = left + outward * depth;
             Vector2 outerRight = right + outward * depth;
-            float slab = 0.10f;
+            float slab = 0.10f * GeoProjection.WorldGeoScale;
             AddQuad(data,
                 new Vector3(left.x, baseY, left.y),
                 new Vector3(right.x, baseY, right.y),
@@ -144,7 +155,7 @@ namespace Karachi.Buildings
         private static void AddParapet(MeshData data, Vector2 a, Vector2 b, Vector2 outward,
             float baseY, float height)
         {
-            Vector2 offset = outward * 0.025f;
+            Vector2 offset = outward * 0.025f * GeoProjection.WorldGeoScale;
             Vector2 a0 = a + offset;
             Vector2 b0 = b + offset;
             AddQuad(data,
