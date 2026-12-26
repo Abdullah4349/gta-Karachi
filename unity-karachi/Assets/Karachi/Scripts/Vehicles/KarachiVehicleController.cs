@@ -71,10 +71,7 @@ namespace Karachi.Vehicles
                     }
                     var spring = wc.suspensionSpring;
                     spring.spring = profile.suspensionStiffness * profile.massKg * 0.45f;
-                    // Use both compression and rebound settings to give the chassis adequate damping.
-            // The previous 0.25 multiplier made the light Mehran suspension noticeably underdamped.
-            float dampingSetting = (profile.suspensionCompression + profile.suspensionRelaxation) * 0.5f;
-            spring.damper = dampingSetting * profile.massKg * 0.75f;
+                    spring.damper = profile.suspensionCompression * profile.massKg * 0.25f;
                     spring.targetPosition = 0.5f;
                     wc.suspensionSpring = spring;
                 }
