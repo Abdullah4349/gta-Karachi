@@ -122,9 +122,27 @@ jobs:
             # Later commits may land on the feature branch while this large
             # extraction is running. Rebase the generated-data commit on top
             # of the latest branch head before pushing.
-            git fetch origin "${GITHUB_REF_NAME}"
-            git rebase FETCH_HEAD
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              echo "Push attempt ${attempt}/5"
+              git fetch origin "${GITHUB_REF_NAME}"
+              if ! git rebase FETCH_HEAD; then
+                git rebase --abort || true
+                echo "Rebase conflict; retrying after refreshing branch."
+                sleep 3
+                continue
+              fi
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                pushed=1
+                break
+              fi
+              echo "Remote branch changed during push; retrying."
+              sleep 3
+            done
+            if [ "$pushed" -ne 1 ]; then
+              echo "Could not push generated OSM dataset after five attempts."
+              exit 1
+            fi
           else
             echo "Generated OSM dataset is unchanged."
           fi
