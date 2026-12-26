@@ -63,7 +63,7 @@ The builder no longer drops buildings at a hidden per-sector cap, and clips road
 centerlines to sector bounds. Use an explicit `--max-buildings-per-sector N`
 only when a deliberate, recorded data reduction is needed. Large city-wide
 extracts should be prepared from verified OSM administrative coverage or an
-offline OSM PBF/JSON workflow, not an arbitrary rectangle. Keep OpenStreetMap
+offline OSM PBF-to-JSON preprocessing workflow (the builder itself reads OSM JSON, not raw PBF), not an arbitrary rectangle. Keep OpenStreetMap
 attribution and the ODbL notice with redistributed extracts.
 
 ## Coordinate Convention (Critical)
