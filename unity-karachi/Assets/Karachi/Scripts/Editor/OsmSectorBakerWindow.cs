@@ -208,6 +208,35 @@ namespace Karachi.Editor
                         mr.sharedMaterial = _buildingMaterial;
                         if (bldgLayer >= 0) bldgRoot.layer = bldgLayer;
 
+                        // Distant sectors use a much lighter oriented-box building mesh.
+                        // LOD0 preserves the full OSM footprint extrusion; LOD1 keeps
+                        // the skyline/block massing at a fraction of the triangles.
+                        var lowLodMesh = KarachiMeshBuilders.BuildBuildingLowLod(
+                            sector.buildings, $"BuildingsLow_{sector.sx}_{-sector.sz}");
+                        if (lowLodMesh.vertexCount > 0)
+                        {
+                            lowLodMesh = SaveMeshAsset(
+                                lowLodMesh, $"BuildingsLow_{sector.sx}_{-sector.sz}");
+                            var lowLodRoot = new GameObject("BuildingsLowLOD");
+                            lowLodRoot.transform.SetParent(root.transform);
+                            var lowFilter = lowLodRoot.AddComponent<MeshFilter>();
+                            lowFilter.sharedMesh = lowLodMesh;
+                            var lowRenderer = lowLodRoot.AddComponent<MeshRenderer>();
+                            lowRenderer.sharedMaterial = _buildingMaterial;
+                            if (bldgLayer >= 0) lowLodRoot.layer = bldgLayer;
+
+                            var lodGroup = root.AddComponent<LODGroup>();
+                            lodGroup.SetLODs(new[]
+                            {
+                                new LOD(0.08f, new Renderer[] { mr }),
+                                new LOD(0.015f, new Renderer[] { lowRenderer }),
+                                new LOD(0.005f, new Renderer[0])
+                            });
+                            lodGroup.fadeMode = LODFadeMode.CrossFade;
+                            lodGroup.animateCrossFading = true;
+                            lodGroup.RecalculateBounds();
+                        }
+
                         // One combined static collider per sector avoids thousands of
                         // individual BoxCollider GameObjects in dense urban districts.
                         if (_bakeColliders)
