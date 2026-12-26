@@ -31,7 +31,10 @@ const strict = process.argv.includes('--strict');
 
 const errors = [];
 const warnings = [];
-const stored = { roads: 0, buildings: 0, parks: 0, water: 0, pois: 0 };
+const stored = {
+  roads: 0, buildings: 0, parks: 0, water: 0,
+  railways: 0, waterways: 0, coastlines: 0, pois: 0,
+};
 const extent = {
   minLat: Infinity, maxLat: -Infinity,
   minLng: Infinity, maxLng: -Infinity,
@@ -133,9 +136,11 @@ for (const entry of manifest.sectors) {
   }
 
 
-  for (const road of sector.roads ?? []) {
-    checkRoadBounds(road, entry, sectorSize);
-    visitPoints(road, (x, z) => addCoordinate(x, z, origin, scale));
+  for (const kind of ['roads', 'railways', 'waterways', 'coastlines']) {
+    for (const feature of sector[kind] ?? []) {
+      checkRoadBounds(feature, entry, sectorSize);
+      visitPoints(feature, (x, z) => addCoordinate(x, z, origin, scale));
+    }
   }
   for (const kind of ['buildings', 'parks', 'water', 'pois']) {
     for (const feature of sector[kind] ?? []) {
@@ -146,6 +151,9 @@ for (const entry of manifest.sectors) {
 
 const expectedTotals = {
   roads: manifest.totals?.roadFragments,
+  railways: manifest.totals?.railwayFragments,
+  waterways: manifest.totals?.waterwayFragments,
+  coastlines: manifest.totals?.coastlineFragments,
   buildings: manifest.totals?.buildingsWritten ?? manifest.totals?.buildings,
   parks: manifest.totals?.parks,
   water: manifest.totals?.water,
@@ -195,7 +203,7 @@ console.log(`Dataset: ${root}`);
 console.log(`Source: ${manifest.source ?? 'not specified'}`);
 console.log(`Sectors: ${manifest.sectors.length} (manifest total: ${manifest.totals?.sectors ?? 'n/a'})`);
 console.log(
-  `Stored: ${stored.roads} road fragments, ${stored.buildings} buildings, ${stored.parks} parks, ${stored.water} water polygons, ${stored.pois} POIs`,
+  `Stored: ${stored.roads} road, ${stored.railways} railway, ${stored.waterways} waterway and ${stored.coastlines} coastline fragments; ${stored.buildings} buildings, ${stored.parks} parks, ${stored.water} water polygons, ${stored.pois} POIs`,
 );
 console.log(
   `Source totals: ${manifest.totals?.roads ?? 'n/a'} roads, ${expectedBuildings} buildings, ${manifest.totals?.parks ?? 'n/a'} parks, ${manifest.totals?.water ?? 'n/a'} water polygons, ${manifest.totals?.pois ?? 'n/a'} POIs`,
