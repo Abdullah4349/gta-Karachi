@@ -101,24 +101,33 @@ namespace Karachi.UI
         public void SetMapVisible(bool visible)
         {
             IsVisible = visible;
+
             if (mapCanvasGroup != null)
             {
                 mapCanvasGroup.alpha = visible ? 1f : 0f;
                 mapCanvasGroup.interactable = visible;
                 mapCanvasGroup.blocksRaycasts = visible;
+                return;
             }
-            else if (mapPanel != null)
+
+            // Never deactivate a panel that contains this controller: doing so would
+            // disable the ToggleMap receiver and make the map impossible to reopen.
+            bool controllerInsidePanel = mapPanel != null &&
+                (transform == mapPanel.transform || transform.IsChildOf(mapPanel.transform));
+            if (mapPanel != null && !controllerInsidePanel)
             {
                 mapPanel.SetActive(visible);
+                return;
             }
-            else if (mapImage != null)
+
+            if (mapImage != null) mapImage.enabled = visible;
+            if (playerMarker != null) playerMarker.gameObject.SetActive(visible && playerTransform != null);
+            if (destinationMarker != null) destinationMarker.gameObject.SetActive(visible && HasDestination);
+            if (routeGraphic != null) routeGraphic.gameObject.SetActive(visible);
+            foreach (MapLabel item in districtLabels ?? Array.Empty<MapLabel>())
             {
-                // Keep this controller alive so another UI button can reopen the map.
-                mapImage.enabled = visible;
-                if (playerMarker != null) playerMarker.gameObject.SetActive(visible);
-                if (destinationMarker != null) destinationMarker.gameObject.SetActive(visible && HasDestination);
-                foreach (MapLabel item in districtLabels ?? Array.Empty<MapLabel>())
-                    if (item?.label != null) item.label.gameObject.SetActive(visible);
+                if (item?.label != null)
+                    item.label.gameObject.SetActive(visible);
             }
         }
 
