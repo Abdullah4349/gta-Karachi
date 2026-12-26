@@ -271,6 +271,8 @@ def emit_clipped_way(
     force_polygon: bool | None = None,
 ) -> int:
     """Clip one complete OSM way/outer ring to the district union before export."""
+    from shapely.geometry import LineString, Polygon
+
     if len(points) < 2:
         stats["waysMissingGeometry"] += 1
         return 0
@@ -331,11 +333,25 @@ def emit_clipped_way(
     return len(parts)
 
 
-def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, int]:
+def convert_pbf_to_osm_ndjson(
+    pbf_path: Path,
+    output_path: Path,
+    boundary_geojson_path: Path,
+) -> dict[str, int]:
     try:
         import osmium
+        from shapely.geometry import Point, shape
     except ImportError as error:
-        raise RuntimeError("Install PyOsmium first: python -m pip install osmium") from error
+        raise RuntimeError(
+            "Install PyOsmium and Shapely first: python -m pip install osmium shapely"
+        ) from error
+
+    boundary_data = json.loads(boundary_geojson_path.read_text(encoding="utf-8"))
+    boundary = shape(boundary_data["features"][0]["geometry"])
+    if not boundary.is_valid:
+        boundary = boundary.buffer(0)
+    if boundary.is_empty or not boundary.is_valid:
+        raise RuntimeError("The district union boundary is empty or invalid.")
 
     stats = {
         "poiNodes": 0,
@@ -345,6 +361,11 @@ def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, in
         "outerRings": 0,
         "innerRingsIgnored": 0,
         "waysMissingGeometry": 0,
+        "waysClippedAway": 0,
+        "waysSplitByBoundary": 0,
+        "linePieces": 0,
+        "polygonPieces": 0,
+        "poiNodesOutsideBoundary": 0,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as output:
@@ -361,6 +382,9 @@ def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, in
                 if not any(tags.get(key) for key in POI_TAG_KEYS):
                     continue
                 if not obj.location.valid():
+                    continue
+                if not boundary.covers(Point(float(obj.location.lon), float(obj.location.lat))):
+                    stats["poiNodesOutsideBoundary"] += 1
                     continue
                 emit({
                     "type": "node",
@@ -380,13 +404,11 @@ def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, in
                 if len(points) < 2:
                     stats["waysMissingGeometry"] += 1
                     continue
-                emit({
-                    "type": "way",
-                    "id": int(obj.id),
-                    "tags": tags,
-                    "geometry": points,
-                })
-                if obj.is_closed():
+                is_area = obj.is_closed() and is_polygon_feature(tags)
+                written = emit_clipped_way(
+                    emit, int(obj.id), tags, points, boundary, stats, force_polygon=is_area
+                )
+                if is_area:
                     stats["areaWays"] += 1
                 else:
                     stats["lineWays"] += 1
@@ -410,15 +432,12 @@ def convert_pbf_to_osm_ndjson(pbf_path: Path, output_path: Path) -> dict[str, in
                             points.append({"lat": float(node.lat), "lon": float(node.lon)})
                     if len(points) < 4:
                         continue
-                    # Negative numeric IDs keep JS height seeding deterministic
-                    # while keeping relation-derived outer rings distinct.
+                    # Each relation outer ring is clipped to the actual
+                    # district union; holes remain counted but are not modeled.
                     synthetic_id = -((relation_id * 1000) + ring_index + 1)
-                    emit({
-                        "type": "way",
-                        "id": synthetic_id,
-                        "tags": tags,
-                        "geometry": points,
-                    })
+                    emit_clipped_way(
+                        emit, synthetic_id, tags, points, boundary, stats, force_polygon=True
+                    )
                     stats["outerRings"] += 1
                     stats["innerRingsIgnored"] += sum(1 for _ in obj.inner_rings(outer))
                     ring_index += 1
@@ -473,7 +492,7 @@ def main() -> int:
         str(source_pbf),
     ])
 
-    feature_stats = convert_pbf_to_osm_ndjson(clipped_pbf, args.out_json)
+    feature_stats = convert_pbf_to_osm_ndjson(clipped_pbf, args.out_json, union_path)
     build_info = {
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "sourceFormat": "Geofabrik Pakistan OSM PBF via PyOsmium NDJSON stream",
