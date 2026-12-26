@@ -15,6 +15,7 @@ on:
       - "scripts/extract-karachi-osm.py"
       - "scripts/build-karachi-osm.mjs"
       - "scripts/audit-karachi-osm.mjs"
+      - "scripts/build-karachi-world-map.py"
       - "unity-karachi/Assets/Karachi/Data/Boundaries/**"
       - ".github/workflows/karachi-greater-osm-extract.yml"
 
@@ -50,7 +51,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y osmium-tool
           python -m pip install --upgrade pip
-          python -m pip install osmium shapely
+          python -m pip install osmium shapely pillow
 
       - name: Check pipeline syntax
         run: |
@@ -79,6 +80,14 @@ jobs:
             --osm-dir build/greater-karachi-osm \
             --strict
 
+      - name: Bake north-up Greater Karachi map atlas
+        run: |
+          python scripts/build-karachi-world-map.py \
+            --osm-dir build/greater-karachi-osm \
+            --boundary unity-karachi/Assets/Karachi/Data/Boundaries/karachi-districts.geojson \
+            --output-png unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png \
+            --manifest-out build/greater-karachi-osm/map-manifest.json
+
       - name: Upload audited OSM sector dataset
         uses: actions/upload-artifact@v4
         with:
@@ -88,6 +97,8 @@ jobs:
             build/greater-karachi-osm/sectors/
             build/karachi-districts.osm.ndjson.metadata.json
             unity-karachi/Assets/Karachi/Data/Boundaries/karachi-districts.geojson
+            unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png
+            build/greater-karachi-osm/map-manifest.json
           if-no-files-found: error
           compression-level: 6
           retention-days: 30
@@ -102,9 +113,11 @@ jobs:
           cp build/greater-karachi-osm/manifest.json "$target/manifest.json"
           cp build/greater-karachi-osm/sectors/*.json "$target/sectors/"
           cp build/karachi-districts.osm.ndjson.metadata.json "$target/extract-metadata.json"
+          cp build/greater-karachi-osm/map-manifest.json "$target/map-manifest.json"
+          cp unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$target/manifest.json" "$target/sectors" "$target/extract-metadata.json"
+          git add "$target/manifest.json" "$target/sectors" "$target/extract-metadata.json" "$target/map-manifest.json" unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png
           if ! git diff --cached --quiet; then
             git commit -m "Add audited Greater Karachi OSM sector dataset"
             git push origin "HEAD:${GITHUB_REF_NAME}"
