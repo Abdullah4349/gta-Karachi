@@ -12,6 +12,12 @@ namespace Karachi.GeoOsm
     /// </summary>
     public static class GeoJsonLoader
     {
+        [Serializable]
+        private sealed class RoadSectorData
+        {
+            public List<OsmRoad> roads = new List<OsmRoad>();
+        }
+
         public static string DefaultOsmRoot => Path.Combine(Application.dataPath, "Karachi", "Data", "Osm");
 
         public static OsmManifest LoadManifest(string osmRoot = null)
@@ -38,6 +44,26 @@ namespace Karachi.GeoOsm
                 return null;
             }
             return JsonUtility.FromJson<OsmSectorFile>(File.ReadAllText(path));
+        }
+
+        /// <summary>
+        /// Loads only the roads array from a sector JSON. JsonUtility ignores the other
+        /// large arrays, avoiding parsing buildings, POIs and land-use during route setup.
+        /// </summary>
+        public static List<OsmRoad> LoadRoads(OsmManifestSectorEntry entry, string osmRoot = null)
+        {
+            if (entry == null) return new List<OsmRoad>();
+            string root = string.IsNullOrEmpty(osmRoot) ? DefaultOsmRoot : osmRoot;
+            string fileName = $"{entry.sx}_{entry.sz}.json";
+            string path = Path.Combine(root, "sectors", fileName);
+            if (!File.Exists(path))
+            {
+                Debug.LogWarning($"[GeoJsonLoader] Road sector file not found: {path}");
+                return new List<OsmRoad>();
+            }
+
+            var data = JsonUtility.FromJson<RoadSectorData>(File.ReadAllText(path));
+            return data?.roads ?? new List<OsmRoad>();
         }
 
         public static List<OsmSectorFile> LoadAllSectors(string osmRoot = null)
