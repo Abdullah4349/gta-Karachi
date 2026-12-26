@@ -16,6 +16,8 @@ namespace Karachi.Editor
         private Material _roadMaterial;
         private Material _buildingMaterial;
         private Material _parkMaterial;
+        private Material _railMaterial;
+        private Material _waterMaterial;
         private Material _bridgeMaterial;
         private bool _bakeColliders = true;
         private string _outputFolder = "Assets/Karachi/Prefabs/Sectors";
@@ -37,6 +39,8 @@ namespace Karachi.Editor
             _roadMaterial = (Material)EditorGUILayout.ObjectField("Road Material", _roadMaterial, typeof(Material), false);
             _buildingMaterial = (Material)EditorGUILayout.ObjectField("Building Material", _buildingMaterial, typeof(Material), false);
             _parkMaterial = (Material)EditorGUILayout.ObjectField("Park Material", _parkMaterial, typeof(Material), false);
+            _railMaterial = (Material)EditorGUILayout.ObjectField("Rail Material", _railMaterial, typeof(Material), false);
+            _waterMaterial = (Material)EditorGUILayout.ObjectField("Waterway Material", _waterMaterial, typeof(Material), false);
             _bridgeMaterial = (Material)EditorGUILayout.ObjectField("Bridge Material", _bridgeMaterial, typeof(Material), false);
             _bakeColliders = EditorGUILayout.Toggle("Generate Physics Colliders", _bakeColliders);
             _outputFolder = EditorGUILayout.TextField("Output Folder", _outputFolder);
@@ -111,6 +115,59 @@ namespace Karachi.Editor
                             var mc = roadsRoot.AddComponent<MeshCollider>();
                             mc.sharedMesh = roadMesh;
                         }
+                    }
+
+                    // Bake imported railway centerlines (visual only; no collision mesh).
+                    var railwayCombines = new List<CombineInstance>();
+                    foreach (var line in sector.railways ?? new List<OsmLinearFeature>())
+                    {
+                        var mesh = KarachiMeshBuilders.BuildLinearRibbon(
+                            line.points, line.width, 0.025f, $"Rail_{line.id}");
+                        if (mesh.vertexCount > 0)
+                            railwayCombines.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.identity });
+                    }
+                    if (railwayCombines.Count > 0)
+                    {
+                        var railGo = new GameObject("Railways");
+                        railGo.transform.SetParent(root.transform);
+                        var railMesh = new Mesh
+                        {
+                            name = $"Railways_{sector.sx}_{-sector.sz}",
+                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+                        };
+                        railMesh.CombineMeshes(railwayCombines.ToArray(), true, false);
+                        railMesh = SaveMeshAsset(railMesh, $"Railways_{sector.sx}_{-sector.sz}");
+                        railGo.AddComponent<MeshFilter>().sharedMesh = railMesh;
+                        railGo.AddComponent<MeshRenderer>().sharedMaterial = _railMaterial != null
+                            ? _railMaterial
+                            : _roadMaterial;
+                    }
+
+                    // Bake waterways as thin visual ribbons. Coastline centerlines remain
+                    // in the sector data for shoreline/terrain systems and are not widened.
+                    var waterwayCombines = new List<CombineInstance>();
+                    foreach (var line in sector.waterways ?? new List<OsmLinearFeature>())
+                    {
+                        var mesh = KarachiMeshBuilders.BuildLinearRibbon(
+                            line.points, line.width, 0.015f, $"Waterway_{line.id}");
+                        if (mesh.vertexCount > 0)
+                            waterwayCombines.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.identity });
+                    }
+                    if (waterwayCombines.Count > 0)
+                    {
+                        var waterGo = new GameObject("Waterways");
+                        waterGo.transform.SetParent(root.transform);
+                        var waterMesh = new Mesh
+                        {
+                            name = $"Waterways_{sector.sx}_{-sector.sz}",
+                            indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+                        };
+                        waterMesh.CombineMeshes(waterwayCombines.ToArray(), true, false);
+                        waterMesh = SaveMeshAsset(waterMesh, $"Waterways_{sector.sx}_{-sector.sz}");
+                        waterGo.AddComponent<MeshFilter>().sharedMesh = waterMesh;
+                        waterGo.AddComponent<MeshRenderer>().sharedMaterial = _waterMaterial != null
+                            ? _waterMaterial
+                            : _parkMaterial;
                     }
 
                     // Bake Buildings
