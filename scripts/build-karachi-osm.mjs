@@ -542,6 +542,70 @@ function ensureSectorRecord(sectorMap, sx, sz) {
   return rec;
 }
 
+function addParsedToSectorMap(sectorMap, parsed, totals) {
+  const sectorBounds = (sx, sz) => ({
+    minX: sx * SECTOR_SIZE - SECTOR_SIZE * 0.5,
+    maxX: sx * SECTOR_SIZE + SECTOR_SIZE * 0.5,
+    minZ: sz * SECTOR_SIZE - SECTOR_SIZE * 0.5,
+    maxZ: sz * SECTOR_SIZE + SECTOR_SIZE * 0.5,
+  });
+
+  const addLines = (collectionName, features, sourceCounter, fragmentCounter) => {
+    totals[sourceCounter] += features.length;
+    for (const feature of features) {
+      const minSx = getSectorKey(feature.minX, 0).sx;
+      const maxSx = getSectorKey(feature.maxX, 0).sx;
+      const minSz = getSectorKey(0, feature.minZ).sz;
+      const maxSz = getSectorKey(0, feature.maxZ).sz;
+      for (let sx = minSx; sx <= maxSx; sx++) {
+        for (let sz = minSz; sz <= maxSz; sz++) {
+          const fragments = clipPolylineToBounds(feature.points, sectorBounds(sx, sz));
+          for (const points of fragments) {
+            const fragmentBounds = polygonBounds(points);
+            ensureSectorRecord(sectorMap, sx, sz)[collectionName].push({
+              ...feature,
+              points,
+              ...fragmentBounds,
+            });
+            totals[fragmentCounter]++;
+          }
+        }
+      }
+    }
+  };
+
+  addLines('roads', parsed.roads, 'roads', 'roadFragments');
+  addLines('railways', parsed.railways, 'railways', 'railwayFragments');
+  addLines('waterways', parsed.waterways, 'waterways', 'waterwayFragments');
+  addLines('coastlines', parsed.coastlines, 'coastlines', 'coastlineFragments');
+
+  totals.buildings += parsed.buildings.length;
+  for (const building of parsed.buildings) {
+    ensureSectorRecord(sectorMap, getSectorKey(building.x, building.z).sx, getSectorKey(building.x, building.z).sz)
+      .buildings.push(building);
+  }
+
+  totals.parks += parsed.parks.length;
+  for (const park of parsed.parks) {
+    const bounds = polygonBounds(park.polygon);
+    const center = getSectorKey((bounds.minX + bounds.maxX) * 0.5, (bounds.minZ + bounds.maxZ) * 0.5);
+    ensureSectorRecord(sectorMap, center.sx, center.sz).parks.push(park);
+  }
+
+  totals.water += parsed.water.length;
+  for (const body of parsed.water) {
+    const bounds = polygonBounds(body.polygon);
+    const center = getSectorKey((bounds.minX + bounds.maxX) * 0.5, (bounds.minZ + bounds.maxZ) * 0.5);
+    ensureSectorRecord(sectorMap, center.sx, center.sz).water.push(body);
+  }
+
+  totals.pois += parsed.pois.length;
+  for (const poi of parsed.pois) {
+    const sector = getSectorKey(poi.x, poi.z);
+    ensureSectorRecord(sectorMap, sector.sx, sector.sz).pois.push(poi);
+  }
+}
+
 async function main() {
   const args = CLI_ARGS;
   const inputIdx = args.indexOf('--input');
