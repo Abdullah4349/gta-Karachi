@@ -150,8 +150,10 @@ ribbons, OSM water-polygon meshes (when a water material is assigned), park
 meshes and the existing bridge/roundabout prefab. Far streamed sectors force
 the simplified building LOD; near/mid sectors return to automatic LOD selection.
 Temporary per-feature meshes are released immediately after combination to
-limit Editor memory growth. The WorldStreamer destroys out-of-range sector
-instances instead of retaining all visited sectors as inactive objects.
+limit Editor memory growth. The WorldStreamer queues sector transitions in
+small batches (three changes per frame by default), destroys out-of-range
+sector instances instead of retaining all visited sectors as inactive objects,
+and forces simplified building LOD in far sectors.
 
 After opening unity-karachi in Unity 6000.7.1f1:
 
@@ -164,7 +166,14 @@ After opening unity-karachi in Unity 6000.7.1f1:
 6. Bake all OSM sectors. This creates Sector_x_z.prefab files under
    Assets/Karachi/Prefabs/Sectors/.
 7. Run Tools > Karachi > 6. Create & Bind World Streamer.
-8. Assign the player Transform to KarachiWorldStreamer and save the scene.
+8. Assign the player Transform to KarachiWorldStreamer.
+9. Run Tools > Karachi > 7. Create Full-City World Map UI. The editor installer
+   creates the map Canvas, aspect-correct atlas, MAP toggle, player/destination
+   markers, route overlay and KarachiRoadNavigator in the open scene. It
+   assigns the player automatically if a GameObject tagged Player is found;
+   otherwise assign Player Transform on both map components in the Inspector.
+10. Save the scene. In Play Mode open MAP, press LOAD ROADS, then click the
+    atlas to choose a destination and draw a road-network route.
 
 ### Full-city map UI
 
@@ -176,34 +185,26 @@ Its coordinate metadata is:
 
 Assets/Karachi/Data/Osm/map-manifest.json
 
-To create the interactive full-map UI in your gameplay scene:
+Use the editor installer rather than creating the Canvas manually:
 
-1. Create a Canvas and a map panel with a RawImage.
-2. Assign GreaterKarachiWorldMap.png to the RawImage texture and ensure
-   Raycast Target is enabled.
-3. Add KarachiWorldMapController to the same GameObject as the RawImage.
-4. Assign the map metadata JSON as a TextAsset to Atlas Metadata.
-5. Assign the player's Transform, a player marker, and a destination marker.
-   The marker RectTransforms should be children of the map RawImage and use
-   centered anchors.
-6. Assign the panel's CanvasGroup (recommended) or the map panel object.
-7. Add optional district label Text objects and set each label's district name
-   to match the map metadata.
-8. Add KarachiMapRouteGraphic to a stretched UI child covering the RawImage,
-   assign it to the controller's Route Graphic field, and set its color/width.
-9. Add KarachiRoadNavigator to an active scene object. Assign the world-map
-   controller, player Transform and optional status Text. Keep Build On Start
-   enabled to build the city road graph in small frame batches.
-10. Connect a UI button to ToggleMap(). The navigator subscribes to the
-    controller's On Destination Selected event and calculates a route.
+1. Open the gameplay scene in Unity 6000.7.1f1 and let the map PNG and JSON
+   manifest finish importing.
+2. Run Tools > Karachi > 7. Create Full-City World Map UI.
+3. The tool creates a map panel, north-up atlas RawImage with preserved aspect
+   ratio, MAP toggle button, player/destination markers, route overlay,
+   navigation status label and KarachiRoadNavigator.
+4. It assigns the player automatically when a GameObject tagged Player is
+   found. Otherwise assign the player Transform to both the map controller and
+   road navigator in the Inspector.
+5. Enter Play Mode, open MAP, press LOAD ROADS and click a destination.
 
-The controller tracks the player and destination markers and draws a route
-overlay. KarachiRoadNavigator loads only the roads arrays from the 657 sector
-files, builds a city road graph incrementally, snaps start/destination to
-nearby road nodes and uses A* to draw the route on the full map. The path is a
-road-network route, not turn-by-turn voice guidance; route quality depends on
-OSM connectivity, bridge/layer tags and the selected road snap radius. Profile
-the initial graph build and route queries in Unity before production use.
+KarachiRoadNavigator loads only the roads arrays from the sector JSONs,
+builds the graph incrementally, uses the road-grid spatial index to snap the
+player/destination, and uses A* to draw a route. The OSM builder preserves all
+road vertices so junction nodes are not discarded by visual simplification.
+The route is a road-network path, not turn-by-turn voice guidance; route
+quality still depends on OSM connectivity, bridge/layer tags and the selected
+road snap radius. Profile graph build time, memory and route quality in Unity.
 
 ## 6. Known limitations and remaining production work
 
