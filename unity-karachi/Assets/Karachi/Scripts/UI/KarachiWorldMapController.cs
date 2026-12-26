@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -44,6 +45,7 @@ namespace Karachi.UI
         public Transform playerTransform;
         public RectTransform playerMarker;
         public RectTransform destinationMarker;
+        public KarachiMapRouteGraphic routeGraphic;
         public MapLabel[] districtLabels = Array.Empty<MapLabel>();
 
         [Header("Navigation Event")]
@@ -140,6 +142,7 @@ namespace Karachi.UI
 
         public void SetDestination(Vector3 worldPosition)
         {
+            ClearRoute();
             Destination = new Vector3(worldPosition.x, 0f, worldPosition.z);
             HasDestination = IsInsideMap(Destination);
             UpdateMarkers();
@@ -150,7 +153,28 @@ namespace Karachi.UI
         public void ClearDestination()
         {
             HasDestination = false;
+            ClearRoute();
             UpdateMarkers();
+        }
+
+        public void SetRoute(IList<Vector3> worldPositions)
+        {
+            if (routeGraphic == null) return;
+            var normalized = new List<Vector2>();
+            if (worldPositions != null)
+            {
+                for (int i = 0; i < worldPositions.Count; i++)
+                {
+                    if (IsInsideMap(worldPositions[i]))
+                        normalized.Add(WorldToMapNormalized(worldPositions[i]));
+                }
+            }
+            routeGraphic.SetNormalizedPoints(normalized);
+        }
+
+        public void ClearRoute()
+        {
+            if (routeGraphic != null) routeGraphic.Clear();
         }
 
         public void OnPointerClick(PointerEventData eventData)
