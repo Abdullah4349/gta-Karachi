@@ -27,15 +27,20 @@ namespace Karachi.Buildings
                 return false;
             }
 
+            var roofType = ParseRoof(source.roofShape);
+            float roofHeight = Mathf.Clamp(source.roofHeightMeters * scale, 0f, height);
+            if (roofType != BuildingRoofType.Flat && roofType != BuildingRoofType.Unknown && roofHeight <= 0.02f)
+                roofHeight = Mathf.Min(1.2f, Mathf.Max(0.35f, height * 0.12f));
+
             var result = new BuildingGeometry
             {
                 Id = source.id,
                 Category = ParseCategory(source.buildingType, source.styleHint),
-                RoofType = ParseRoof(source.roofShape),
+                RoofType = roofType,
                 BaseY = Mathf.Max(-100f, source.baseElevationMeters * scale),
                 Height = height,
                 MinHeight = Mathf.Clamp(source.minHeightMeters * scale, 0f, height),
-                RoofHeight = Mathf.Clamp(source.roofHeightMeters * scale, 0f, height)
+                RoofHeight = Mathf.Clamp(roofHeight, 0f, height * 0.4f)
             };
 
             if (source.parts != null && source.parts.Count > 0)

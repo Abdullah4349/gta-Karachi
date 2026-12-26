@@ -8,6 +8,22 @@ namespace Karachi.Buildings
     /// <summary>Builds closed, consistently wound building meshes from sanitized OSM polygon topology.</summary>
     public static class BuildingMeshBuilder
     {
+        private struct RoofProfile
+        {
+            public bool Enabled;
+            public bool Hipped;
+            public bool Gabled;
+            public Vector2 AxisU;
+            public Vector2 AxisV;
+            public float MinU;
+            public float MaxU;
+            public float CenterU;
+            public float CenterV;
+            public float HalfU;
+            public float HalfV;
+            public float Height;
+        }
+
         private sealed class VertexData
         {
             public readonly List<Vector3> Vertices = new List<Vector3>();
@@ -57,6 +73,7 @@ namespace Karachi.Buildings
 
             foreach (var part in geometry.Parts)
             {
+                RoofProfile roof = CreateRoofProfile(geometry, part.Outer);
                 if (!TryTriangulate(part, out var roofPolygon, out var roofTriangles))
                 {
                     report?.Add(new BuildingDiagnostic(geometry.Id, "COLLIDER_TRIANGULATION_FAILED",
@@ -72,7 +89,7 @@ namespace Karachi.Buildings
                 {
                     Vector2 point = roofPolygon[i];
                     vertices.Add(new Vector3(point.x, bottomY, point.y));
-                    vertices.Add(new Vector3(point.x, topY, point.y));
+                    vertices.Add(RoofVertex(point, topY, roof));
                 }
                 for (int t = 0; t < roofTriangles.Count; t += 3)
                 {
@@ -87,6 +104,7 @@ namespace Karachi.Buildings
                     triangles.Add(capStart + a * 2);
                 }
 
+                if (roof.Gabled) AddGableCollisionFaces(part.Outer, roof, topY, vertices, triangles);
                 AddCollisionWalls(part.Outer, bottomY, topY, vertices, triangles);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddCollisionWalls(part.Holes[h], bottomY, topY, vertices, triangles);
@@ -103,6 +121,141 @@ namespace Karachi.Buildings
             mesh.RecalculateBounds();
             if (report != null) report.CollisionVertices += mesh.vertexCount;
             return mesh;
+        }
+
+        private static RoofProfile CreateRoofProfile(BuildingGeometry geometry, IList<Vector2> outer)
+        {
+            var profile = new RoofProfile();
+            if (geometry == null || outer == null || outer.Count < 3 ||
+                geometry.RoofHeight <= 0.02f ||
+                (geometry.RoofType != BuildingRoofType.Gabled &&
+                 geometry.RoofType != BuildingRoofType.Pitched &&
+                 geometry.RoofType != BuildingRoofType.Hipped))
+                return profile;
+
+            float longest = 0f;
+            Vector2 axis = Vector2.right;
+            Vector2 centroid = Vector2.zero;
+            for (int i = 0; i < outer.Count; i++)
+            {
+                centroid += outer[i];
+                Vector2 edge = outer[(i + 1) % outer.Count] - outer[i];
+                if (edge.sqrMagnitude > longest)
+                {
+                    longest = edge.sqrMagnitude;
+                    axis = edge.normalized;
+                }
+            }
+            centroid /= outer.Count;
+            Vector2 crossAxis = new Vector2(-axis.y, axis.x);
+            float minU = float.PositiveInfinity, maxU = float.NegativeInfinity;
+            float minV = float.PositiveInfinity, maxV = float.NegativeInfinity;
+            for (int i = 0; i < outer.Count; i++)
+            {
+                float u = Vector2.Dot(outer[i], axis);
+                float v = Vector2.Dot(outer[i], crossAxis);
+                minU = Mathf.Min(minU, u); maxU = Mathf.Max(maxU, u);
+                minV = Mathf.Min(minV, v); maxV = Mathf.Max(maxV, v);
+            }
+
+            float halfU = (maxU - minU) * 0.5f;
+            float halfV = (maxV - minV) * 0.5f;
+            if (halfU <= 0.05f || halfV <= 0.05f) return profile;
+            profile.Enabled = true;
+            profile.Gabled = geometry.RoofType == BuildingRoofType.Gabled ||
+                geometry.RoofType == BuildingRoofType.Pitched;
+            profile.Hipped = geometry.RoofType == BuildingRoofType.Hipped;
+            profile.AxisU = axis;
+            profile.AxisV = crossAxis;
+            profile.MinU = minU;
+            profile.MaxU = maxU;
+            profile.CenterU = (minU + maxU) * 0.5f;
+            profile.CenterV = (minV + maxV) * 0.5f;
+            profile.HalfU = halfU;
+            profile.HalfV = halfV;
+            profile.Height = geometry.RoofHeight;
+            return profile;
+        }
+
+        private static Vector3 RoofVertex(Vector2 point, float eaveY, RoofProfile roof)
+        {
+            if (!roof.Enabled) return new Vector3(point.x, eaveY, point.y);
+            float v = Vector2.Dot(point, roof.AxisV);
+            float acrossFactor = Mathf.Clamp01(1f - Mathf.Abs(v - roof.CenterV) / roof.HalfV);
+            float roofFactor = acrossFactor;
+            if (roof.Hipped)
+            {
+                float u = Vector2.Dot(point, roof.AxisU);
+                float alongFactor = Mathf.Clamp01(1f - Mathf.Abs(u - roof.CenterU) / roof.HalfU);
+                roofFactor *= alongFactor;
+            }
+            return new Vector3(point.x, eaveY + roof.Height * roofFactor, point.y);
+        }
+
+        private static void AddGableRenderFaces(VertexData data, IList<Vector2> outer, RoofProfile roof, float eaveY)
+        {
+            Vector2 polygonCenter = Vector2.zero;
+            for (int i = 0; i < outer.Count; i++) polygonCenter += outer[i];
+            polygonCenter /= outer.Count;
+            float tolerance = Mathf.Max(0.15f, roof.HalfU * 0.01f);
+            for (int i = 0; i < outer.Count; i++)
+            {
+                Vector2 a = outer[i];
+                Vector2 b = outer[(i + 1) % outer.Count];
+                float ua = Vector2.Dot(a, roof.AxisU);
+                float ub = Vector2.Dot(b, roof.AxisU);
+                if (Mathf.Abs(ua - ub) > tolerance) continue;
+                if (Mathf.Abs(ua - roof.MinU) > tolerance && Mathf.Abs(ua - roof.MaxU) > tolerance) continue;
+                Vector2 ridge = roof.AxisU * ua + roof.AxisV * roof.CenterV;
+                AddGableTriangle(data,
+                    new Vector3(a.x, eaveY, a.y),
+                    new Vector3(b.x, eaveY, b.y),
+                    new Vector3(ridge.x, eaveY + roof.Height, ridge.y),
+                    polygonCenter);
+            }
+        }
+
+        private static void AddGableTriangle(VertexData data, Vector3 a, Vector3 b, Vector3 c, Vector2 polygonCenter)
+        {
+            Vector3 faceCenter = (a + b + c) / 3f;
+            Vector3 outward = new Vector3(faceCenter.x - polygonCenter.x, 0f, faceCenter.z - polygonCenter.y).normalized;
+            if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) < 0f)
+            {
+                Vector3 temp = b; b = c; c = temp;
+            }
+            AddTriangle(data, a, b, c, 0f, a.y);
+        }
+
+        private static void AddGableCollisionFaces(
+            IList<Vector2> outer, RoofProfile roof, float eaveY,
+            List<Vector3> vertices, List<int> triangles)
+        {
+            Vector2 polygonCenter = Vector2.zero;
+            for (int i = 0; i < outer.Count; i++) polygonCenter += outer[i];
+            polygonCenter /= outer.Count;
+            float tolerance = Mathf.Max(0.15f, roof.HalfU * 0.01f);
+            for (int i = 0; i < outer.Count; i++)
+            {
+                Vector2 a = outer[i];
+                Vector2 b = outer[(i + 1) % outer.Count];
+                float ua = Vector2.Dot(a, roof.AxisU);
+                float ub = Vector2.Dot(b, roof.AxisU);
+                if (Mathf.Abs(ua - ub) > tolerance) continue;
+                if (Mathf.Abs(ua - roof.MinU) > tolerance && Mathf.Abs(ua - roof.MaxU) > tolerance) continue;
+                Vector2 ridge = roof.AxisU * ua + roof.AxisV * roof.CenterV;
+                Vector3 va = new Vector3(a.x, eaveY, a.y);
+                Vector3 vb = new Vector3(b.x, eaveY, b.y);
+                Vector3 vc = new Vector3(ridge.x, eaveY + roof.Height, ridge.y);
+                Vector3 faceCenter = (va + vb + vc) / 3f;
+                Vector3 outward = new Vector3(faceCenter.x - polygonCenter.x, 0f, faceCenter.z - polygonCenter.y).normalized;
+                if (Vector3.Dot(Vector3.Cross(vb - va, vc - va), outward) < 0f)
+                {
+                    Vector3 temp = vb; vb = vc; vc = temp;
+                }
+                int start = vertices.Count;
+                vertices.Add(va); vertices.Add(vb); vertices.Add(vc);
+                triangles.Add(start); triangles.Add(start + 1); triangles.Add(start + 2);
+            }
         }
 
         private static void AddCollisionWalls(
@@ -159,6 +312,7 @@ namespace Karachi.Buildings
                     AddTriangle(data, new Vector3(c.x, bottomY, c.y), new Vector3(b.x, bottomY, b.y), new Vector3(a.x, bottomY, a.y), baseY);
                 }
 
+                if (roof.Gabled) AddGableRenderFaces(data, part.Outer, roof, topY);
                 AddWalls(data, part.Outer, bottomY, topY);
                 for (int h = 0; h < part.Holes.Count; h++)
                     AddWalls(data, part.Holes[h], bottomY, topY);
