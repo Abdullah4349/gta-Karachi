@@ -134,7 +134,7 @@ namespace Karachi.Buildings
 
             if (report != null)
             {
-                report.AcceptedFeatures++;
+                // Feature acceptance is recorded only after mesh generation succeeds.
                 report.AcceptedParts += result.Parts.Count;
                 for (int i = 0; i < result.Parts.Count; i++)
                     report.AcceptedHoles += result.Parts[i].Holes.Count;

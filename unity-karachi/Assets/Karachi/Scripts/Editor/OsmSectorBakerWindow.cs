@@ -230,9 +230,9 @@ namespace Karachi.Editor
                         int variant = BuildingStyleLibrarySO.GetDeterministicVariantIndex(geometry.Id);
                         var renderMesh = BuildingMeshBuilder.BuildRenderMesh(
                             geometry, sourceBuilding.id + "_Render", buildingReport);
-                        if (renderMesh.vertexCount == 0)
+                        if (renderMesh == null || renderMesh.vertexCount == 0)
                         {
-                            buildingReport.RejectedFeatures++;
+                            if (renderMesh != null) DestroyImmediate(renderMesh);
                             continue;
                         }
 
@@ -242,9 +242,11 @@ namespace Karachi.Editor
 
                         var facadeMesh = BuildingFacadeBuilder.Build(
                             geometry, profile, sourceBuilding.id + "_Facade");
-                        if (facadeMesh.vertexCount > 0)
+                        if (facadeMesh != null && facadeMesh.vertexCount > 0)
                             facadeBuckets[geometry.Category].Add(
                                 new CombineInstance { mesh = facadeMesh, transform = Matrix4x4.identity });
+                        else if (facadeMesh != null)
+                            DestroyImmediate(facadeMesh);
                     }
 
                     var lod0Renderers = new List<Renderer>();
@@ -338,10 +340,10 @@ namespace Karachi.Editor
                         {
                             var collisionMesh = BuildingColliderBuilder.Build(
                                 buildingGeometries[i], "BuildingCollision_" + i);
-                            if (collisionMesh.vertexCount > 0)
+                            if (collisionMesh != null && collisionMesh.vertexCount > 0)
                                 colliderCombines.Add(new CombineInstance { mesh = collisionMesh, transform = Matrix4x4.identity });
-                            else
-                                buildingReport.RejectedFeatures++;
+                            else if (collisionMesh != null)
+                                DestroyImmediate(collisionMesh);
                         }
                         if (colliderCombines.Count > 0)
                         {

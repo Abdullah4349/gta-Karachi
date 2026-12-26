@@ -401,6 +401,7 @@ namespace Karachi.Buildings
                     report?.Add(new BuildingDiagnostic(geometry.Id, "MESH_TRIANGULATION_FAILED",
                         "Could not triangulate a multipart building component; the entire render feature was rejected.",
                         BuildingDiagnosticSeverity.Error));
+                    if (report != null) report.RejectedFeatures++;
                     return new Mesh { name = meshName };
                 }
 
@@ -427,13 +428,21 @@ namespace Karachi.Buildings
                 name = meshName,
                 indexFormat = data.Vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16
             };
-            if (data.Vertices.Count == 0) return mesh;
+            if (data.Vertices.Count == 0)
+            {
+                if (report != null) report.RejectedFeatures++;
+                return mesh;
+            }
             mesh.SetVertices(data.Vertices);
             mesh.SetUVs(0, data.Uvs);
             mesh.SetTriangles(data.Triangles, 0, true);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            if (report != null) report.RenderVertices += mesh.vertexCount;
+            if (report != null)
+            {
+                report.RenderVertices += mesh.vertexCount;
+                report.AcceptedFeatures++;
+            }
             return mesh;
         }
 
