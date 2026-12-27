@@ -1107,3 +1107,15 @@ No Stage 2 or later work was started.
 - Updated SETUP.md with the exact generation/install order and traversal, health, ragdoll, vehicle and camera validation checklist.
 - Source was committed remotely. No Unity Editor compilation, Play Mode traversal test, generated prefab/Animator execution, vehicle test, Windows/Android build or device profiling has been run remotely.
 - Remaining validation includes C# compilation, vault landing/capsule clearance, stairs and steep slopes, foot pose and blend-tree transitions, ragdoll joint stability/recovery, car door/seat pivots, high-speed exits, camera collision in narrow lanes, and target-device performance.
+
+
+### Phase 55 — Stage 5 city-life behavior improvement pass
+
+- Traffic obstacle sensing now uses a fixed NonAlloc hit buffer and filters the agent's own hierarchy, avoiding self-collider false stops and recurring per-tick hit-array allocations.
+- Traffic speed now eases down according to measured forward clearance and a speed-dependent following gap instead of switching immediately between full speed and a complete stop.
+- Traffic intersection routing now favors continuing along the current road direction while retaining weighted variation at junctions and avoiding immediate U-turns where alternatives exist.
+- Added ScriptableObject tuning for traffic following time, minimum gap, look-ahead scaling and straight-through route bias; these values are consumed by each configured TrafficAgent.
+- Police cruisers now use the real player car/boat state and measured longitudinal speed when selecting intercept, box-lead, flank and PIT approach targets. Previously the pursuit caller passed a hard-coded zero speed and always reported the player as being in a vehicle.
+- PoliceDirector now resolves its PlayerController from GameBootstrap and derives the player Transform reference when it is not assigned.
+- No new scene objects, prefabs, materials, sector data or serialized GUIDs were changed.
+- Validation remains pending: Unity compile, traffic self-hit/following tests, junction route distribution, car/boat police pursuits, and Android CPU/GC profiling have not been run remotely.
