@@ -290,6 +290,9 @@ namespace Karachi.Core
                 }
                 string json = File.ReadAllText(SavePath);
                 var data = JsonUtility.FromJson<SaveData>(json) ?? new SaveData();
+                int loadedVersion = data.version;
+                if (loadedVersion < 5)
+                    data.masterVolume = 1f;
                 data.Sanitize();
                 return data;
             }
