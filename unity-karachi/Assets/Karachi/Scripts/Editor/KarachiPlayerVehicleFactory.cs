@@ -90,6 +90,12 @@ namespace Karachi.Editor
                     "Generate the default VehicleProfileSO assets first. Expected a Khyber800 profile in " + ProfileFolder + ".", "OK");
                 return;
             }
+            if (profile.wheels == null || profile.wheels.Length < 4)
+            {
+                EditorUtility.DisplayDialog("Vehicle Wheel Profile Invalid",
+                    "The Khyber800 profile must define four wheel mount specifications before generating the player prefab.", "OK");
+                return;
+            }
 
             EnsureFolder("Assets/Karachi/GeneratedMeshes");
             EnsureFolder(MeshFolder);
