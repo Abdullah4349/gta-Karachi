@@ -76,6 +76,15 @@ namespace Karachi.Editor
                 pose.leftFoot = avatar.Find("LeftLeg");
                 pose.rightFoot = avatar.Find("RightLeg");
                 pose.head = avatar.Find("Head");
+                Transform lookTarget = player.transform.Find("KarachiHeadLookTarget");
+                if (lookTarget == null)
+                {
+                    GameObject lookObject = new GameObject("KarachiHeadLookTarget");
+                    lookObject.transform.SetParent(player.transform, false);
+                    lookObject.transform.localPosition = new Vector3(0f, 1.55f, 6f);
+                    lookTarget = lookObject.transform;
+                }
+                pose.lookTarget = lookTarget;
                 Animator animator = GetOrAdd<Animator>(avatar.gameObject);
                 AnimatorController controller = GenerateAnimatorController();
                 animator.runtimeAnimatorController = controller;
