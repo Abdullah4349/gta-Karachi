@@ -44,7 +44,7 @@ namespace Karachi.Editor
             PlayerController[] players = Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
             WorldStreamer[] streamers = Object.FindObjectsByType<WorldStreamer>(FindObjectsSortMode.None);
 
-            Warn(bootstraps.Length == 1, "Exactly one GameBootstrap exists in Karachi_Main.", ref errors);
+            Check(bootstraps.Length == 1, "Exactly one GameBootstrap exists in Karachi_Main.", ref errors);
             Check(players.Length == 1, "Exactly one PlayerController exists in Karachi_Main.", ref errors);
             Check(streamers.Length == 1, "Exactly one WorldStreamer exists in Karachi_Main.", ref errors);
 
@@ -57,7 +57,7 @@ namespace Karachi.Editor
                 Check(bootstrap.playerController == player, "GameBootstrap references the scene PlayerController.", ref errors);
                 Check(bootstrap.worldStreamer == streamer, "GameBootstrap references the scene WorldStreamer.", ref errors);
                 Check(bootstrap.mainCamera != null, "GameBootstrap has a main camera assigned.", ref errors);
-                Check(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
+                Warn(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
                 Warn(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
                 Warn(bootstrap.trafficManager != null, "Traffic manager is assigned.", ref warnings);
                 Warn(bootstrap.pedestrianManager != null, "Pedestrian manager is assigned.", ref warnings);
@@ -66,22 +66,22 @@ namespace Karachi.Editor
 
             if (streamer != null)
             {
-                Warn(streamer.playerTransform == null || streamer.playerTransform == player.transform,
+                Warn(player == null || streamer.playerTransform == null || streamer.playerTransform == player.transform,
                     "WorldStreamer player reference is either assigned to the scene player or awaiting bootstrap wiring.", ref warnings);
                 Warn(streamer.streamingProfile != null, "World streaming profile is assigned.", ref warnings);
             }
 
-            Warn(Mathf.Abs(Time.fixedDeltaTime - 0.02f) < 0.0001f,
+            Check(Mathf.Abs(Time.fixedDeltaTime - 0.02f) < 0.0001f,
                 "Physics fixed timestep is 0.02 seconds.", ref errors);
             Check(LayerMask.NameToLayer("Ground") >= 0, "Ground physics layer exists.", ref errors);
             Check(LayerMask.NameToLayer("Buildings") >= 0, "Buildings physics layer exists.", ref errors);
             Check(LayerMask.NameToLayer("Vehicles") >= 0, "Vehicles physics layer exists.", ref errors);
-            Check(LayerMask.NameToLayer("Traffic") >= 0, "Traffic physics layer exists.", ref warnings);
+            Warn(LayerMask.NameToLayer("Traffic") >= 0, "Traffic physics layer exists.", ref warnings);
             Warn(LayerMask.NameToLayer("NPC") >= 0, "NPC physics layer exists.", ref warnings);
 
             string[] qualityNames = QualitySettings.names;
             foreach (string expected in new[] { "Low", "Medium", "High", "Ultra" })
-                Warn(qualityNames.Contains(expected), "Quality level '" + expected + "' exists.", ref errors);
+                Check(qualityNames.Contains(expected), "Quality level '" + expected + "' exists.", ref errors);
 
             bool inputWasInitialized = KarachiInputService.IsInitialized;
             bool inputValid = KarachiInputService.VerifyActionMaps(out string inputReport);
@@ -94,7 +94,7 @@ namespace Karachi.Editor
             if (manifest != null && manifest.sectors != null)
                 Debug.Log("[Karachi Release Audit] OSM manifest sectors: " + manifest.sectors.Count);
 
-            Check(AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
+            Warn(AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
                 "Assets/Karachi/ScriptableObjects/Player/KarachiPlayerMovementProfile.asset") != null,
                 "Player movement profile asset exists (run the Stage 4 setup menu if missing).", ref warnings);
             Warn(AssetDatabase.LoadAssetAtPath<CityLifeProfileSO>(
@@ -109,7 +109,7 @@ namespace Karachi.Editor
 
             string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled)
                 .Select(scene => scene.path).ToArray();
-            Warn(scenes.Length > 0, "At least one enabled build scene exists.", ref errors);
+            Check(scenes.Length > 0, "At least one enabled build scene exists.", ref errors);
             Check(scenes.Length > 0 && scenes[0] == MainScenePath,
                 "Karachi_Main is the first enabled build scene.", ref errors);
 
