@@ -85,8 +85,19 @@ namespace Karachi.Editor
                 Check(bootstrap.mainCamera != null, "GameBootstrap has a main camera assigned.", ref errors);
                 Warn(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
                 Warn(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
-                Warn(bootstrap.trafficManager != null, "Traffic manager is assigned.", ref warnings);
-                Warn(bootstrap.pedestrianManager != null, "Pedestrian manager is assigned.", ref warnings);
+                Warn(bootstrap.trafficManager != null &&
+                    bootstrap.trafficManager.profile != null &&
+                    bootstrap.trafficManager.trafficPrefabs != null &&
+                    bootstrap.trafficManager.trafficPrefabs.Count > 0 &&
+                    bootstrap.trafficManager.playerTransform == (player != null ? player.transform : null) &&
+                    bootstrap.trafficManager.worldStreamer == streamer,
+                    "Traffic manager has a profile, prefabs, player, and world-streamer references.", ref warnings);
+                Warn(bootstrap.pedestrianManager != null &&
+                    bootstrap.pedestrianManager.profile != null &&
+                    bootstrap.pedestrianManager.pedestrianPrefabs != null &&
+                    bootstrap.pedestrianManager.pedestrianPrefabs.Count > 0 &&
+                    bootstrap.pedestrianManager.playerTransform == (player != null ? player.transform : null),
+                    "Pedestrian manager has a profile, prefabs, and player reference.", ref warnings);
                 Warn(bootstrap.navMeshStreamer != null, "Runtime NavMesh streamer is assigned.", ref warnings);
                 Warn(bootstrap.titleScreenRoot != null, "Title screen root is assigned; otherwise the scene starts directly in free roam.", ref warnings);
             }
@@ -120,9 +131,12 @@ namespace Karachi.Editor
             if (manifest != null && manifest.sectors != null)
                 Debug.Log("[Karachi Release Audit] OSM manifest sectors: " + manifest.sectors.Count);
 
-            Warn(AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
-                "Assets/Karachi/ScriptableObjects/Player/KarachiPlayerMovementProfile.asset") != null,
-                "Player movement profile asset exists (run the Stage 4 setup menu if missing).", ref warnings);
+            PlayerMovementProfileSO movementProfileAsset = AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
+                "Assets/Karachi/ScriptableObjects/Player/KarachiPlayerMovementProfile.asset");
+            Warn(movementProfileAsset != null,
+                "Player movement profile asset exists.", ref warnings);
+            Warn(player == null || player.movementProfile == movementProfileAsset,
+                "Scene PlayerController references the canonical movement profile asset.", ref warnings);
             Warn(AssetDatabase.LoadAssetAtPath<CityLifeProfileSO>(
                 "Assets/Karachi/ScriptableObjects/CityLife/KarachiCityLifeProfile.asset") != null,
                 "City-life profile asset exists (run the Stage 5 setup menu if missing).", ref warnings);
