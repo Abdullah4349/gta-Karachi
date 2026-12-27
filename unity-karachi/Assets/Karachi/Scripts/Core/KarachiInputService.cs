@@ -41,6 +41,7 @@ namespace Karachi.Core
         private static InputActionMap _camera;
         private static KarachiInputContext _context = KarachiInputContext.OnFoot;
         private static InputActionRebindingExtensions.RebindingOperation _rebindOperation;
+        private static Vector2 _mobileLookDelta;
 
         public static bool IsInitialized => _asset != null;
         public static bool IsDeveloperConsoleOpen { get; private set; }
@@ -77,8 +78,28 @@ namespace Karachi.Core
             }
         }
 
-        public static Vector2 MouseLook => ReadVector2(_camera, "MouseLook");
+        public static Vector2 MouseLook => IsPressed(_camera, "MouseLookHold")
+            ? ReadVector2(_camera, "MouseLook")
+            : Vector2.zero;
         public static Vector2 GamepadLook => ReadVector2(_camera, "GamepadLook");
+
+        public static void AddMobileLookDelta(Vector2 delta)
+        {
+            if (GameStateService.IsGameplayActive)
+                _mobileLookDelta += delta;
+        }
+
+        public static Vector2 ConsumeMobileLookDelta()
+        {
+            Vector2 delta = _mobileLookDelta;
+            _mobileLookDelta = Vector2.zero;
+            return delta;
+        }
+
+        public static void ClearMobileLookDelta()
+        {
+            _mobileLookDelta = Vector2.zero;
+        }
         public static Vector2 PointerPosition => ReadVector2(_ui, "PointerPosition");
 
         public static bool JumpPressedThisFrame => WasPressed(_onFoot, "Jump");
@@ -114,6 +135,7 @@ namespace Karachi.Core
 
             _camera = _asset.AddActionMap("Camera");
             AddButton(_camera, "CameraCycle", "<Keyboard>/c", "<Gamepad>/dpad/right");
+            AddButton(_camera, "MouseLookHold", "<Mouse>/rightButton");
             AddValue(_camera, "MouseLook", "<Mouse>/delta");
             AddValue(_camera, "GamepadLook", "<Gamepad>/rightStick");
 
@@ -208,7 +230,7 @@ namespace Karachi.Core
             VerifyMap(_driving, errors, "MoveStick", "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Interact", "Handbrake", "Boost", "Horn", "FlipRecover");
             VerifyMap(_boat, errors, "MoveStick", "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Interact", "Handbrake", "Boost", "Horn", "FlipRecover");
             VerifyMap(_ui, errors, "Pause", "ControlsToggle", "ConsoleToggle", "ConsoleSubmit", "PointerPosition");
-            VerifyMap(_camera, errors, "CameraCycle", "MouseLook", "GamepadLook");
+            VerifyMap(_camera, errors, "CameraCycle", "MouseLookHold", "MouseLook", "GamepadLook");
 
             report = errors.Count == 0
                 ? "Five input maps and their required actions are present."
@@ -464,6 +486,7 @@ namespace Karachi.Core
 
             IsRebinding = false;
             IsDeveloperConsoleOpen = false;
+            _mobileLookDelta = Vector2.zero;
             if (_asset != null)
             {
                 foreach (InputActionMap map in AllMaps()) map.Disable();
