@@ -23,16 +23,9 @@ namespace Karachi.Editor
                 return;
             EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
 
-            Canvas canvas = null;
-            Canvas[] existingCanvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
-            for (int i = 0; i < existingCanvases.Length; i++)
-            {
-                Canvas candidate = existingCanvases[i];
-                if (candidate == null || candidate.name == "KarachiMobileControlsCanvas")
-                    continue;
-                canvas = candidate;
-                break;
-            }
+            Canvas canvas = GameObject.Find("KarachiRuntimeCanvas") != null
+                ? GameObject.Find("KarachiRuntimeCanvas").GetComponent<Canvas>()
+                : null;
 
             if (canvas == null)
             {
