@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 95bd165da4818fee25e83ba9cc8e55456b7ed034  
+**Audited HEAD:** 3a05ae355cc192f43082a40261100bcbb0c44040  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -985,4 +985,15 @@ No Stage 2 or later work was started.
 - Modified: Assets/Karachi/Scripts/Editor/KarachiBoatTestSetup.cs
 
 **Local validation:** test vehicle exit beside parked cars, tight building corridors, kerbs, slopes, elevated roads, boat disembarkation at shoreline and failed offshore exit. Confirm old save files load with audible master volume and new volume values persist. No Unity Play Mode or save migration test has been run remotely.
+
+
+### Phase 42 — Stage 4 camera/interaction consistency after blocked exits
+
+- Updated both car and boat interaction components to keep the camera attached to the vehicle when PlayerController refuses an unsafe exit.
+- On successful exit, the camera switches back to the reactivated player. On blocked exit, it remains on the still-driven vehicle/boat, preventing the camera from following an inactive player object.
+- The interaction event remains consumed once; the player can retry after moving the vehicle closer to a safe exit point.
+
+**Changed file:** Assets/Karachi/Scripts/Gameplay/KarachiVehicleTestInteraction.cs.
+
+**Local validation:** test successful and blocked car exits and successful/blocked boat disembarkation while watching camera target continuity. Not tested in Play Mode remotely.
 
