@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Karachi.Core;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Events;
 
 namespace Karachi.UI
 {
@@ -24,22 +25,35 @@ namespace Karachi.UI
         public Button resetAllButton;
         public List<RebindRow> rows = new List<RebindRow>();
 
+        private readonly HashSet<Button> _wiredButtons = new HashSet<Button>();
+
         private void Awake()
         {
             if (panelRoot == null) panelRoot = gameObject;
-            if (closeButton != null) closeButton.onClick.AddListener(ClosePanel);
-            if (resetAllButton != null) resetAllButton.onClick.AddListener(ResetAll);
-            for (int i = 0; i < rows.Count; i++)
-            {
-                int rowIndex = i;
-                if (rows[i] != null && rows[i].button != null)
-                    rows[i].button.onClick.AddListener(() => BeginRebind(rowIndex));
-            }
         }
 
         private void OnEnable()
         {
+            WireButtons();
             RefreshLabels();
+        }
+
+        private void WireButtons()
+        {
+            Wire(closeButton, ClosePanel);
+            Wire(resetAllButton, ResetAll);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int rowIndex = i;
+                if (rows[i] != null && rows[i].button != null)
+                    Wire(rows[i].button, () => BeginRebind(rowIndex));
+            }
+        }
+
+        private void Wire(Button button, UnityAction action)
+        {
+            if (button != null && _wiredButtons.Add(button))
+                button.onClick.AddListener(action);
         }
 
         public void TogglePanel()
