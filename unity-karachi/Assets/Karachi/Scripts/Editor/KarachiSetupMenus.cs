@@ -1,10 +1,13 @@
 using System.IO;
 using Karachi.Core;
 using Karachi.Gameplay;
+using Karachi.UI;
 using Karachi.Vehicles;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace Karachi.Editor
 {
@@ -116,6 +119,203 @@ namespace Karachi.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, and KarachiCityDatabase assets.");
+        }
+
+        [MenuItem("Tools/Karachi/Stage 4/Generate Mobile Touch Controls")]
+        public static void GenerateMobileTouchControls()
+        {
+            const string scenePath = "Assets/Scenes/Karachi_Main.unity";
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            PlayerController player = UnityEngine.Object.FindAnyObjectByType<PlayerController>();
+            if (player == null)
+            {
+                Debug.LogError("[KarachiSetup] PlayerController was not found in the main scene. No touch UI was generated.");
+                return;
+            }
+
+            GameObject previous = GameObject.Find("KarachiMobileControlsCanvas");
+            if (previous != null)
+                Undo.DestroyObjectImmediate(previous);
+
+            EnsureMobileEventSystem();
+
+            var canvasObject = new GameObject(
+                "KarachiMobileControlsCanvas",
+                typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            Undo.RegisterCreatedObjectUndo(canvasObject, "Generate Karachi Mobile Touch Controls");
+
+            Canvas canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
+            CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            MobileTouchControls controls = canvasObject.AddComponent<MobileTouchControls>();
+            controls.player = player;
+            controls.onFootControlsRoot = CreateTouchGroup(canvasObject.transform, "OnFootControls");
+            controls.vehicleControlsRoot = CreateTouchGroup(canvasObject.transform, "DrivingControls");
+            controls.boatControlsRoot = CreateTouchGroup(canvasObject.transform, "BoatControls");
+
+            CreateLookArea(controls.onFootControlsRoot.transform);
+            CreateLookArea(controls.vehicleControlsRoot.transform);
+            CreateLookArea(controls.boatControlsRoot.transform);
+
+            CreateJoystick(controls.onFootControlsRoot.transform, controls);
+            CreateJoystick(controls.vehicleControlsRoot.transform, controls);
+            CreateJoystick(controls.boatControlsRoot.transform, controls);
+
+            CreateTouchButton(controls.onFootControlsRoot.transform, controls, "Jump", "JUMP",
+                MobileControlAction.Jump, new Vector2(0.86f, 0.25f), new Vector2(118f, 118f));
+            CreateTouchButton(controls.onFootControlsRoot.transform, controls, "Sprint", "RUN",
+                MobileControlAction.Sprint, new Vector2(0.69f, 0.14f), new Vector2(104f, 104f));
+            CreateTouchButton(controls.onFootControlsRoot.transform, controls, "Interact", "ENTER",
+                MobileControlAction.Interact, new Vector2(0.91f, 0.48f), new Vector2(104f, 104f));
+
+            CreateTouchButton(controls.vehicleControlsRoot.transform, controls, "Throttle", "GAS",
+                MobileControlAction.Throttle, new Vector2(0.91f, 0.15f), new Vector2(124f, 124f));
+            CreateTouchButton(controls.vehicleControlsRoot.transform, controls, "Brake", "BRAKE",
+                MobileControlAction.Brake, new Vector2(0.73f, 0.15f), new Vector2(112f, 112f));
+            CreateTouchButton(controls.vehicleControlsRoot.transform, controls, "Handbrake", "HANDBRAKE",
+                MobileControlAction.Handbrake, new Vector2(0.84f, 0.34f), new Vector2(104f, 104f));
+            CreateTouchButton(controls.vehicleControlsRoot.transform, controls, "Boost", "BOOST",
+                MobileControlAction.Boost, new Vector2(0.67f, 0.34f), new Vector2(96f, 96f));
+            CreateTouchButton(controls.vehicleControlsRoot.transform, controls, "Horn", "HORN",
+                MobileControlAction.Horn, new Vector2(0.96f, 0.50f), new Vector2(88f, 88f));
+            CreateTouchButton(controls.vehicleControlsRoot.transform, controls, "Interact", "EXIT",
+                MobileControlAction.Interact, new Vector2(0.84f, 0.56f), new Vector2(100f, 100f));
+
+            CreateTouchButton(controls.boatControlsRoot.transform, controls, "Throttle", "THRUST",
+                MobileControlAction.Throttle, new Vector2(0.91f, 0.15f), new Vector2(124f, 124f));
+            CreateTouchButton(controls.boatControlsRoot.transform, controls, "Brake", "REVERSE",
+                MobileControlAction.Brake, new Vector2(0.73f, 0.15f), new Vector2(112f, 112f));
+            CreateTouchButton(controls.boatControlsRoot.transform, controls, "Horn", "HORN",
+                MobileControlAction.Horn, new Vector2(0.95f, 0.43f), new Vector2(88f, 88f));
+            CreateTouchButton(controls.boatControlsRoot.transform, controls, "Interact", "EXIT",
+                MobileControlAction.Interact, new Vector2(0.84f, 0.56f), new Vector2(100f, 100f));
+
+            controls.onFootControlsRoot.SetActive(false);
+            controls.vehicleControlsRoot.SetActive(false);
+            controls.boatControlsRoot.SetActive(false);
+            EditorSceneManager.MarkSceneDirty(canvasObject.scene);
+            EditorSceneManager.SaveScene(canvasObject.scene);
+            Selection.activeGameObject = canvasObject;
+            Debug.Log("[KarachiSetup] Mobile touch controls generated. They are enabled automatically on mobile platforms; desktop UI remains hidden.");
+        }
+
+        private static void EnsureMobileEventSystem()
+        {
+            EventSystem eventSystem = UnityEngine.Object.FindAnyObjectByType<EventSystem>();
+            if (eventSystem == null)
+            {
+                GameObject eventObject = new GameObject("KarachiMobileEventSystem",
+                    typeof(EventSystem), typeof(StandaloneInputModule));
+                Undo.RegisterCreatedObjectUndo(eventObject, "Create Karachi Mobile Event System");
+            }
+            else if (eventSystem.GetComponent<BaseInputModule>() == null)
+            {
+                Undo.AddComponent<StandaloneInputModule>(eventSystem.gameObject);
+            }
+        }
+
+        private static GameObject CreateTouchGroup(Transform parent, string name)
+        {
+            GameObject group = new GameObject(name, typeof(RectTransform));
+            group.transform.SetParent(parent, false);
+            RectTransform rect = group.GetComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            group.AddComponent<MobileSafeAreaFitter>();
+            return group;
+        }
+
+        private static void CreateLookArea(Transform parent)
+        {
+            GameObject area = new GameObject("CameraLookArea", typeof(RectTransform), typeof(Image));
+            area.transform.SetParent(parent, false);
+            RectTransform rect = area.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.38f, 0f);
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            Image image = area.GetComponent<Image>();
+            image.color = new Color(1f, 1f, 1f, 0.001f);
+            image.raycastTarget = true;
+            area.AddComponent<MobileCameraLookArea>();
+        }
+
+        private static void CreateJoystick(Transform parent, MobileTouchControls controls)
+        {
+            GameObject stick = new GameObject("MovementJoystick",
+                typeof(RectTransform), typeof(Image), typeof(MobileVirtualJoystick));
+            stick.transform.SetParent(parent, false);
+            RectTransform rect = stick.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.16f, 0.20f);
+            rect.anchorMax = rect.anchorMin;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(230f, 230f);
+            Image background = stick.GetComponent<Image>();
+            background.color = new Color(0.08f, 0.10f, 0.13f, 0.42f);
+            background.raycastTarget = true;
+
+            GameObject handle = new GameObject("StickHandle", typeof(RectTransform), typeof(Image));
+            handle.transform.SetParent(stick.transform, false);
+            RectTransform handleRect = handle.GetComponent<RectTransform>();
+            handleRect.anchorMin = new Vector2(0.5f, 0.5f);
+            handleRect.anchorMax = handleRect.anchorMin;
+            handleRect.pivot = new Vector2(0.5f, 0.5f);
+            handleRect.sizeDelta = new Vector2(96f, 96f);
+            handle.GetComponent<Image>().color = new Color(1f, 0.46f, 0.13f, 0.78f);
+
+            MobileVirtualJoystick joystick = stick.GetComponent<MobileVirtualJoystick>();
+            joystick.controls = controls;
+            joystick.handle = handleRect;
+        }
+
+        private static void CreateTouchButton(
+            Transform parent, MobileTouchControls controls, string name, string label,
+            MobileControlAction action, Vector2 anchor, Vector2 size)
+        {
+            GameObject button = new GameObject(name,
+                typeof(RectTransform), typeof(Image), typeof(MobileHoldButton));
+            button.transform.SetParent(parent, false);
+            RectTransform rect = button.GetComponent<RectTransform>();
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = size;
+
+            Image image = button.GetComponent<Image>();
+            image.color = new Color(0.08f, 0.10f, 0.13f, 0.72f);
+            image.raycastTarget = true;
+
+            MobileHoldButton hold = button.GetComponent<MobileHoldButton>();
+            hold.controls = controls;
+            hold.action = action;
+
+            GameObject textObject = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            textObject.transform.SetParent(button.transform, false);
+            RectTransform textRect = textObject.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(5f, 5f);
+            textRect.offsetMax = new Vector2(-5f, -5f);
+            Text text = textObject.GetComponent<Text>();
+            text.text = label;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.fontSize = 20;
+            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            text.color = Color.white;
+            text.raycastTarget = false;
         }
 
         [MenuItem("Tools/Karachi/Stage 4/Generate and Assign Player Movement Profile")]
