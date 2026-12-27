@@ -122,6 +122,26 @@ namespace Karachi.Gameplay
                 Vector3 impulse = vehicleVelocity * 0.58f + transform.right * 1.2f + Vector3.up * 2.0f;
                 _player.ApplyExternalImpulse(impulse);
             }
+            else
+            {
+                CharacterController playerController = _player.GetComponent<CharacterController>();
+                if (playerController != null && playerController.enabled) playerController.enabled = false;
+                Vector3 safeExit = _player.transform.position;
+                Vector3 stepStart = safeExit + transform.forward * 0.42f;
+                _player.transform.position = stepStart;
+                Quaternion exitFacing = Quaternion.LookRotation(transform.right, Vector3.up);
+                float stepElapsed = 0f;
+                while (stepElapsed < 0.2f)
+                {
+                    stepElapsed += Time.deltaTime;
+                    float t = Mathf.Clamp01(stepElapsed / 0.2f);
+                    _player.transform.position = Vector3.Lerp(stepStart, safeExit, t);
+                    _player.transform.rotation = Quaternion.Slerp(_player.transform.rotation, exitFacing, t);
+                    yield return null;
+                }
+                _player.transform.position = safeExit;
+                if (playerController != null) playerController.enabled = true;
+            }
             if (_cameraRig != null) _cameraRig.SetTarget(_player.transform);
             yield return new WaitForSeconds(0.12f);
             yield return AnimateDoor(false, 0.2f);
