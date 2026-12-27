@@ -49,9 +49,7 @@ namespace Karachi.Gameplay
 
                     ResolveSceneReferences();
                     if (_cameraRig != null)
-                    {
-                        _cameraRig.SetTarget(_player.transform);
-                    }
+                        _cameraRig.SetTarget(_player.InVehicle ? transform : _player.transform);
                 }
 
                 return;
@@ -171,7 +169,8 @@ namespace Karachi.Gameplay
             {
                 _player.ExitVehicle();
                 ResolveSceneReferences();
-                if (_cameraRig != null) _cameraRig.SetTarget(_player.transform);
+                if (_cameraRig != null)
+                    _cameraRig.SetTarget(_player.InVehicle ? transform : _player.transform);
             }
             else
             {
