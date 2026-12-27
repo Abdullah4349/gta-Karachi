@@ -471,4 +471,373 @@ namespace Karachi.Editor
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
         private static void Dispose(Mesh mesh) { if (mesh != null) UnityEngine.Object.DestroyImmediate(mesh); }
     }
+
+
+    /// <summary>
+    /// Full-data integrity audit for the committed OSM manifest, all sector payloads,
+    /// building polygon topology and the baked sector prefab set. Read-only: does not
+    /// regenerate, rename, delete or modify any source data or scene object.
+    /// </summary>
+    public static class KarachiWorldDataAudit
+    {
+        private const string SectorPrefabFolder = "Assets/Karachi/Prefabs/Sectors";
+
+        private sealed class Totals
+        {
+            public int Sectors;
+            public int Roads;
+            public int Buildings;
+            public int Parks;
+            public int Water;
+            public int Landuse;
+            public int Railways;
+            public int Waterways;
+            public int Coastlines;
+            public int Pois;
+            public int InvalidRoads;
+            public int InvalidBuildings;
+            public int InvalidPolygons;
+            public int InvalidLinearFeatures;
+            public int InvalidPois;
+            public int ManifestCountMismatches;
+            public int CoordinateMismatches;
+            public int DuplicateManifestCoordinates;
+            public int MissingSectorFiles;
+            public int MissingPrefabs;
+            public int ExtraPrefabs;
+            public int DuplicatePrefabs;
+            public int InvalidPrefabAssets;
+            public int Cancelled;
+        }
+
+        [MenuItem("Tools/Karachi/9. Audit All OSM Sector Data (Read Only)")]
+        public static void Run()
+        {
+            Totals totals = new Totals();
+            var errors = new List<string>();
+            var manifest = GeoJsonLoader.LoadManifest();
+            if (manifest == null || manifest.sectors == null)
+            {
+                EditorUtility.DisplayDialog("Karachi World Data Audit",
+                    "The OSM manifest could not be loaded. No data was changed.", "OK");
+                return;
+            }
+
+            var expectedCoordinates = new HashSet<Vector2Int>();
+            var summed = new int[9];
+            for (int i = 0; i < manifest.sectors.Count; i++)
+            {
+                OsmManifestSectorEntry entry = manifest.sectors[i];
+                if (entry == null)
+                {
+                    errors.Add("Manifest entry " + i + " is null.");
+                    continue;
+                }
+
+                Vector2Int coordinate = new Vector2Int(entry.sx, -entry.sz);
+                if (!expectedCoordinates.Add(coordinate))
+                {
+                    totals.DuplicateManifestCoordinates++;
+                    errors.Add("Duplicate manifest coordinate " + coordinate + ".");
+                }
+
+                summed[0] += entry.roads;
+                summed[1] += entry.buildings;
+                summed[2] += entry.parks;
+                summed[3] += entry.water;
+                summed[4] += entry.landuse;
+                summed[5] += entry.railways;
+                summed[6] += entry.waterways;
+                summed[7] += entry.coastlines;
+                summed[8] += entry.pois;
+            }
+
+            AuditManifestTotals(manifest, summed, errors);
+            var loadedCoordinates = new HashSet<Vector2Int>();
+            for (int i = 0; i < manifest.sectors.Count; i++)
+            {
+                if (EditorUtility.DisplayCancelableProgressBar(
+                    "Karachi OSM Data Audit",
+                    "Validating sector " + (i + 1) + " / " + manifest.sectors.Count,
+                    (float)i / Mathf.Max(1, manifest.sectors.Count)))
+                {
+                    totals.Cancelled = 1;
+                    break;
+                }
+
+                OsmManifestSectorEntry entry = manifest.sectors[i];
+                if (entry == null) continue;
+                string expectedFile = System.IO.Path.Combine(
+                    GeoJsonLoader.DefaultOsmRoot, "sectors", entry.sx + "_" + entry.sz + ".json");
+                if (!System.IO.File.Exists(expectedFile))
+                {
+                    totals.MissingSectorFiles++;
+                    errors.Add("Missing sector JSON: " + expectedFile);
+                    continue;
+                }
+
+                OsmSectorFile sector = GeoJsonLoader.LoadSector(entry);
+                if (sector == null)
+                {
+                    errors.Add("Sector JSON failed to deserialize: " + expectedFile);
+                    continue;
+                }
+
+                totals.Sectors++;
+                Vector2Int actualCoordinate = sector.UnitySectorCoord;
+                if (actualCoordinate != new Vector2Int(entry.sx, -entry.sz))
+                {
+                    totals.CoordinateMismatches++;
+                    errors.Add("Sector coordinate mismatch in " + expectedFile +
+                        ": payload resolves to " + actualCoordinate + ".");
+                }
+                loadedCoordinates.Add(actualCoordinate);
+
+                AuditCount("roads", entry.roads, sector.roads != null ? sector.roads.Count : 0, totals, errors, entry);
+                AuditCount("buildings", entry.buildings, sector.buildings != null ? sector.buildings.Count : 0, totals, errors, entry);
+                AuditCount("parks", entry.parks, sector.parks != null ? sector.parks.Count : 0, totals, errors, entry);
+                AuditCount("water", entry.water, sector.water != null ? sector.water.Count : 0, totals, errors, entry);
+                AuditCount("landuse", entry.landuse, sector.landuse != null ? sector.landuse.Count : 0, totals, errors, entry);
+                AuditCount("railways", entry.railways, sector.railways != null ? sector.railways.Count : 0, totals, errors, entry);
+                AuditCount("waterways", entry.waterways, sector.waterways != null ? sector.waterways.Count : 0, totals, errors, entry);
+                AuditCount("coastlines", entry.coastlines, sector.coastlines != null ? sector.coastlines.Count : 0, totals, errors, entry);
+                AuditCount("pois", entry.pois, sector.pois != null ? sector.pois.Count : 0, totals, errors, entry);
+
+                totals.Roads += sector.roads != null ? sector.roads.Count : 0;
+                totals.Buildings += sector.buildings != null ? sector.buildings.Count : 0;
+                totals.Parks += sector.parks != null ? sector.parks.Count : 0;
+                totals.Water += sector.water != null ? sector.water.Count : 0;
+                totals.Landuse += sector.landuse != null ? sector.landuse.Count : 0;
+                totals.Railways += sector.railways != null ? sector.railways.Count : 0;
+                totals.Waterways += sector.waterways != null ? sector.waterways.Count : 0;
+                totals.Coastlines += sector.coastlines != null ? sector.coastlines.Count : 0;
+                totals.Pois += sector.pois != null ? sector.pois.Count : 0;
+
+                AuditRoads(sector, totals, errors);
+                AuditBuildings(sector, totals, errors);
+                AuditPolygons("parks", sector.parks, entry, totals, errors);
+                AuditPolygons("water", sector.water, entry, totals, errors);
+                AuditPolygons("landuse", sector.landuse, entry, totals, errors);
+                AuditLines("railways", sector.railways, entry, totals, errors);
+                AuditLines("waterways", sector.waterways, entry, totals, errors);
+                AuditLines("coastlines", sector.coastlines, entry, totals, errors);
+                AuditPois(sector, entry, totals, errors);
+            }
+
+            if (totals.Cancelled == 0)
+                AuditPrefabCoverage(expectedCoordinates, totals, errors);
+
+            EditorUtility.ClearProgressBar();
+            string summary = BuildSummary(manifest, totals, errors);
+            if (totals.Cancelled != 0)
+                Debug.LogWarning("[Karachi World Data Audit] Cancelled by user. Partial report follows.\n" + summary);
+            else if (errors.Count == 0)
+                Debug.Log("[Karachi World Data Audit] PASS\n" + summary);
+            else
+                Debug.LogError("[Karachi World Data Audit] FAIL\n" + summary);
+
+            EditorUtility.DisplayDialog(
+                "Karachi World Data Audit",
+                summary + (totals.Cancelled != 0 ? "\n\nAudit cancelled; results are partial." :
+                    errors.Count == 0 ? "\n\nAll audited checks passed." : "\n\nSee Console for the complete error list."),
+                "OK");
+        }
+
+        private static void AuditManifestTotals(OsmManifest manifest, int[] sums, List<string> errors)
+        {
+            if (manifest.totals == null)
+            {
+                errors.Add("Manifest totals object is missing.");
+                return;
+            }
+
+            int[] declared =
+            {
+                manifest.totals.roads, manifest.totals.buildings, manifest.totals.parks,
+                manifest.totals.water, manifest.totals.landuse, manifest.totals.railways,
+                manifest.totals.waterways, manifest.totals.coastlines, manifest.totals.pois
+            };
+            string[] names = { "roads", "buildings", "parks", "water", "landuse", "railways", "waterways", "coastlines", "pois" };
+            for (int i = 0; i < sums.Length; i++)
+                if (sums[i] != declared[i])
+                    errors.Add("Manifest total mismatch for " + names[i] +
+                        ": sector records sum to " + sums[i] + ", manifest declares " + declared[i] + ".");
+            if (manifest.totals.sectors != manifest.sectors.Count)
+                errors.Add("Manifest sector total declares " + manifest.totals.sectors +
+                    " but contains " + manifest.sectors.Count + " entries.");
+        }
+
+        private static void AuditCount(string name, int expected, int actual,
+            Totals totals, List<string> errors, OsmManifestSectorEntry entry)
+        {
+            if (expected == actual) return;
+            totals.ManifestCountMismatches++;
+            errors.Add("Sector " + entry.key + " " + name + " count mismatch: manifest " +
+                expected + ", JSON " + actual + ".");
+        }
+
+        private static void AuditRoads(OsmSectorFile sector, Totals totals, List<string> errors)
+        {
+            if (sector.roads == null) return;
+            for (int i = 0; i < sector.roads.Count; i++)
+            {
+                OsmRoad road = sector.roads[i];
+                if (road == null || road.points == null || road.points.Count < 2 ||
+                    !Finite(road.width) || road.width <= 0f || !FinitePoints(road.points))
+                {
+                    totals.InvalidRoads++;
+                    errors.Add("Invalid road geometry in sector " + sector.sx + "_" + sector.sz + " at index " + i + ".");
+                }
+            }
+        }
+
+        private static void AuditBuildings(OsmSectorFile sector, Totals totals, List<string> errors)
+        {
+            if (sector.buildings == null) return;
+            for (int i = 0; i < sector.buildings.Count; i++)
+            {
+                OsmBuilding source = sector.buildings[i];
+                if (!BuildingGeometryAdapter.TryConvert(source, out BuildingGeometry geometry) ||
+                    !BuildingPolygonSanitizer.TrySanitize(geometry, out _))
+                {
+                    totals.InvalidBuildings++;
+                    errors.Add("Invalid building topology in sector " + sector.sx + "_" + sector.sz +
+                        " at index " + i + " (OSM id " + (source != null ? source.id : "<null>") + ").");
+                }
+            }
+        }
+
+        private static void AuditPolygons(string kind, List<OsmPolygonFeature> features,
+            OsmManifestSectorEntry entry, Totals totals, List<string> errors)
+        {
+            if (features == null) return;
+            for (int i = 0; i < features.Count; i++)
+            {
+                OsmPolygonFeature feature = features[i];
+                if (feature == null || feature.polygon == null || feature.polygon.Count < 3 ||
+                    !FinitePoints(feature.polygon))
+                {
+                    totals.InvalidPolygons++;
+                    errors.Add("Invalid " + kind + " polygon in sector " + entry.key + " at index " + i + ".");
+                }
+            }
+        }
+
+        private static void AuditLines(string kind, List<OsmLinearFeature> features,
+            OsmManifestSectorEntry entry, Totals totals, List<string> errors)
+        {
+            if (features == null) return;
+            for (int i = 0; i < features.Count; i++)
+            {
+                OsmLinearFeature feature = features[i];
+                if (feature == null || feature.points == null || feature.points.Count < 2 ||
+                    !Finite(feature.width) || !FinitePoints(feature.points))
+                {
+                    totals.InvalidLinearFeatures++;
+                    errors.Add("Invalid " + kind + " line in sector " + entry.key + " at index " + i + ".");
+                }
+            }
+        }
+
+        private static void AuditPois(OsmSectorFile sector, OsmManifestSectorEntry entry,
+            Totals totals, List<string> errors)
+        {
+            if (sector.pois == null) return;
+            for (int i = 0; i < sector.pois.Count; i++)
+            {
+                OsmPoi poi = sector.pois[i];
+                if (poi == null || !Finite(poi.x) || !Finite(poi.z))
+                {
+                    totals.InvalidPois++;
+                    errors.Add("Invalid POI in sector " + entry.key + " at index " + i + ".");
+                }
+            }
+        }
+
+        private static bool FinitePoints(List<OsmPoint2D> points)
+        {
+            for (int i = 0; i < points.Count; i++)
+                if (points[i] == null || !Finite(points[i].x) || !Finite(points[i].z)) return false;
+            return true;
+        }
+
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+        private static void AuditPrefabCoverage(HashSet<Vector2Int> expected, Totals totals, List<string> errors)
+        {
+            var actual = new HashSet<Vector2Int>();
+            string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { SectorPrefabFolder });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                string name = System.IO.Path.GetFileNameWithoutExtension(path);
+                if (!TryParseSectorName(name, out Vector2Int coord)) continue;
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab == null || !System.IO.File.Exists(path + ".meta"))
+                {
+                    totals.InvalidPrefabAssets++;
+                    errors.Add("Sector prefab or metadata is invalid: " + path);
+                    continue;
+                }
+                if (!actual.Add(coord))
+                {
+                    totals.DuplicatePrefabs++;
+                    errors.Add("Duplicate sector prefab coordinate " + coord + ".");
+                }
+            }
+
+            foreach (Vector2Int coordinate in expected)
+                if (!actual.Contains(coordinate))
+                {
+                    totals.MissingPrefabs++;
+                    errors.Add("Missing sector prefab for coordinate " + coordinate + ".");
+                }
+
+            foreach (Vector2Int coordinate in actual)
+                if (!expected.Contains(coordinate))
+                {
+                    totals.ExtraPrefabs++;
+                    errors.Add("Extra sector prefab coordinate " + coordinate + ".");
+                }
+        }
+
+        private static bool TryParseSectorName(string name, out Vector2Int coord)
+        {
+            coord = default;
+            if (!name.StartsWith("Sector_", StringComparison.Ordinal)) return false;
+            string[] parts = name.Substring("Sector_".Length).Split('_');
+            if (parts.Length != 2 ||
+                !int.TryParse(parts[0], System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out int x) ||
+                !int.TryParse(parts[1], System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out int z))
+                return false;
+            coord = new Vector2Int(x, z);
+            return true;
+        }
+
+        private static string BuildSummary(OsmManifest manifest, Totals t, List<string> errors)
+        {
+            return "Manifest sectors: " + manifest.sectors.Count +
+                " / declared " + (manifest.totals != null ? manifest.totals.sectors : -1) +
+                "\nSector JSON files loaded: " + t.Sectors +
+                "\nRoads: " + t.Roads + " (invalid " + t.InvalidRoads + ")" +
+                "\nBuildings: " + t.Buildings + " (invalid topology " + t.InvalidBuildings + ")" +
+                "\nParks/water/landuse: " + t.Parks + " / " + t.Water + " / " + t.Landuse +
+                " (invalid polygons " + t.InvalidPolygons + ")" +
+                "\nRailways/waterways/coastlines: " + t.Railways + " / " + t.Waterways + " / " + t.Coastlines +
+                " (invalid lines " + t.InvalidLinearFeatures + ")" +
+                "\nPOIs: " + t.Pois + " (invalid " + t.InvalidPois + ")" +
+                "\nManifest/JSON count mismatches: " + t.ManifestCountMismatches +
+                "\nCoordinate mismatches: " + t.CoordinateMismatches +
+                "\nDuplicate manifest coordinates: " + t.DuplicateManifestCoordinates +
+                "\nMissing sector files: " + t.MissingSectorFiles +
+                "\nSector prefabs missing/extra/duplicate/invalid: " + t.MissingPrefabs + " / " +
+                t.ExtraPrefabs + " / " + t.DuplicatePrefabs + " / " + t.InvalidPrefabAssets +
+                "\nAudit errors: " + errors.Count +
+                (errors.Count > 0 ? "\n\nFirst 30 errors:\n - " +
+                    string.Join("\n - ", errors.GetRange(0, Mathf.Min(30, errors.Count))) : string.Empty);
+        }
+    }
+
 }
