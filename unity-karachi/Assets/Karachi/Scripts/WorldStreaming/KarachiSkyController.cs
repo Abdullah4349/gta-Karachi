@@ -24,6 +24,12 @@ namespace Karachi.WorldStreaming
         public bool IsNight => timeOfDay < 6.0f || timeOfDay >= 19.2f;
         public bool IsRaining => weather == WeatherMode.Rain;
         public float RainWetness { get; private set; }
+        public float WeatherWaveChop => weather switch
+        {
+            WeatherMode.Rain => 1.55f,
+            WeatherMode.Haze => 1.12f,
+            _ => 1.0f
+        };
         public event Action<TimePreset> OnTimePresetApplied;
 
         private void Update()
