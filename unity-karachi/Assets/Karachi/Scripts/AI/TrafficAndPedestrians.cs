@@ -326,10 +326,10 @@ namespace Karachi.AI
 
         private static string BuildStreamingUrl(string relativePath)
         {
-            string root = Application.streamingAssetsPath.TrimEnd('/', '\\');
+            string root = Application.streamingAssetsPath;
             if (!root.Contains("://"))
-                root = "file://" + root.Replace("\\", "/");
-            return root + "/KarachiRoads/" + relativePath;
+                root = new System.Uri(Path.GetFullPath(root)).AbsoluteUri;
+            return root.TrimEnd('/') + "/KarachiRoads/" + relativePath;
         }
 
         private static bool IsInSectorWindow(OsmManifestSectorEntry entry, Vector2Int center, int radius)
