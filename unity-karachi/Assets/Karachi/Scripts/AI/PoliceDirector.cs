@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Karachi.Core;
 using Karachi.GeoOsm;
+using Karachi.Gameplay;
 using UnityEngine;
 using Unity.Scripting.LifecycleManagement;
 
@@ -58,6 +59,7 @@ namespace Karachi.AI
     {
         [Header("References")]
         public Transform playerTransform;
+        public PlayerController playerController;
         public LayerMask lineOfSightBlockers;
 
         [Header("Runtime State")]
@@ -92,6 +94,19 @@ namespace Karachi.AI
 
         private float _dispatchTimer;
         private float _evadeTimer;
+
+        private void Awake()
+        {
+            ResolvePlayerReferences();
+        }
+
+        private void ResolvePlayerReferences()
+        {
+            if (playerController == null && GameBootstrap.Instance != null)
+                playerController = GameBootstrap.Instance.playerController;
+            if (playerTransform == null && playerController != null)
+                playerTransform = playerController.transform;
+        }
         private readonly List<PoliceCruiserAI> _activeCruisers = new List<PoliceCruiserAI>();
 
         public event Action<int> OnWantedChanged;
@@ -273,6 +288,8 @@ namespace Karachi.AI
 
         private void Update()
         {
+            if (playerController == null || playerTransform == null)
+                ResolvePlayerReferences();
             if (wantedStars <= 0 || playerTransform == null) return;
             var tier = GetTierConfig(wantedStars);
 
