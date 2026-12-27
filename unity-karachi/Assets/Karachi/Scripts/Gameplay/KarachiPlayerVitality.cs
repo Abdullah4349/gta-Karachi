@@ -36,6 +36,12 @@ namespace Karachi.Gameplay
 
         private void Update()
         {
+            if (IsKnockedOut)
+            {
+                _knockoutTimer -= Time.deltaTime;
+                if (_knockoutTimer <= 0f) Recover();
+                return;
+            }
             if (_controller == null || !_controller.enabled) return;
             bool grounded = _controller.isGrounded;
             if (_wasGrounded && !grounded) _fallStartY = transform.position.y;
@@ -47,11 +53,6 @@ namespace Karachi.Gameplay
             }
             _wasGrounded = grounded;
 
-            if (IsKnockedOut)
-            {
-                _knockoutTimer -= Time.deltaTime;
-                if (_knockoutTimer <= 0f) Recover();
-            }
         }
 
         public void SetArmour(float value)
