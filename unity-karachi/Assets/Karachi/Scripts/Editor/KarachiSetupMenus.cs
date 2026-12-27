@@ -115,8 +115,6 @@ namespace Karachi.Editor
             AssetDatabase.Refresh();
             Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, and KarachiCityDatabase assets.");
         }
-    }
-
 
         [MenuItem("Tools/Karachi/Stage 1/Finalize Legacy Content Cleanup")]
         public static void FinalizeLegacyContentCleanup()
@@ -161,6 +159,8 @@ namespace Karachi.Editor
                 "[KarachiSetup] Stage 1 content cleanup finished. City database was reserialized without legacy mission/reward fields. " +
                 $"Legacy mission folder removed: {removedMissionFolder || !AssetDatabase.IsValidFolder(legacyMissionsFolder)}.");
         }
+    }
+
 
     /// <summary>
     /// Automatically applies ASTC 6x6/5x5 compression on Android and BC7 on Windows for Karachi PBR textures.
