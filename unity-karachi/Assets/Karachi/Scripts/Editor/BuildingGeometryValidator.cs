@@ -412,6 +412,10 @@ namespace Karachi.Editor
                 new Vector2(0,0), new Vector2(0,8), new Vector2(16,8), new Vector2(16,0));
             geometry.Height = 2.4f; // 12 source metres at 0.20 Unity units per metre.
             var profile = BuildingStyleProfile.CreateDefault(BuildingCategory.Residential);
+            // This fixture measures facade floor/window elevations only. Rooftop equipment
+            // is intentionally allowed to extend above the roof and is covered by
+            // TestFacadeDetailGeometry, so keep it out of this scale/bounds assertion.
+            profile.enableRooftopEquipment = false;
             Mesh facade = null;
             try
             {
