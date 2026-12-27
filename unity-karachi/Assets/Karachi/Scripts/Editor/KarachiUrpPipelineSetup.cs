@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -94,6 +95,131 @@ namespace Karachi.Editor
             }
         }
 
+        [MenuItem("Tools/Karachi/Stage 6/Repair Assigned URP Renderer Data")]
+        public static void RepairAssignedRendererData()
+        {
+            var assets = new HashSet<UniversalRenderPipelineAsset>();
+            UniversalRenderPipelineAsset defaultAsset =
+                GraphicsSettings.defaultRenderPipeline as UniversalRenderPipelineAsset;
+            if (defaultAsset != null) assets.Add(defaultAsset);
+
+            for (int i = 0; i < QualitySettings.names.Length; i++)
+            {
+                UniversalRenderPipelineAsset qualityAsset =
+                    QualitySettings.GetRenderPipelineAssetAt(i) as UniversalRenderPipelineAsset;
+                if (qualityAsset != null) assets.Add(qualityAsset);
+            }
+
+            int repaired = 0;
+            int failed = 0;
+            foreach (UniversalRenderPipelineAsset asset in assets)
+            {
+                try
+                {
+                    if (EnsureFirstRendererData(asset)) repaired++;
+                }
+                catch (Exception exception)
+                {
+                    failed++;
+                    Debug.LogError("[Karachi URP] Renderer Data repair failed for " +
+                        asset.name + ": " + exception.Message, asset);
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[Karachi URP] Renderer Data check complete. Assets repaired: " +
+                repaired + "; failed: " + failed + "; checked: " + assets.Count + ".");
+        }
+
+        private static bool EnsureFirstRendererData(UniversalRenderPipelineAsset asset)
+        {
+            if (asset == null)
+                throw new ArgumentNullException(nameof(asset));
+
+            var serializedAsset = new SerializedObject(asset);
+            SerializedProperty rendererList =
+                serializedAsset.FindProperty("m_RendererDataList");
+            SerializedProperty defaultRendererIndex =
+                serializedAsset.FindProperty("m_DefaultRendererIndex");
+            if (rendererList == null)
+                throw new InvalidOperationException(
+                    "The URP asset does not expose the expected m_RendererDataList property.");
+
+            ScriptableRendererData rendererData = null;
+            for (int i = 0; i < rendererList.arraySize; i++)
+            {
+                rendererData = rendererList.GetArrayElementAtIndex(i)
+                    .objectReferenceValue as ScriptableRendererData;
+                if (rendererData != null) break;
+            }
+
+            if (rendererData == null)
+            {
+                rendererData = asset.LoadBuiltinRendererData(RendererType.UniversalRenderer);
+                if (rendererData == null)
+                    rendererData = FindProjectOrPackageRendererData();
+            }
+
+            if (rendererData == null)
+                throw new InvalidOperationException(
+                    "No usable Universal Renderer Data asset was found. Create one with Assets > Create > Rendering > URP Asset (with Universal Renderer), then retry.");
+
+            string rendererPath = AssetDatabase.GetAssetPath(rendererData);
+            if (string.IsNullOrEmpty(rendererPath))
+                AssetDatabase.AddObjectToAsset(rendererData, asset);
+
+            serializedAsset.Update();
+            rendererList = serializedAsset.FindProperty("m_RendererDataList");
+            if (rendererList == null)
+                throw new InvalidOperationException("Could not reacquire m_RendererDataList after loading Renderer Data.");
+            if (rendererList.arraySize == 0)
+                rendererList.arraySize = 1;
+
+            SerializedProperty firstRenderer = rendererList.GetArrayElementAtIndex(0);
+            bool changed = firstRenderer.objectReferenceValue != rendererData;
+            firstRenderer.objectReferenceValue = rendererData;
+            if (defaultRendererIndex != null && defaultRendererIndex.intValue != 0)
+            {
+                defaultRendererIndex.intValue = 0;
+                changed = true;
+            }
+
+            serializedAsset.ApplyModifiedPropertiesWithoutUndo();
+            if (changed)
+            {
+                EditorUtility.SetDirty(rendererData);
+                EditorUtility.SetDirty(asset);
+            }
+
+            if (asset.rendererDataList == null || asset.rendererDataList.Length == 0 ||
+                asset.rendererDataList[0] == null)
+                throw new InvalidOperationException(
+                    "Renderer Data reference did not persist in the URP asset's first Renderer List slot.");
+
+            return changed;
+        }
+
+        private static ScriptableRendererData FindProjectOrPackageRendererData()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:UniversalRendererData", new[]
+            {
+                "Assets",
+                "Packages/com.unity.render-pipelines.universal"
+            });
+
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                ScriptableRendererData rendererData =
+                    AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(path);
+                if (rendererData != null)
+                    return rendererData;
+            }
+
+            return null;
+        }
+
         private static UniversalRenderPipelineAsset CreateOrLoad(PipelinePreset preset)
         {
             string path = RenderingFolder + "/URP_" + preset.name + ".asset";
@@ -138,6 +264,7 @@ namespace Karachi.Editor
                 ConfigureAsset(asset, preset);
             }
 
+            EnsureFirstRendererData(asset);
             EditorUtility.SetDirty(asset);
             return asset;
         }
