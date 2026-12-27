@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering;
 
 namespace Karachi.Core
 {
@@ -150,11 +152,28 @@ namespace Karachi.Core
             QualitySettings.vSyncCount = 0;
 
             float resolutionScale = Mathf.Clamp(s.resolutionScale, 0.55f, 1f);
-            ScalableBufferManager.ResizeBuffers(resolutionScale, resolutionScale);
+            UniversalRenderPipelineAsset urpAsset =
+                GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+
+            if (urpAsset != null)
+            {
+                // URP renderScale owns the resolution budget. Do not multiply it by
+                // ScalableBufferManager a second time.
+                urpAsset.renderScale = resolutionScale;
+                urpAsset.shadowDistance = GetShadowDistanceMeters(s.shadows) * GeoProjection.WorldGeoScale;
+                urpAsset.shadowCascadeCount = s.shadows == ShadowPreset.High ? 2 : 1;
+                urpAsset.msaaSampleCount = s.antiAliasing ? 2 : 1;
+                ScalableBufferManager.ResizeBuffers(1f, 1f);
+            }
+            else
+            {
+                // Preserve the Built-in Render Pipeline fallback.
+                ScalableBufferManager.ResizeBuffers(resolutionScale, resolutionScale);
+            }
 
             if (mainCamera != null)
             {
-                mainCamera.allowDynamicResolution = resolutionScale < 0.999f;
+                mainCamera.allowDynamicResolution = urpAsset == null && resolutionScale < 0.999f;
                 mainCamera.farClipPlane =
                     GetViewDistanceMeters(s.viewDistance) * GeoProjection.WorldGeoScale + 100f;
             }
