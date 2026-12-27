@@ -113,10 +113,11 @@ if (Application.isEditor || Debug.isDebugBuild)
                 return;
 
             bool inCar = playerController.CurrentVehicle != null;
+            bool inBoat = playerController.CurrentBoat != null;
             if (inCar)
                 audioManager.UpdateEngineTelemetry(playerController.CurrentVehicle.Telemetry, true);
             else
-                audioManager.UpdateEngineTelemetry(default, false);
+                audioManager.UpdateEngineTelemetry(default, inBoat);
 
             bool hornHeld = false;
             if (playerController.CurrentVehicle != null &&
