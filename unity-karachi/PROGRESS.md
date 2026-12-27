@@ -461,3 +461,15 @@ The Stage 1 implementation pass is now complete for the current project configur
 5. Run the Editor verifier, generated test scene, main-scene regression, Windows Development Build and Android device build. These are still unverified and cannot be marked complete remotely.
 
 No Stage 2 or later work was started.
+
+### Phase 19 — Clarify Unity 6.7 scene-save API diagnosis
+
+- Rechecked the reported compiler symbol carefully against the exact error text and the official Unity 6000.7 Script Reference.
+- The reported missing symbol was SaveCurrentModifiedScenesIfUserWants (without the final To). The current branch already had SaveCurrentModifiedScenesIfUserWantsTo(), which is the documented Unity 6.7 API. The previous Phase 18 patch replaced a valid API call unnecessarily.
+- Reverted that unnecessary replacement. KarachiStage1FoundationTools now uses EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo(), preserving Unity's built-in Save / Don't Save / Cancel confirmation workflow.
+- Official API reference: https://docs.unity.com/en-us/engine/6000.7/script-reference/unityeditor/scenemanagement/editorscenemanager/savecurrentmodifiedscenesifuserwantsto
+- The actual remaining code fix for this error is therefore the missing To suffix in any stale/local copy; pull the latest branch and confirm the file contains the full method name.
+
+**Commit:** e8fb876 — fix(editor): use Unity 6.7 scene save confirmation API.
+
+**Validation boundary:** official API existence was verified against Unity 6000.7 documentation. No local Unity compilation was run remotely.
