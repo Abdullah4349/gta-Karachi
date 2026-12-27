@@ -287,7 +287,7 @@ namespace Karachi.Vehicles
         private void UpdateGearboxAndRpm(float absSpeed)
         {
             if (_shiftCooldown > 0f) _shiftCooldown -= Time.fixedDeltaTime;
-            int maxGear = Mathf.Max(1, profile.gearRatios.Length);
+            int maxGear = profile.gearRatios != null ? Mathf.Max(1, profile.gearRatios.Length) : 1;
             float wheelR = (profile.wheels != null && profile.wheels.Length > 0) ? profile.wheels[0].radius : 0.31f;
             float wheelRpm = (absSpeed / Mathf.Max(0.15f, 2f * Mathf.PI * wheelR)) * 60f;
             float ratio = CurrentGear < 0
