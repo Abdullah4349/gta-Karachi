@@ -166,3 +166,20 @@ Re-audited the current feature branch after the user's earlier sector-generation
 **Local validation required:** Pull the branch, open File > Build Profiles, and verify that the global Scene List shows `Karachi_Main` enabled. Check whether any custom build profile overrides the global scene list; if so, its profile-specific Scene List must also include the main scene. Then run a Development Build for Windows first, followed by Android after Windows build validation. No player build was run remotely.
 
 Reference: Unity 6.7 documents the Scene List in File > Build Profiles; platform profiles use the global scene list unless a custom build profile supplies its own Scene List: https://docs.unity.com/en-us/engine/6000.7/manual/building-and-publishing/build-settings/build-profile-scene-list
+
+
+### Phase 4 — Captured mouse look and pause menu (committed; local validation pending)
+
+**Change committed:** `KarachiCameraRig.cs` now captures and hides the mouse during gameplay, uses mouse movement for continuous third-person camera look, and releases/shows the cursor while paused. Pressing Escape opens the pause menu; pressing Escape again resumes, or returns from Settings/Credits to the pause menu first.
+
+The pause menu currently provides:
+- Resume game.
+- Settings: mouse sensitivity, vertical mouse inversion, master volume, and fullscreen/windowed mode. These values are persisted with PlayerPrefs.
+- Credits, including OpenStreetMap contributor attribution.
+- Quit to desktop.
+
+The menu uses Unity IMGUI and is hosted by the existing Main Camera component, so no Canvas, EventSystem, or additional scene object is required. Existing player, camera target, and world-streamer scene references are unchanged.
+
+**Commit(s):** `d88f602` — `feat(gameplay): add captured mouse look and pause menu`; `ee04f94` — `fix(ui): restore saved fullscreen setting on launch`.
+
+**Local validation required:** Pull the branch, allow Unity to recompile, confirm no C# errors, then make a fresh Windows Development Build. Verify mouse look/cursor capture, Escape pause/resume, clickable settings and credits, volume/sensitivity persistence after relaunch, fullscreen switching, and Quit to Desktop. These changes have been committed remotely but have not yet been compiled or tested in the local Unity Editor or standalone player.
