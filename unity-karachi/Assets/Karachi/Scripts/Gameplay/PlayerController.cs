@@ -44,6 +44,7 @@ namespace Karachi.Gameplay
             if (v == null) return;
             CurrentVehicle = v;
             CurrentBoat = null;
+            KarachiInputService.SetContext(KarachiInputContext.Driving);
             v.isPlayerDriven = true;
             _cc.enabled = false;
             transform.SetParent(v.transform);
@@ -56,6 +57,7 @@ namespace Karachi.Gameplay
             if (boat == null) return;
             CurrentBoat = boat;
             CurrentVehicle = null;
+            KarachiInputService.SetContext(KarachiInputContext.Boat);
             boat.isPlayerDriven = true;
             _cc.enabled = false;
             transform.SetParent(boat.transform);
@@ -70,6 +72,7 @@ namespace Karachi.Gameplay
             if (CurrentBoat != null) CurrentBoat.isPlayerDriven = false;
             CurrentVehicle = null;
             CurrentBoat = null;
+            KarachiInputService.SetContext(KarachiInputContext.OnFoot);
 
             transform.SetParent(null);
             if (src != null) transform.position = src.position - src.right * 2.1f + Vector3.up * 0.5f;
