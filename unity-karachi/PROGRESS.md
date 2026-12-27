@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** d4f067528bcb07a3aaf9053c0bc455230181b0f2  
+**Audited HEAD:** bc4bdc168a78ce8fdfc33219c3fcc5fcc6a91396  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -18,7 +18,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
 | Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
 | Stage 3 — Environment art and original assets | In progress — procedural Karachi facade detail pass implemented; visual review pending | Added facade frames, shopfront awnings, selective AC units and deterministic rooftop water-tank equipment; original hero assets and environment prop kits remain. |
-| Stage 4 — Player, camera and vehicle feel | Authorized; not started | Input architecture is implemented; animation, vehicle tuning and physical validation remain. |
+| Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
 | Stage 5 — Traffic, pedestrians, weather, audio and city life | Authorized; not started | Runtime connection, pooling, navigation, ambience and original audio remain. |
 | Stage 6 — Performance, platform QA and release hardening | Authorized; not started | Device profiling, optimization, Windows/Android builds and release checks remain. |
 
@@ -576,3 +576,48 @@ No Stage 2 or later work was started.
 **Preservation:** no OSM payloads, sector prefab files, sector bindings, building render/collision mesh generator, source materials or main scene were changed. Existing production facades will show the new details after the sector baker is rerun in Unity.
 
 **Stage 3 status:** first procedural facade-detail pass implemented; original standalone street prop/landmark/vehicle/character/audio asset production remains.
+
+
+### Phase 23 — Stage 4 player movement, vehicle handling and mobile control foundation (implemented remotely; device validation pending)
+
+**Player locomotion**
+- Added PlayerMovementProfileSO for walk/sprint speed, ground acceleration/deceleration, air control, turn rate, jump/gravity, grounded stick force and stamina rates.
+- Updated PlayerController to use profile values when assigned, with existing serialized values retained as backward-compatible fallback.
+- Added acceleration/deceleration smoothing and reduced air control; jump touch input is now edge-triggered so holding a touch button does not repeatedly auto-jump on landing.
+- Added an Editor menu to generate and assign the profile to the main-scene player without hand-editing scene YAML.
+
+**Vehicle handling profiles**
+- Moved steering response, high-speed steering reduction, anti-roll stiffness, brake/handbrake multipliers, ABS/traction-control thresholds and reductions, friction multipliers, wet-grip penalty, boost multiplier, torque delivery and suspension mass factors into VehicleProfileSO.
+- KarachiVehicleController now reads those values from the assigned vehicle profile. Existing hidden controller fields remain only as serialized compatibility fallbacks for old scene data.
+- Added profile validation for mass, gearing, brake/suspension values, speed and wheel dimensions, and guarded empty gear-ratio arrays.
+
+**Camera and mobile UI**
+- Mouse look now requires holding the right mouse button; the controls guide reflects that default.
+- Added a mobile camera drag input bridge and a safe-area fitter for notched/rounded displays.
+- Added mobile virtual joystick, hold-button and camera-look components. The joystick feeds both on-foot movement and vehicle steering; buttons cover jump, sprint, interaction, throttle, brake, handbrake, boost and horn.
+- Added an Editor menu to generate a responsive mobile Canvas, EventSystem, safe-area groups and context-specific on-foot/driving/boat controls in Karachi_Main.
+- Controls groups are shown on mobile according to the player's current context; they remain hidden on desktop.
+
+**Vehicle interactions**
+- Added boat enter/exit interaction, matching the existing car interaction flow.
+- Centralized keyboard/gamepad and touch interaction consumption so a single interaction press is not processed by multiple nearby vehicle components in the same frame.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Gameplay/PlayerMovementProfileSO.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/PlayerController.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/KarachiCameraRig.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/KarachiVehicleTestInteraction.cs
+- Modified: Assets/Karachi/Scripts/Core/KarachiInputService.cs
+- Modified: Assets/Karachi/Scripts/Vehicles/VehicleProfileSO.cs
+- Modified: Assets/Karachi/Scripts/Vehicles/KarachiVehicleController.cs
+- Modified: Assets/Karachi/Scripts/UI/KarachiUiControllers.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs
+- Modified: PROGRESS.md.
+
+**Unity setup menus to run after pulling:**
+1. Tools > Karachi > Stage 4 > Generate and Assign Player Movement Profile.
+2. Tools > Karachi > Stage 4 > Generate Mobile Touch Controls.
+
+**Validation boundary:** the Editor menu scripts will create the profile asset and Canvas/EventSystem when run locally. They have not been executed remotely. No player animation, vehicle model, camera collision, suspension travel, vehicle handling, touch usability or device behavior has been visually tested or measured. The generated mobile UI uses built-in UI Text/Image styling and is a functional control scaffold, not final shipping UI art.
+
+**Stage 4 status:** first implementation pass complete for movement/input/handling architecture; animation, vehicle archetype tuning, obstruction-safe exit placement and physical validation remain.
