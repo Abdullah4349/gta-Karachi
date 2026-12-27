@@ -194,7 +194,7 @@ namespace Karachi.AI
             playerTransform = player;
             skyController = sky;
             _lastGraphCenter = new Vector2Int(int.MinValue, int.MinValue);
-            if (trafficPrefabs != null && trafficPrefabs.Count > 0)
+            if (GameStateService.IsGameplayActive && trafficPrefabs != null && trafficPrefabs.Count > 0)
                 RebuildLocalRoadGraph();
         }
 
@@ -209,7 +209,8 @@ namespace Karachi.AI
 
         private void Update()
         {
-            if (playerTransform == null || trafficPrefabs == null || trafficPrefabs.Count == 0)
+            if (!GameStateService.IsGameplayActive ||
+                playerTransform == null || trafficPrefabs == null || trafficPrefabs.Count == 0)
                 return;
 
             Vector2Int center = GeoProjection.WorldToSector(playerTransform.position);
@@ -600,7 +601,8 @@ namespace Karachi.AI
 
         private void Update()
         {
-            if (playerTransform == null || pedestrianPrefabs == null || pedestrianPrefabs.Count == 0)
+            if (!GameStateService.IsGameplayActive ||
+                playerTransform == null || pedestrianPrefabs == null || pedestrianPrefabs.Count == 0)
                 return;
 
             _spawnRetryTimer -= Time.deltaTime;
