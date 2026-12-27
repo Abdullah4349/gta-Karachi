@@ -27,6 +27,14 @@ namespace Karachi.Editor
         public static void VerifyPhysicsAndQuality()
         {
             bool success = true;
+
+            if (KarachiInputService.VerifyActionMaps(out string inputReport))
+                Debug.Log("[Karachi Foundation] " + inputReport);
+            else
+            {
+                Debug.LogError("[Karachi Foundation] Input action-map verification failed:\\n" + inputReport);
+                success = false;
+            }
             var enabledLayers = new bool[32];
 
             foreach (string layerName in PhysicalLayers)
