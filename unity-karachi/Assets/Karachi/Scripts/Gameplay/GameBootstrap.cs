@@ -98,6 +98,7 @@ if (Application.isEditor || Debug.isDebugBuild)
             if (pedestrianManager != null)
                 pedestrianManager.Configure(playerController != null ? playerController.transform : null, skyController);
             if (navMeshStreamer != null)
+            {
                 CityLifeProfileSO lifeProfile = pedestrianManager != null
                     ? pedestrianManager.profile
                     : null;
@@ -107,6 +108,7 @@ if (Application.isEditor || Debug.isDebugBuild)
                     lifeProfile != null ? lifeProfile.desktopNavMeshVolume : new Vector3(280f, 70f, 280f),
                     lifeProfile != null ? lifeProfile.mobileNavMeshVolume : new Vector3(160f, 45f, 160f),
                     lifeProfile != null ? lifeProfile.navMeshRefreshDelaySeconds : 1.5f);
+            }
             if (CurrentSave != null)
             {
                 AudioListener.volume = CurrentSave.muted ? 0f : CurrentSave.masterVolume;
