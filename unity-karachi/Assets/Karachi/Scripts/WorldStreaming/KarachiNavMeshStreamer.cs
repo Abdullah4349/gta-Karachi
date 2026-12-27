@@ -1,31 +1,37 @@
 using System.Collections;
+using System.Collections.Generic;
 using Karachi.AI;
 using Karachi.Core;
-using Unity.AI.Navigation;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace Karachi.WorldStreaming
 {
     /// <summary>
-    /// Rebuilds a bounded NavMesh volume around the player after streamed sectors settle.
-    /// This avoids baking a citywide NavMesh or retaining navigation data for unloaded sectors.
+    /// Builds and incrementally updates a bounded NavMesh from streamed Ground-layer render meshes.
+    /// Uses UnityEngine.AI directly; no external NavMeshSurface package dependency is required.
     /// </summary>
     [DisallowMultipleComponent]
-    [RequireComponent(typeof(NavMeshSurface))]
     public sealed class KarachiNavMeshStreamer : MonoBehaviour
     {
         public Transform playerTransform;
         public CityLifeProfileSO profile;
         public WorldStreamer worldStreamer;
+        [Min(0)] public int agentTypeId;
 
-        private NavMeshSurface _surface;
+        private readonly List<NavMeshBuildSource> _sources = new List<NavMeshBuildSource>();
+        private readonly List<NavMeshBuildMarkup> _markups = new List<NavMeshBuildMarkup>();
+        private NavMeshData _navMeshData;
+        private NavMeshDataInstance _navMeshInstance;
         private Coroutine _refreshRoutine;
         private Vector2Int _lastBuiltSector = new Vector2Int(int.MinValue, int.MinValue);
+        private Vector3 _volumeSize = new Vector3(280f, 70f, 280f);
+        private int _groundLayerMask;
 
         private void Awake()
         {
-            _surface = GetComponent<NavMeshSurface>();
             ApplyProfile();
+            _groundLayerMask = LayerMask.GetMask("Ground");
         }
 
         public void Configure(Transform player, WorldStreamer streamer, CityLifeProfileSO cityProfile)
@@ -39,21 +45,15 @@ namespace Karachi.WorldStreaming
 
         private void ApplyProfile()
         {
-            if (_surface == null) _surface = GetComponent<NavMeshSurface>();
-            if (_surface == null || profile == null) return;
-
-            _surface.collectObjects = CollectObjects.Volume;
-            _surface.size = Application.isMobilePlatform
+            if (profile == null) return;
+            _volumeSize = Application.isMobilePlatform
                 ? profile.mobileNavMeshVolume
                 : profile.desktopNavMeshVolume;
-            _surface.layerMask = LayerMask.GetMask("Ground");
-            _surface.useGeometry = NavMeshCollectGeometry.RenderMeshes;
-            _surface.center = Vector3.zero;
         }
 
         private void Update()
         {
-            if (!GameStateService.IsGameplayActive || playerTransform == null || _surface == null)
+            if (!GameStateService.IsGameplayActive || playerTransform == null)
                 return;
 
             Vector2Int sector = GeoProjection.WorldToSector(playerTransform.position);
@@ -69,16 +69,76 @@ namespace Karachi.WorldStreaming
             float delay = profile != null ? profile.navMeshRefreshDelaySeconds : 1.5f;
             yield return new WaitForSeconds(delay);
 
-            if (playerTransform != null && _surface != null)
-            {
-                _surface.center = transform.InverseTransformPoint(playerTransform.position);
-                if (_surface.navMeshData == null)
-                    _surface.BuildNavMesh();
-                else
-                    _surface.UpdateNavMesh(_surface.navMeshData);
-            }
+            if (playerTransform != null)
+                RebuildBoundedNavMesh();
 
             _refreshRoutine = null;
+        }
+
+        private void RebuildBoundedNavMesh()
+        {
+            if (playerTransform == null) return;
+            if (_groundLayerMask == 0)
+                _groundLayerMask = LayerMask.GetMask("Ground");
+            if (_groundLayerMask == 0)
+            {
+                Debug.LogWarning("[KarachiNavMeshStreamer] Ground layer is missing; pedestrian navigation cannot be built.", this);
+                return;
+            }
+
+            Vector3 center = playerTransform.position;
+            Bounds worldBounds = new Bounds(center, _volumeSize);
+            // NavMeshData remains at world origin; local bounds therefore use world coordinates.
+            Bounds localBounds = new Bounds(center, _volumeSize);
+            _sources.Clear();
+            _markups.Clear();
+            NavMeshBuilder.CollectSources(
+                worldBounds,
+                _groundLayerMask,
+                NavMeshCollectGeometry.RenderMeshes,
+                0,
+                _markups,
+                _sources);
+
+            if (_sources.Count == 0)
+            {
+                Debug.LogWarning("[KarachiNavMeshStreamer] No Ground-layer render meshes were found in the active NavMesh volume.", this);
+                return;
+            }
+
+            NavMeshBuildSettings settings = NavMesh.GetSettingsByID(agentTypeId);
+            if (_navMeshData == null)
+            {
+                _navMeshData = NavMeshBuilder.BuildNavMeshData(
+                    settings,
+                    _sources,
+                    localBounds,
+                    Vector3.zero,
+                    Quaternion.identity);
+                if (_navMeshData == null)
+                {
+                    Debug.LogError("[KarachiNavMeshStreamer] NavMeshBuilder did not return NavMeshData.", this);
+                    return;
+                }
+                _navMeshInstance = NavMesh.AddNavMeshData(_navMeshData);
+                if (!_navMeshInstance.valid)
+                    Debug.LogError("[KarachiNavMeshStreamer] Failed to register the generated NavMeshData.", this);
+            }
+            else
+            {
+                AsyncOperation operation = NavMeshBuilder.UpdateNavMeshDataAsync(
+                    _navMeshData,
+                    settings,
+                    _sources,
+                    localBounds);
+                if (operation != null)
+                    StartCoroutine(WaitForUpdate(operation));
+            }
+        }
+
+        private IEnumerator WaitForUpdate(AsyncOperation operation)
+        {
+            yield return operation;
         }
 
         private void OnDisable()
@@ -88,6 +148,14 @@ namespace Karachi.WorldStreaming
                 StopCoroutine(_refreshRoutine);
                 _refreshRoutine = null;
             }
+        }
+
+        private void OnDestroy()
+        {
+            if (_navMeshInstance.valid)
+                _navMeshInstance.Remove();
+            if (_navMeshData != null)
+                Destroy(_navMeshData);
         }
     }
 }
