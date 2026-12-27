@@ -44,6 +44,8 @@ namespace Karachi.Editor
                 Animator animator = avatar.GetComponent<Animator>();
                 Require(animator != null && animator.runtimeAnimatorController != null,
                     "Avatar Animator or generated Animator Controller is missing.", errors);
+                Require(animator != null && animator.avatar != null && animator.avatar.isValid,
+                    "Generated Generic Avatar is missing or invalid.", errors);
                 Require(avatar.GetComponent<KarachiPlayerAnimatorDriver>() != null,
                     "KarachiPlayerAnimatorDriver is missing.", errors);
                 KarachiPlayerPoseAssist pose = avatar.GetComponent<KarachiPlayerPoseAssist>();
