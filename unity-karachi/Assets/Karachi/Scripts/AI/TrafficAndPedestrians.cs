@@ -1,115 +1,335 @@
 using System.Collections.Generic;
 using Karachi.Core;
 using Karachi.GeoOsm;
+using Karachi.WorldStreaming;
 using UnityEngine;
 using UnityEngine.AI;
 
 namespace Karachi.AI
 {
     /// <summary>
-    /// Follows a RoadGraph edge sequence on Pakistan left-hand lanes with obstacle spherecast braking.
+    /// Physics-synchronized ambient road follower. Traffic bodies are kinematic rigidbodies:
+    /// their motion is stepped by PhysX and their colliders can block/interact with dynamic vehicles.
     /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
     public sealed class TrafficAgent : MonoBehaviour
     {
         public DriverPersonality personality = DriverPersonality.Normal;
         public LayerMask obstacleMask;
         public float desiredSpeed = 12f;
         public float stopDistance = 7.5f;
+        public float acceleration = 6f;
+        public float braking = 14f;
+        public float turnSpeedDeg = 130f;
+        public float obstacleRadius = 0.85f;
 
+        private Rigidbody _body;
         private RoadGraphEdge _currentEdge;
         private int _laneIndex;
         private float _speed;
         private Vector3 _waypoint;
 
-        public void AssignEdge(RoadGraphEdge edge, int laneIndex = 0)
+        private void Awake()
+        {
+            _body = GetComponent<Rigidbody>();
+            _body.isKinematic = true;
+            _body.interpolation = RigidbodyInterpolation.Interpolate;
+            _body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        }
+
+        public void Configure(CityLifeProfileSO profile)
+        {
+            if (profile == null) return;
+            stopDistance = profile.trafficStopDistance;
+            acceleration = profile.trafficAcceleration;
+            braking = profile.trafficBraking;
+            turnSpeedDeg = profile.trafficTurnRate;
+            obstacleRadius = profile.trafficObstacleRadius;
+        }
+
+        public void AssignEdge(RoadGraphEdge edge, int laneIndex = 0, bool snapToStart = false)
         {
             _currentEdge = edge;
-            _laneIndex = laneIndex;
-            if (_currentEdge != null)
+            _laneIndex = Mathf.Max(0, laneIndex);
+            if (_currentEdge == null) return;
+
+            Vector3 laneOffset = _currentEdge.GetLeftLaneOffset(_laneIndex);
+            _waypoint = _currentEdge.to.position + laneOffset;
+            if (snapToStart)
             {
-                _waypoint = _currentEdge.to.position + _currentEdge.GetLeftLaneOffset(_laneIndex);
+                Vector3 spawn = _currentEdge.from.position + laneOffset + Vector3.up * 0.22f;
+                Quaternion rotation = Quaternion.LookRotation(_currentEdge.Direction, Vector3.up);
+                transform.SetPositionAndRotation(spawn, rotation);
+                if (_body != null)
+                {
+                    _body.position = spawn;
+                    _body.rotation = rotation;
+                }
+                _speed = 0f;
             }
         }
 
-        private void Update()
+        private void FixedUpdate()
         {
-            if (_currentEdge == null) return;
+            if (!GameStateService.IsGameplayActive || _currentEdge == null || _body == null)
+                return;
 
-            bool blocked = Physics.SphereCast(transform.position + Vector3.up * 0.8f, 1.1f, transform.forward, out _, stopDistance, obstacleMask, QueryTriggerInteraction.Ignore);
-            float targetSpeed = blocked ? 0f : Mathf.Min(desiredSpeed, _currentEdge.speedLimitMs) * CityLifeSchedule.GetDriverSpeedMult(personality);
-            _speed = Mathf.MoveTowards(_speed, targetSpeed, (blocked ? 14f : 6f) * Time.deltaTime);
+            int mask = obstacleMask.value != 0 ? obstacleMask.value : Physics.DefaultRaycastLayers;
+            Vector3 castOrigin = _body.position + Vector3.up * 0.75f;
+            bool blocked = Physics.SphereCast(
+                castOrigin,
+                obstacleRadius,
+                transform.forward,
+                out _,
+                stopDistance,
+                mask,
+                QueryTriggerInteraction.Ignore);
 
-            Vector3 toWp = _waypoint - transform.position;
-            toWp.y = 0f;
-            if (toWp.magnitude < 3.2f)
+            float targetSpeed = blocked
+                ? 0f
+                : Mathf.Min(desiredSpeed, _currentEdge.speedLimitMs) *
+                  CityLifeSchedule.GetDriverSpeedMult(personality);
+            _speed = Mathf.MoveTowards(
+                _speed,
+                targetSpeed,
+                (blocked ? braking : acceleration) * Time.fixedDeltaTime);
+
+            Vector3 toWaypoint = _waypoint - _body.position;
+            toWaypoint.y = 0f;
+            if (toWaypoint.magnitude < 3.2f)
             {
-                var nextList = _currentEdge.to.outgoing;
-                if (nextList.Count > 0)
-                {
-                    AssignEdge(nextList[Random.Range(0, nextList.Count)], _laneIndex);
-                }
+                AssignNextEdge();
                 return;
             }
 
-            Quaternion look = Quaternion.LookRotation(toWp.normalized, Vector3.up);
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, look, 130f * Time.deltaTime);
-            transform.position += transform.forward * (_speed * Time.deltaTime);
+            Quaternion desiredRotation = Quaternion.LookRotation(toWaypoint.normalized, Vector3.up);
+            Quaternion nextRotation = Quaternion.RotateTowards(
+                _body.rotation, desiredRotation, turnSpeedDeg * Time.fixedDeltaTime);
+            _body.MoveRotation(nextRotation);
+            _body.MovePosition(_body.position + (nextRotation * Vector3.forward) *
+                (_speed * Time.fixedDeltaTime));
+        }
+
+        private void AssignNextEdge()
+        {
+            if (_currentEdge == null) return;
+            List<RoadGraphEdge> next = _currentEdge.to.outgoing;
+            if (next == null || next.Count == 0)
+            {
+                _currentEdge = null;
+                _speed = 0f;
+                return;
+            }
+
+            RoadGraphEdge selected = null;
+            int validCount = 0;
+            for (int i = 0; i < next.Count; i++)
+                if (next[i] != null && next[i].to.id != _currentEdge.from.id)
+                    validCount++;
+
+            if (validCount == 0)
+                selected = next[Random.Range(0, next.Count)];
+            else
+            {
+                int choice = Random.Range(0, validCount);
+                for (int i = 0; i < next.Count; i++)
+                {
+                    RoadGraphEdge candidate = next[i];
+                    if (candidate == null || candidate.to.id == _currentEdge.from.id) continue;
+                    if (choice-- == 0) { selected = candidate; break; }
+                }
+            }
+
+            if (selected == null) _currentEdge = null;
+            else AssignEdge(selected, _laneIndex);
         }
     }
 
     /// <summary>
-    /// Controls pooled ambient Karachi traffic scaled by rush-hour schedule.
+    /// Bounded local-road traffic pool. It loads road arrays only for sectors near the player,
+    /// never parses all building/POI arrays or constructs a citywide graph at startup.
     /// </summary>
     public sealed class TrafficManager : MonoBehaviour
     {
         public Transform playerTransform;
+        public WorldStreamer worldStreamer;
+        public KarachiSkyController skyController;
+        public CityLifeProfileSO profile;
         public List<GameObject> trafficPrefabs = new List<GameObject>();
-        public int maxVehicles = 24;
+        [Min(0)] public int maxVehicles = 24;
+
         public RoadGraph RoadGraph { get; private set; } = new RoadGraph();
-
         private readonly List<TrafficAgent> _pool = new List<TrafficAgent>();
+        private readonly List<RoadGraphEdge> _spawnCandidates = new List<RoadGraphEdge>();
+        private Vector2Int _lastGraphCenter = new Vector2Int(int.MinValue, int.MinValue);
+        private float _densityTimer;
+        private bool _warnedMissingManifest;
 
-        public int ActiveCount => _pool.Count;
+        public int ActiveCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _pool.Count; i++)
+                    if (_pool[i] != null && _pool[i].gameObject.activeInHierarchy) count++;
+                return count;
+            }
+        }
+
+        public void Configure(WorldStreamer streamer, Transform player, KarachiSkyController sky)
+        {
+            worldStreamer = streamer;
+            playerTransform = player;
+            skyController = sky;
+            _lastGraphCenter = new Vector2Int(int.MinValue, int.MinValue);
+            if (trafficPrefabs != null && trafficPrefabs.Count > 0)
+                RebuildLocalRoadGraph();
+        }
 
         public void BuildGraphFromOsm(IEnumerable<OsmSectorFile> sectors)
         {
             RoadGraph.Clear();
-            foreach (var s in sectors)
+            if (sectors == null) return;
+            foreach (OsmSectorFile sector in sectors)
+                if (sector != null && sector.roads != null)
+                    RoadGraph.AddOsmRoads(sector.roads);
+        }
+
+        private void Update()
+        {
+            if (playerTransform == null || trafficPrefabs == null || trafficPrefabs.Count == 0)
+                return;
+
+            Vector2Int center = GeoProjection.WorldToSector(playerTransform.position);
+            if (center != _lastGraphCenter)
             {
-                if (s?.roads != null) RoadGraph.AddOsmRoads(s.roads);
+                RebuildLocalRoadGraph();
+                SpawnPoolIfNeeded();
+                ReassignPoolToGraph();
             }
+
+            _densityTimer -= Time.deltaTime;
+            if (_densityTimer <= 0f)
+            {
+                _densityTimer = profile != null ? profile.densityRefreshSeconds : 12f;
+                float time = skyController != null ? skyController.timeOfDay : 12f;
+                bool raining = skyController != null && skyController.IsRaining;
+                RefreshDensity(time, raining);
+            }
+        }
+
+        private void RebuildLocalRoadGraph()
+        {
+            if (playerTransform == null) return;
+            Vector2Int center = GeoProjection.WorldToSector(playerTransform.position);
+            _lastGraphCenter = center;
+            RoadGraph.Clear();
+
+            OsmManifest manifest = GeoJsonLoader.LoadManifest();
+            if (manifest == null || manifest.sectors == null)
+            {
+                if (!_warnedMissingManifest)
+                {
+                    Debug.LogWarning("[TrafficManager] OSM manifest is unavailable; ambient traffic remains disabled.", this);
+                    _warnedMissingManifest = true;
+                }
+                return;
+            }
+
+            int radius = profile != null ? profile.trafficRoadSectorRadius : 1;
+            for (int i = 0; i < manifest.sectors.Count; i++)
+            {
+                OsmManifestSectorEntry entry = manifest.sectors[i];
+                if (entry == null) continue;
+                int unityZ = -entry.sz;
+                if (Mathf.Abs(entry.sx - center.x) > radius ||
+                    Mathf.Abs(unityZ - center.y) > radius)
+                    continue;
+
+                List<OsmRoad> roads = GeoJsonLoader.LoadRoads(entry);
+                RoadGraph.AddOsmRoads(roads);
+            }
+
+            if (RoadGraph.Edges.Count == 0)
+                Debug.LogWarning("[TrafficManager] No drivable OSM road edges were found in the local sector window.", this);
         }
 
         public void RefreshDensity(float timeOfDay, bool isRaining)
         {
-            var life = CityLifeSchedule.Evaluate(timeOfDay, isRaining);
-            int target = Mathf.RoundToInt(maxVehicles * life.trafficDensityFactor);
+            if (_pool.Count == 0) SpawnPoolIfNeeded();
+            CityLifeState life = CityLifeSchedule.Evaluate(timeOfDay, isRaining);
+            float rainMultiplier = isRaining && profile != null ? profile.rainTrafficMultiplier : 1f;
+            int target = Mathf.RoundToInt(_pool.Count * life.trafficDensityFactor * rainMultiplier);
+            target = Mathf.Clamp(target, 0, _pool.Count);
             for (int i = 0; i < _pool.Count; i++)
-            {
-                if (_pool[i] != null) _pool[i].gameObject.SetActive(i < target);
-            }
+                if (_pool[i] != null)
+                    _pool[i].gameObject.SetActive(i < target);
         }
 
         public void SpawnPoolIfNeeded()
         {
-            if (_pool.Count > 0 || trafficPrefabs.Count == 0 || RoadGraph.Edges.Count == 0) return;
-            for (int i = 0; i < maxVehicles; i++)
+            if (playerTransform == null || trafficPrefabs == null || trafficPrefabs.Count == 0 ||
+                RoadGraph.Edges.Count == 0)
+                return;
+
+            int budget = profile != null ? profile.GetTrafficBudget() : maxVehicles;
+            budget = Mathf.Max(0, Mathf.Min(budget, maxVehicles));
+            while (_pool.Count < budget)
             {
-                var prefab = trafficPrefabs[Random.Range(0, trafficPrefabs.Count)];
-                if (prefab == null) continue;
-                var edge = RoadGraph.Edges[Random.Range(0, RoadGraph.Edges.Count)];
-                var go = Instantiate(prefab, edge.from.position + edge.GetLeftLaneOffset(0), Quaternion.identity, transform);
-                var agent = go.GetComponent<TrafficAgent>() ?? go.AddComponent<TrafficAgent>();
-                agent.personality = (DriverPersonality)(i % 3);
-                agent.AssignEdge(edge, 0);
+                GameObject prefab = trafficPrefabs[Random.Range(0, trafficPrefabs.Count)];
+                if (prefab == null) break;
+                RoadGraphEdge edge = PickSpawnEdge();
+                if (edge == null) break;
+
+                Vector3 spawn = edge.from.position + edge.GetLeftLaneOffset(0) + Vector3.up * 0.22f;
+                Quaternion rotation = Quaternion.LookRotation(edge.Direction, Vector3.up);
+                GameObject instance = Instantiate(prefab, spawn, rotation, transform);
+                TrafficAgent agent = instance.GetComponent<TrafficAgent>();
+                if (agent == null) agent = instance.AddComponent<TrafficAgent>();
+                agent.Configure(profile);
+                agent.personality = (DriverPersonality)(_pool.Count % 3);
+                agent.AssignEdge(edge, 0, true);
                 _pool.Add(agent);
             }
         }
+
+        private void ReassignPoolToGraph()
+        {
+            if (_pool.Count == 0) return;
+            for (int i = 0; i < _pool.Count; i++)
+            {
+                TrafficAgent agent = _pool[i];
+                if (agent == null) continue;
+                RoadGraphEdge edge = PickSpawnEdge();
+                if (edge == null)
+                {
+                    agent.gameObject.SetActive(false);
+                    continue;
+                }
+                agent.AssignEdge(edge, 0, true);
+            }
+        }
+
+        private RoadGraphEdge PickSpawnEdge()
+        {
+            _spawnCandidates.Clear();
+            float maxDistance = profile != null ? profile.trafficSpawnRadius : 140f;
+            float maxDistanceSq = maxDistance * maxDistance;
+            for (int i = 0; i < RoadGraph.Edges.Count; i++)
+            {
+                RoadGraphEdge edge = RoadGraph.Edges[i];
+                if (edge == null) continue;
+                if ((edge.from.position - playerTransform.position).sqrMagnitude <= maxDistanceSq)
+                    _spawnCandidates.Add(edge);
+            }
+
+            if (_spawnCandidates.Count == 0)
+                return null;
+            return _spawnCandidates[Random.Range(0, _spawnCandidates.Count)];
+        }
     }
 
-    /// <summary>
-    /// NavMesh-backed pedestrian with personality, wander/flee/witness states, and Urdu/English dialogue pool.
-    /// </summary>
+    /// <summary>NavMesh-backed ambient pedestrian with simple wander and threat response.</summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public sealed class PedestrianAgent : MonoBehaviour
     {
@@ -120,6 +340,7 @@ namespace Karachi.AI
         public float hp = 100f;
 
         private NavMeshAgent _agent;
+        private CityLifeProfileSO _profile;
         private float _repathTimer;
 
         private void Awake()
@@ -127,14 +348,36 @@ namespace Karachi.AI
             _agent = GetComponent<NavMeshAgent>();
         }
 
+        public void Configure(CityLifeProfileSO profile)
+        {
+            _profile = profile;
+            if (_agent == null) _agent = GetComponent<NavMeshAgent>();
+            if (_profile != null)
+            {
+                wanderRadius = _profile.pedestrianWanderRadius;
+                _agent.speed = _profile.pedestrianWalkSpeed;
+            }
+        }
+
+        public void WarpTo(Vector3 position)
+        {
+            if (_agent == null) _agent = GetComponent<NavMeshAgent>();
+            if (_agent != null && _agent.enabled)
+                _agent.Warp(position);
+            state = NpcAiState.Walking;
+            hp = maxHp;
+            _repathTimer = 0f;
+        }
+
         public void SetPanic(Vector3 threatPos)
         {
+            if (_agent == null || !_agent.isOnNavMesh) return;
             state = NpcAiState.Fleeing;
             Vector3 away = (transform.position - threatPos).normalized;
-            Vector3 dest = transform.position + away * 28f;
-            if (NavMesh.SamplePosition(dest, out var hit, 12f, NavMesh.AllAreas))
+            Vector3 destination = transform.position + away * 28f;
+            if (NavMesh.SamplePosition(destination, out NavMeshHit hit, 12f, NavMesh.AllAreas))
             {
-                _agent.speed = 4.6f;
+                _agent.speed = _profile != null ? _profile.pedestrianFleeSpeed : 4.4f;
                 _agent.SetDestination(hit.position);
             }
         }
@@ -145,17 +388,14 @@ namespace Karachi.AI
             if (hp <= 0f)
             {
                 state = NpcAiState.Knockdown;
-                _agent.isStopped = true;
+                if (_agent != null) _agent.isStopped = true;
                 return;
             }
+
             if (personality == NpcPersonality.Tough || personality == NpcPersonality.Police)
-            {
                 state = NpcAiState.Fighting;
-            }
             else
-            {
                 SetPanic(attackerPos);
-            }
         }
 
         public string GetDialogueLine()
@@ -168,39 +408,166 @@ namespace Karachi.AI
 
         private void Update()
         {
-            if (state == NpcAiState.Knockdown || !_agent.isOnNavMesh) return;
+            if (!GameStateService.IsGameplayActive || state == NpcAiState.Knockdown ||
+                _agent == null || !_agent.isOnNavMesh)
+                return;
+
             _repathTimer -= Time.deltaTime;
             if (_repathTimer > 0f && _agent.remainingDistance > 1.5f) return;
-            _repathTimer = Random.Range(4f, 9f);
+            float min = _profile != null ? _profile.pedestrianRepathMinSeconds : 4f;
+            float max = _profile != null ? _profile.pedestrianRepathMaxSeconds : 9f;
+            _repathTimer = Random.Range(min, max);
 
             if (state == NpcAiState.Walking)
             {
-                Vector3 rand = transform.position + Random.insideUnitSphere * wanderRadius;
-                if (NavMesh.SamplePosition(rand, out var hit, 10f, NavMesh.AllAreas))
+                Vector3 randomOffset = Random.insideUnitSphere * wanderRadius;
+                Vector3 destination = transform.position + randomOffset;
+                if (NavMesh.SamplePosition(destination, out NavMeshHit hit, 10f, NavMesh.AllAreas))
                 {
-                    _agent.speed = 1.6f;
+                    _agent.speed = _profile != null ? _profile.pedestrianWalkSpeed : 1.45f;
+                    _agent.isStopped = false;
                     _agent.SetDestination(hit.position);
                 }
             }
         }
     }
 
+    /// <summary>Bounded pedestrian pool. It remains dormant when no valid NavMesh or character prefabs exist.</summary>
     public sealed class PedestrianManager : MonoBehaviour
     {
+        public Transform playerTransform;
+        public KarachiSkyController skyController;
+        public CityLifeProfileSO profile;
         public List<GameObject> pedestrianPrefabs = new List<GameObject>();
-        public int maxPedestrians = 36;
-        private readonly List<PedestrianAgent> _peds = new List<PedestrianAgent>();
+        [Min(0)] public int maxPedestrians = 36;
 
-        public int ActiveCount => _peds.Count;
+        private readonly List<PedestrianAgent> _peds = new List<PedestrianAgent>();
+        private float _densityTimer;
+        private float _spawnRetryTimer;
+        private bool _warnedNoNavMesh;
+
+        public int ActiveCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _peds.Count; i++)
+                    if (_peds[i] != null && _peds[i].gameObject.activeInHierarchy) count++;
+                return count;
+            }
+        }
+
+        public void Configure(Transform player, KarachiSkyController sky)
+        {
+            playerTransform = player;
+            skyController = sky;
+            _spawnRetryTimer = 0f;
+        }
+
+        private void Update()
+        {
+            if (playerTransform == null || pedestrianPrefabs == null || pedestrianPrefabs.Count == 0)
+                return;
+
+            _spawnRetryTimer -= Time.deltaTime;
+            if (_spawnRetryTimer <= 0f && _peds.Count == 0)
+            {
+                _spawnRetryTimer = 10f;
+                SpawnPoolIfNeeded();
+            }
+
+            _densityTimer -= Time.deltaTime;
+            if (_densityTimer <= 0f)
+            {
+                _densityTimer = profile != null ? profile.densityRefreshSeconds : 12f;
+                float time = skyController != null ? skyController.timeOfDay : 12f;
+                bool raining = skyController != null && skyController.IsRaining;
+                RefreshDensity(time, raining);
+            }
+        }
+
+        public void SpawnPoolIfNeeded()
+        {
+            if (playerTransform == null || pedestrianPrefabs == null || pedestrianPrefabs.Count == 0)
+                return;
+
+            int budget = profile != null ? profile.GetPedestrianBudget() : maxPedestrians;
+            budget = Mathf.Max(0, Mathf.Min(budget, maxPedestrians));
+            while (_peds.Count < budget)
+            {
+                if (!TryFindNavMeshSpawn(out Vector3 position))
+                {
+                    if (!_warnedNoNavMesh)
+                    {
+                        Debug.LogWarning("[PedestrianManager] No baked NavMesh was found near the player. Pedestrian pool remains dormant.", this);
+                        _warnedNoNavMesh = true;
+                    }
+                    break;
+                }
+
+                GameObject prefab = pedestrianPrefabs[Random.Range(0, pedestrianPrefabs.Count)];
+                if (prefab == null) break;
+                GameObject instance = Instantiate(prefab, position, Quaternion.identity, transform);
+                PedestrianAgent agent = instance.GetComponent<PedestrianAgent>();
+                if (agent == null) agent = instance.AddComponent<PedestrianAgent>();
+                agent.Configure(profile);
+                agent.personality = (NpcPersonality)(_peds.Count % 4);
+                _peds.Add(agent);
+                instance.SetActive(false);
+            }
+        }
 
         public void RefreshDensity(float timeOfDay, bool isRaining)
         {
-            var life = CityLifeSchedule.Evaluate(timeOfDay, isRaining);
-            int target = Mathf.RoundToInt(maxPedestrians * life.pedestrianDensityFactor);
+            if (_peds.Count == 0) SpawnPoolIfNeeded();
+            CityLifeState life = CityLifeSchedule.Evaluate(timeOfDay, isRaining);
+            float rainMultiplier = isRaining && profile != null ? profile.rainPedestrianMultiplier : 1f;
+            int target = Mathf.RoundToInt(_peds.Count * life.pedestrianDensityFactor * rainMultiplier);
+            target = Mathf.Clamp(target, 0, _peds.Count);
+
             for (int i = 0; i < _peds.Count; i++)
             {
-                if (_peds[i] != null) _peds[i].gameObject.SetActive(i < target);
+                PedestrianAgent agent = _peds[i];
+                if (agent == null) continue;
+                bool shouldBeActive = i < target;
+                if (shouldBeActive && !agent.gameObject.activeSelf)
+                {
+                    if (TryFindNavMeshSpawn(out Vector3 position))
+                        agent.WarpTo(position);
+                    agent.gameObject.SetActive(true);
+                }
+                else if (!shouldBeActive && agent.gameObject.activeSelf)
+                {
+                    agent.gameObject.SetActive(false);
+                }
+
+                if (shouldBeActive && agent.gameObject.activeSelf &&
+                    (agent.transform.position - playerTransform.position).sqrMagnitude >
+                    Mathf.Pow(profile != null ? profile.pedestrianDespawnRadius : 110f, 2f))
+                {
+                    if (TryFindNavMeshSpawn(out Vector3 position))
+                        agent.WarpTo(position);
+                    else
+                        agent.gameObject.SetActive(false);
+                }
             }
+        }
+
+        private bool TryFindNavMeshSpawn(out Vector3 position)
+        {
+            position = Vector3.zero;
+            float radius = profile != null ? profile.pedestrianSpawnRadius : 38f;
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                Vector2 offset = Random.insideUnitCircle * radius;
+                Vector3 candidate = playerTransform.position + new Vector3(offset.x, 0f, offset.y);
+                if (NavMesh.SamplePosition(candidate, out NavMeshHit hit, 10f, NavMesh.AllAreas))
+                {
+                    position = hit.position;
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }
