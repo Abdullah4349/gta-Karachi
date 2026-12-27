@@ -25,6 +25,7 @@ namespace Karachi.Gameplay
         private float _vaultProgress;
         private Vector3 _vaultStart;
         private Vector3 _vaultEnd;
+        private float _vaultArcHeight;
         private bool _vaulting;
         private Vector3 _slideVelocity;
 
@@ -86,6 +87,7 @@ namespace Karachi.Gameplay
 
             _vaultStart = transform.position;
             _vaultEnd = candidate;
+            _vaultArcHeight = Mathf.Clamp(obstacleHeight + 0.2f, 0.35f, vaultHeight + 0.15f);
             _vaultProgress = 0f;
             _vaulting = true;
             _vaultTimer = vaultCooldown;
@@ -98,7 +100,7 @@ namespace Karachi.Gameplay
             _vaultProgress = Mathf.Min(1f, _vaultProgress + Time.deltaTime / Mathf.Max(0.1f, vaultDuration));
             float t = _vaultProgress;
             Vector3 position = Vector3.Lerp(_vaultStart, _vaultEnd, t);
-            position.y += Mathf.Sin(t * Mathf.PI) * Mathf.Min(vaultHeight * 0.45f, 0.48f);
+            position.y += Mathf.Sin(t * Mathf.PI) * _vaultArcHeight;
             transform.position = position;
             if (_vaultProgress < 1f) return;
             _vaulting = false;
