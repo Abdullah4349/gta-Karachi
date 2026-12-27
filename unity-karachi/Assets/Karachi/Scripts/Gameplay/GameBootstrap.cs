@@ -171,6 +171,11 @@ if (Application.isEditor || Debug.isDebugBuild)
             {
                 SaveProgress();
                 KarachiInputService.Shutdown();
+                if (!Application.isMobilePlatform)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
                 Instance = null;
             }
         }
