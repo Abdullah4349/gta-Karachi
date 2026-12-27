@@ -169,7 +169,13 @@ namespace Karachi.GeoOsm
     [Serializable]
     public class OsmManifestTotals
     {
+        // Distinct source feature counts.
         public int roads;
+        // Clipped sector payload fragment counts, which may exceed distinct source counts.
+        public int roadFragments;
+        public int railwayFragments;
+        public int waterwayFragments;
+        public int coastlineFragments;
         public int buildings;
         public int parks;
         public int water;
