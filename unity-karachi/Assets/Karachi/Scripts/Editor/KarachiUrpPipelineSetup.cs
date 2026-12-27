@@ -93,28 +93,28 @@ namespace Karachi.Editor
             UniversalRenderPipelineAsset asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
             if (asset == null)
             {
-                string rendererPath = RenderingFolder + "/URP_" + preset.name + "_Renderer.asset";
-                UniversalRendererData rendererData =
-                    AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+                asset = ScriptableObject.CreateInstance<UniversalRenderPipelineAsset>();
+                asset.name = "URP_" + preset.name;
+
+                ScriptableRendererData rendererData =
+                    asset.LoadBuiltinRendererData(RendererType.UniversalRenderer);
                 if (rendererData == null)
+                    throw new InvalidOperationException("URP built-in Universal Renderer data could not be initialized for " + preset.name + ".");
+
+                UniversalRendererData universalRendererData = rendererData as UniversalRendererData;
+                if (universalRendererData != null && universalRendererData.postProcessData == null)
                 {
-                    rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
-                    rendererData.name = "URP_" + preset.name + "_Renderer";
                     PostProcessData defaultPostProcess = FindDefaultPostProcessData();
                     if (defaultPostProcess != null)
-                        rendererData.postProcessData = defaultPostProcess;
+                        universalRendererData.postProcessData = defaultPostProcess;
                     else
                         Debug.LogWarning("[Karachi URP] The package PostProcessData asset was not found. The renderer will be created without a project post-process resource reference.");
-                    AssetDatabase.CreateAsset(rendererData, rendererPath);
                 }
 
-                asset = UniversalRenderPipelineAsset.Create(rendererData);
-                if (asset == null)
-                    throw new InvalidOperationException("UniversalRenderPipelineAsset.Create returned null for " + preset.name + ".");
-
-                asset.name = "URP_" + preset.name;
                 ConfigureAsset(asset, preset);
                 AssetDatabase.CreateAsset(asset, path);
+                if (string.IsNullOrEmpty(AssetDatabase.GetAssetPath(rendererData)))
+                    AssetDatabase.AddObjectToAsset(rendererData, asset);
             }
             else
             {
