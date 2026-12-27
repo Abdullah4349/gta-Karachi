@@ -67,8 +67,9 @@ namespace Karachi.Gameplay
 
         public bool ConsumeInteractPressed()
         {
-            return KarachiInputService.ConsumeInteractPressedThisFrame() ||
-                ConsumeVirtualInteractPressed();
+            bool keyboardOrGamepad = KarachiInputService.ConsumeInteractPressedThisFrame();
+            bool touch = ConsumeVirtualInteractPressed();
+            return keyboardOrGamepad || touch;
         }
 
         public void EnterVehicle(KarachiVehicleController v)
