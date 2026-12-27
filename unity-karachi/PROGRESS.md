@@ -418,3 +418,12 @@ The Stage 1 implementation pass is now complete for the current project configur
 - The progress log now describes runtime instantiation/activation rather than claiming the console source is excluded at compile time.
 
 **Validation boundary:** source changes are committed, but Unity compilation and the Editor Console have not yet been rechecked locally. The user must pull the new commit and report the resulting Console output. No Play Mode, Windows build or Android build is claimed.
+
+### Phase 17 — Fix editor scene-save confirmation API (implemented; Editor compile pending)
+
+- Corrected the world-scale fixture menu's scene-save confirmation call to `EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()`.
+- The previous call omitted the final `To` suffix, so Unity 6000.7.1f1 could not resolve the method.
+- This preserves the existing behavior: the tool asks whether modified open scenes should be saved and aborts scene replacement if the user cancels.
+- No scene assets, sector prefabs, building geometry or project settings were changed.
+
+**Validation boundary:** source has been committed remotely. Unity recompilation and the Editor Console check remain pending.
