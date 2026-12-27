@@ -59,8 +59,12 @@ namespace Karachi.Editor
                 Warn(qualityPipeline is UniversalRenderPipelineAsset,
                     "URP override is assigned for quality level " + qualityNames[qualityIndex] + ".", ref warnings);
                 if (qualityPipeline is UniversalRenderPipelineAsset urpPipeline)
-                    Warn(urpPipeline.rendererDataList.Length > 0 && urpPipeline.rendererDataList[0] != null,
-                        "URP renderer data is configured for quality level " + qualityNames[qualityIndex] + ".", ref warnings);
+                {
+                    bool hasDefaultRenderer = HasValidDefaultRendererData(urpPipeline, out string rendererDiagnostic);
+                    Warn(hasDefaultRenderer,
+                        "URP default renderer is configured for quality level " + qualityNames[qualityIndex] +
+                        (hasDefaultRenderer ? "." : ": " + rendererDiagnostic), ref warnings);
+                }
             }
 
             if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset)
@@ -85,19 +89,29 @@ namespace Karachi.Editor
                 Check(bootstrap.mainCamera != null, "GameBootstrap has a main camera assigned.", ref errors);
                 Warn(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
                 Warn(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
-                Warn(bootstrap.trafficManager != null &&
-                    bootstrap.trafficManager.profile != null &&
-                    bootstrap.trafficManager.trafficPrefabs != null &&
-                    bootstrap.trafficManager.trafficPrefabs.Count > 0 &&
-                    bootstrap.trafficManager.playerTransform == (player != null ? player.transform : null) &&
-                    bootstrap.trafficManager.worldStreamer == streamer,
-                    "Traffic manager has a profile, prefabs, player, and world-streamer references.", ref warnings);
-                Warn(bootstrap.pedestrianManager != null &&
-                    bootstrap.pedestrianManager.profile != null &&
-                    bootstrap.pedestrianManager.pedestrianPrefabs != null &&
-                    bootstrap.pedestrianManager.pedestrianPrefabs.Count > 0 &&
-                    bootstrap.pedestrianManager.playerTransform == (player != null ? player.transform : null),
-                    "Pedestrian manager has a profile, prefabs, and player reference.", ref warnings);
+                TrafficManager traffic = bootstrap.trafficManager;
+                Warn(traffic != null, "Traffic manager component is assigned.", ref warnings);
+                if (traffic != null)
+                {
+                    Warn(traffic.profile != null, "Traffic manager city-life profile is assigned.", ref warnings);
+                    Warn(traffic.trafficPrefabs != null && traffic.trafficPrefabs.Count > 0,
+                        "Traffic manager has at least one traffic prefab.", ref warnings);
+                    Warn(player != null && traffic.playerTransform == player.transform,
+                        "Traffic manager references the scene player.", ref warnings);
+                    Warn(streamer != null && traffic.worldStreamer == streamer,
+                        "Traffic manager references the scene WorldStreamer.", ref warnings);
+                }
+
+                PedestrianManager pedestrians = bootstrap.pedestrianManager;
+                Warn(pedestrians != null, "Pedestrian manager component is assigned.", ref warnings);
+                if (pedestrians != null)
+                {
+                    Warn(pedestrians.profile != null, "Pedestrian manager city-life profile is assigned.", ref warnings);
+                    Warn(pedestrians.pedestrianPrefabs != null && pedestrians.pedestrianPrefabs.Count > 0,
+                        "Pedestrian manager has at least one pedestrian prefab.", ref warnings);
+                    Warn(player != null && pedestrians.playerTransform == player.transform,
+                        "Pedestrian manager references the scene player.", ref warnings);
+                }
                 Warn(bootstrap.navMeshStreamer != null, "Runtime NavMesh streamer is assigned.", ref warnings);
                 Warn(bootstrap.titleScreenRoot != null, "Title screen root is assigned; otherwise the scene starts directly in free roam.", ref warnings);
             }
@@ -172,6 +186,47 @@ namespace Karachi.Editor
                 "Audit finished.\nErrors: " + errors + "\nWarnings: " + warnings +
                 "\n\nThis audit does not compile player builds or verify runtime behavior.",
                 errors == 0 ? "Review warnings" : "Fix errors");
+        }
+
+        private static bool HasValidDefaultRendererData(
+            UniversalRenderPipelineAsset asset,
+            out string diagnostic)
+        {
+            diagnostic = "URP asset is null.";
+            if (asset == null) return false;
+
+            var serializedAsset = new SerializedObject(asset);
+            SerializedProperty rendererList = serializedAsset.FindProperty("m_RendererDataList");
+            SerializedProperty defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
+            if (rendererList == null)
+            {
+                diagnostic = "Renderer List property is unavailable.";
+                return false;
+            }
+
+            int selectedIndex = defaultRendererIndex != null ? defaultRendererIndex.intValue : 0;
+            if (rendererList.arraySize == 0)
+            {
+                diagnostic = "Renderer List is empty.";
+                return false;
+            }
+            if (selectedIndex < 0 || selectedIndex >= rendererList.arraySize)
+            {
+                diagnostic = "Default renderer index " + selectedIndex +
+                    " is outside the Renderer List (size " + rendererList.arraySize + ").";
+                return false;
+            }
+
+            ScriptableRendererData selectedRenderer =
+                rendererList.GetArrayElementAtIndex(selectedIndex).objectReferenceValue as ScriptableRendererData;
+            if (selectedRenderer == null)
+            {
+                diagnostic = "Default renderer slot " + selectedIndex + " has no Renderer Data asset.";
+                return false;
+            }
+
+            diagnostic = selectedRenderer.name + " (slot " + selectedIndex + ").";
+            return true;
         }
 
         private static void CheckBuiltInMaterialsUnderUrp(ref int warnings)
