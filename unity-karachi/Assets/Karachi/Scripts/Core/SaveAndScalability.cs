@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Karachi.Core
 {
@@ -114,7 +115,7 @@ namespace Karachi.Core
                 qualityIndex = Mathf.Clamp((int)quality, 0, Mathf.Max(0, QualitySettings.names.Length - 1));
 
             QualitySettings.SetQualityLevel(qualityIndex, true);
-            QualitySettings.shadowDistance = GetShadowDistanceMeters(s.shadows);
+            QualitySettings.shadowDistance = GetShadowDistanceMeters(s.shadows) * GeoProjection.WorldGeoScale;
             QualitySettings.shadows = s.shadows == ShadowPreset.Off ? ShadowQuality.Disable : ShadowQuality.All;
             QualitySettings.shadowResolution = s.shadows switch
             {
@@ -124,6 +125,7 @@ namespace Karachi.Core
                 ShadowPreset.High => ShadowResolution.High,
                 _ => ShadowResolution.Low
             };
+            QualitySettings.shadowCascades = s.shadows == ShadowPreset.High ? 2 : 1;
             QualitySettings.antiAliasing = s.antiAliasing ? 2 : 0;
             QualitySettings.softParticles = s.effects != EffectsPreset.Low;
             QualitySettings.particleRaycastBudget = s.effects switch
@@ -141,12 +143,20 @@ namespace Karachi.Core
                 ViewDistancePreset.Ultra => 1.5f,
                 _ => 0.8f
             };
-            Application.targetFrameRate = s.targetFps > 0 ? s.targetFps : -1;
+            int targetFrameRate = s.targetFps > 0 ? s.targetFps : -1;
+            if (Application.isMobilePlatform && targetFrameRate > 30)
+                targetFrameRate = 30;
+            Application.targetFrameRate = targetFrameRate;
             QualitySettings.vSyncCount = 0;
+
+            float resolutionScale = Mathf.Clamp(s.resolutionScale, 0.55f, 1f);
+            ScalableBufferManager.ResizeBuffers(resolutionScale, resolutionScale);
 
             if (mainCamera != null)
             {
-                mainCamera.farClipPlane = GetViewDistanceMeters(s.viewDistance) + 400f;
+                mainCamera.allowDynamicResolution = resolutionScale < 0.999f;
+                mainCamera.farClipPlane =
+                    GetViewDistanceMeters(s.viewDistance) * GeoProjection.WorldGeoScale + 100f;
             }
         }
     }
@@ -244,6 +254,12 @@ namespace Karachi.Core
                     var fresh = new SaveData();
                     fresh.graphicsQuality = Application.isMobilePlatform ? GraphicsQuality.Medium : GraphicsQuality.High;
                     fresh.graphicsSettings = GraphicsScalabilitySettings.FromPreset(fresh.graphicsQuality);
+                    if (Application.isMobilePlatform)
+                    {
+                        fresh.graphicsSettings.targetFps = 30;
+                        fresh.graphicsSettings.resolutionScale = Mathf.Min(
+                            fresh.graphicsSettings.resolutionScale, 0.80f);
+                    }
                     fresh.Sanitize();
                     return fresh;
                 }
