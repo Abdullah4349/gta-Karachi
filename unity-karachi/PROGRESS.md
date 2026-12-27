@@ -16,11 +16,15 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 |---|---|---|
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
 | Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
-| Stage 2 — Building/world pipeline verification | Not started | Requires Stage 0 approval. |
-| Stage 3 — Environment art and original assets | Not started | Requires Stage 0 approval. |
-| Stage 4 — Player, camera and vehicle feel | Not started | Requires Stage 0 approval. |
-| Stage 5 — Traffic, pedestrians, weather, audio and city life | Not started | Requires Stage 0 approval. |
-| Stage 6 — Performance, platform QA and release hardening | Not started | Requires Stage 0 approval. |
+| Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
+| Stage 3 — Environment art and original assets | Authorized; not started | Original asset production and import/visual validation remain. |
+| Stage 4 — Player, camera and vehicle feel | Authorized; not started | Input architecture is implemented; animation, vehicle tuning and physical validation remain. |
+| Stage 5 — Traffic, pedestrians, weather, audio and city life | Authorized; not started | Runtime connection, pooling, navigation, ambience and original audio remain. |
+| Stage 6 — Performance, platform QA and release hardening | Authorized; not started | Device profiling, optimization, Windows/Android builds and release checks remain. |
+
+## All-stage implementation authorization
+
+The user explicitly authorized proceeding through **all remaining stages** on 2026-12-27 while temporarily away from the PC, with local testing deferred until they return. Work is to proceed sequentially through Stages 1–6, preserving earlier validated world/building/sector work. This authorization permits implementation; it does not permit claiming local Unity compilation, visual inspection, device testing or performance results that have not occurred.
 
 ## Stage 0 completed
 
@@ -513,3 +517,33 @@ No Stage 2 or later work was started.
 - Generate `KarachiWorldScaleValidation.unity`, inspect the new course and verify traversal/collision behavior with a character controller and a suitable test vehicle. Adjust only the ScriptableObject profile if dimensions need calibration.
 - Verify on-foot controls, vehicle enter/exit, boat context, camera look, pause/resume, console, rebind persistence and mobile touch. Then run the existing 657-sector and ScriptableObject checks, Windows Development Build and Android device build.
 - Stage 1 remains **implementation complete, final local validation pending**. Do not start Stage 2 until the user confirms the Stage 1 exit checklist.
+
+
+### Phase 21 — Stage 2 full OSM data and sector-prefab audit tool (implemented remotely; Editor execution pending)
+
+**Purpose:** the earlier sector coverage menu checks prefab coordinate counts, but does not independently compare every sector JSON payload against the manifest or validate every building topology. Added a read-only, full-data audit to close that verification gap before any rebake or production world changes.
+
+**New menu item:** `Tools > Karachi > 9. Audit All OSM Sector Data (Read Only)`
+
+**Checks performed by the tool:**
+- Loads the OSM manifest and verifies its declared total counts against the sum of all sector entries.
+- Iterates every manifest sector and verifies its JSON file exists and deserializes.
+- Checks each payload's embedded sector coordinates against its manifest coordinate.
+- Compares the manifest count against the actual JSON array length for roads, buildings, parks, water, land use, railways, waterways, coastlines and POIs.
+- Checks road/linear feature point counts, finite coordinates and widths.
+- Converts and sanitizes every building geometry, including multipart components and courtyard rings; reports invalid topology with sector and feature index/ID.
+- Checks polygon and POI records for null entries, minimum point counts and finite coordinates.
+- Checks the baked sector prefab set for missing, extra and duplicate coordinates, valid prefab loads and corresponding .meta files.
+- Supports cancellation with a partial report. It is read-only and does not modify JSON, prefabs, scene bindings, meshes or source assets.
+
+**Changed files:**
+- Modified: `Assets/Karachi/Scripts/Editor/BuildingGeometryValidator.cs` (added `KarachiWorldDataAudit` alongside the existing in-memory geometry fixtures).
+- Modified: `PROGRESS.md`.
+
+**Remote source checks:** the modified C# file was re-fetched after commit; brace and parenthesis balances are zero and the audit menu/data-validation/prefab-coverage entry points are present. This is a static text check, not a C# compile.
+
+**Local execution required:** run the new menu item in Unity 6000.7.1f1. The audit can be CPU-intensive because it visits every building feature and validates polygon topology. Let it complete, then provide the Console report if it finds any invalid features. Do not rebake the 657 sector prefabs until the audit identifies what needs correction.
+
+**Preservation:** no source OSM JSON, generated mesh, sector prefab, main scene, streamer binding, building mesh generator or production material was modified. Existing 657-sector work remains intact.
+
+**Stage 2 status:** audit capability implemented; actual 657-sector audit result, geometry visual inspection and Play Mode streaming checks remain pending.
