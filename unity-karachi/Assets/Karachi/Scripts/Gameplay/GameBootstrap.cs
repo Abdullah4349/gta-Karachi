@@ -246,7 +246,7 @@ if (Application.isEditor || Debug.isDebugBuild)
             SaveProgress();
         }
 
-        public void SetWeather(WeatherType weather)
+        public void SetWeather(WeatherMode weather)
         {
             if (CurrentSave == null) CurrentSave = SaveSystem.Load();
             CurrentSave.weather = weather;
