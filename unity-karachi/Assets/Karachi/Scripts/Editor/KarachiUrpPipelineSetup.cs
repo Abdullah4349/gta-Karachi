@@ -200,10 +200,15 @@ namespace Karachi.Editor
                 EditorUtility.SetDirty(asset);
             }
 
-            if (asset.rendererDataList == null || asset.rendererDataList.Length == 0 ||
-                asset.rendererDataList[0] == null)
+            serializedAsset.Update();
+            rendererList = serializedAsset.FindProperty("m_RendererDataList");
+            defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
+            int verifiedDefaultIndex = defaultRendererIndex != null ? defaultRendererIndex.intValue : 0;
+            if (rendererList == null || verifiedDefaultIndex < 0 ||
+                verifiedDefaultIndex >= rendererList.arraySize ||
+                !(rendererList.GetArrayElementAtIndex(verifiedDefaultIndex).objectReferenceValue is ScriptableRendererData))
                 throw new InvalidOperationException(
-                    "Renderer Data reference did not persist in the URP asset's first Renderer List slot.");
+                    "The URP asset's selected default renderer does not reference a valid Renderer Data asset.");
 
             return changed;
         }
