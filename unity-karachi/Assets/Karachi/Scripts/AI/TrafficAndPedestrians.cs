@@ -1,9 +1,12 @@
+using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using Karachi.Core;
 using Karachi.GeoOsm;
 using Karachi.WorldStreaming;
 using UnityEngine;
 using UnityEngine.AI;
+using UnityEngine.Networking;
 
 namespace Karachi.AI
 {
@@ -168,6 +171,7 @@ namespace Karachi.AI
         private float _densityTimer;
         private float _poolMaintenanceTimer;
         private bool _warnedMissingManifest;
+        private Coroutine _graphLoadRoutine;
 
         public int ActiveCount
         {
@@ -206,11 +210,7 @@ namespace Karachi.AI
 
             Vector2Int center = GeoProjection.WorldToSector(playerTransform.position);
             if (center != _lastGraphCenter)
-            {
                 RebuildLocalRoadGraph();
-                SpawnPoolIfNeeded();
-                ReassignPoolToGraph();
-            }
 
             _poolMaintenanceTimer -= Time.deltaTime;
             if (_poolMaintenanceTimer <= 0f)
@@ -236,14 +236,28 @@ namespace Karachi.AI
             _lastGraphCenter = center;
             RoadGraph.Clear();
 
+            if (_graphLoadRoutine != null)
+            {
+                StopCoroutine(_graphLoadRoutine);
+                _graphLoadRoutine = null;
+            }
+
+            if (Application.isEditor)
+            {
+                BuildEditorRoadGraph(center);
+                CompleteGraphRebuild();
+                return;
+            }
+
+            _graphLoadRoutine = StartCoroutine(LoadStreamingRoadGraph(center));
+        }
+
+        private void BuildEditorRoadGraph(Vector2Int center)
+        {
             OsmManifest manifest = GeoJsonLoader.LoadManifest();
             if (manifest == null || manifest.sectors == null)
             {
-                if (!_warnedMissingManifest)
-                {
-                    Debug.LogWarning("[TrafficManager] OSM manifest is unavailable; ambient traffic remains disabled.", this);
-                    _warnedMissingManifest = true;
-                }
+                WarnMissingManifest();
                 return;
             }
 
@@ -251,18 +265,103 @@ namespace Karachi.AI
             for (int i = 0; i < manifest.sectors.Count; i++)
             {
                 OsmManifestSectorEntry entry = manifest.sectors[i];
-                if (entry == null) continue;
-                int unityZ = -entry.sz;
-                if (Mathf.Abs(entry.sx - center.x) > radius ||
-                    Mathf.Abs(unityZ - center.y) > radius)
-                    continue;
+                if (!IsInSectorWindow(entry, center, radius)) continue;
+                RoadGraph.AddOsmRoads(GeoJsonLoader.LoadRoads(entry));
+            }
+        }
 
-                List<OsmRoad> roads = GeoJsonLoader.LoadRoads(entry);
-                RoadGraph.AddOsmRoads(roads);
+        private IEnumerator LoadStreamingRoadGraph(Vector2Int center)
+        {
+            int radius = profile != null ? profile.trafficRoadSectorRadius : 1;
+            string manifestUrl = BuildStreamingUrl("manifest.json");
+            using (UnityWebRequest request = UnityWebRequest.Get(manifestUrl))
+            {
+                yield return request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning("[TrafficManager] Runtime OSM manifest could not be read from StreamingAssets: " + request.error, this);
+                    WarnMissingManifest();
+                    _graphLoadRoutine = null;
+                    yield break;
+                }
+
+                OsmManifest manifest = JsonUtility.FromJson<OsmManifest>(request.downloadHandler.text);
+                if (manifest == null || manifest.sectors == null)
+                {
+                    Debug.LogWarning("[TrafficManager] Runtime OSM manifest is invalid.", this);
+                    _graphLoadRoutine = null;
+                    yield break;
+                }
+
+                for (int i = 0; i < manifest.sectors.Count; i++)
+                {
+                    OsmManifestSectorEntry entry = manifest.sectors[i];
+                    if (!IsInSectorWindow(entry, center, radius)) continue;
+
+                    string sectorUrl = BuildStreamingUrl("sectors/" + entry.sx + "_" + entry.sz + ".json");
+                    using (UnityWebRequest sectorRequest = UnityWebRequest.Get(sectorUrl))
+                    {
+                        yield return sectorRequest.SendWebRequest();
+                        if (sectorRequest.result != UnityWebRequest.Result.Success)
+                        {
+                            Debug.LogWarning("[TrafficManager] Runtime road sector unavailable (" +
+                                entry.sx + "_" + entry.sz + "): " + sectorRequest.error, this);
+                            continue;
+                        }
+
+                        OsmRoadSectorData roadData =
+                            JsonUtility.FromJson<OsmRoadSectorData>(sectorRequest.downloadHandler.text);
+                        if (roadData != null && roadData.roads != null)
+                            RoadGraph.AddOsmRoads(roadData.roads);
+                    }
+
+                    // Spread JSON deserialization across frames to avoid one long sector-crossing hitch.
+                    yield return null;
+                }
             }
 
+            _graphLoadRoutine = null;
+            CompleteGraphRebuild();
+        }
+
+        private static string BuildStreamingUrl(string relativePath)
+        {
+            string root = Application.streamingAssetsPath.TrimEnd('/', '\\');
+            if (!root.Contains("://"))
+                root = "file://" + root.Replace("\\", "/");
+            return root + "/KarachiRoads/" + relativePath;
+        }
+
+        private static bool IsInSectorWindow(OsmManifestSectorEntry entry, Vector2Int center, int radius)
+        {
+            if (entry == null) return false;
+            int unityZ = -entry.sz;
+            return Mathf.Abs(entry.sx - center.x) <= radius &&
+                Mathf.Abs(unityZ - center.y) <= radius;
+        }
+
+        private void CompleteGraphRebuild()
+        {
             if (RoadGraph.Edges.Count == 0)
                 Debug.LogWarning("[TrafficManager] No drivable OSM road edges were found in the local sector window.", this);
+            SpawnPoolIfNeeded();
+            ReassignPoolToGraph();
+        }
+
+        private void WarnMissingManifest()
+        {
+            if (_warnedMissingManifest) return;
+            Debug.LogWarning("[TrafficManager] OSM runtime road data is unavailable; ambient traffic remains disabled.", this);
+            _warnedMissingManifest = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (_graphLoadRoutine != null)
+            {
+                StopCoroutine(_graphLoadRoutine);
+                _graphLoadRoutine = null;
+            }
         }
 
         public void RefreshDensity(float timeOfDay, bool isRaining)
