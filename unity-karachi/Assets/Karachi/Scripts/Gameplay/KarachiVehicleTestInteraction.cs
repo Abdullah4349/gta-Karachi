@@ -1,3 +1,4 @@
+using System.Collections;
 using Karachi.Core;
 using Karachi.Vehicles;
 using UnityEngine;
@@ -23,15 +24,20 @@ namespace Karachi.Gameplay
         [SerializeField] private KarachiCameraRig _cameraRig;
 
         private KarachiVehicleController _vehicle;
+        private bool _sequenceActive;
+        private Transform _doorPivot;
+        private Quaternion _doorClosedRotation;
 
         private void Awake()
         {
             _vehicle = GetComponent<KarachiVehicleController>();
+            _doorPivot = FindDoorPivot(transform);
+            if (_doorPivot != null) _doorClosedRotation = _doorPivot.localRotation;
         }
 
         private void Update()
         {
-            if (!GameStateService.IsGameplayActive || _vehicle == null)
+            if (!GameStateService.IsGameplayActive || _vehicle == null || _sequenceActive)
                 return;
 
             ResolveSceneReferences();
@@ -45,11 +51,7 @@ namespace Karachi.Gameplay
                 bool interactPressed = _player.ConsumeInteractPressed();
                 if (interactPressed)
                 {
-                    _player.ExitVehicle();
-
-                    ResolveSceneReferences();
-                    if (_cameraRig != null)
-                        _cameraRig.SetTarget(_player.InVehicle ? transform : _player.transform);
+                    StartCoroutine(ExitVehicleSequence());
                 }
 
                 return;
@@ -68,12 +70,88 @@ namespace Karachi.Gameplay
             if (!interactPressed)
                 return;
 
-            _player.EnterVehicle(_vehicle);
+            StartCoroutine(EnterVehicleSequence());
+        }
 
-            if (_cameraRig != null)
+
+        private IEnumerator EnterVehicleSequence()
+        {
+            _sequenceActive = true;
+            CharacterController controller = _player.GetComponent<CharacterController>();
+            if (controller != null && controller.enabled) controller.enabled = false;
+            Vector3 doorPosition = transform.position + transform.right * 1.05f;
+            doorPosition.y = _player.transform.position.y;
+            Quaternion facing = Quaternion.LookRotation(-transform.right, Vector3.up);
+            float elapsed = 0f;
+            Vector3 start = _player.transform.position;
+            while (elapsed < 0.28f)
             {
-                _cameraRig.SetTarget(transform);
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / 0.28f);
+                _player.transform.position = Vector3.Lerp(start, doorPosition, t);
+                _player.transform.rotation = Quaternion.Slerp(_player.transform.rotation, facing, t);
+                yield return null;
             }
+            yield return AnimateDoor(true, 0.22f);
+            yield return new WaitForSeconds(0.12f);
+            if (controller != null) controller.enabled = true;
+            _player.EnterVehicle(_vehicle);
+            if (_cameraRig != null) _cameraRig.SetTarget(transform);
+            yield return new WaitForSeconds(0.16f);
+            yield return AnimateDoor(false, 0.2f);
+            _sequenceActive = false;
+        }
+
+        private IEnumerator ExitVehicleSequence()
+        {
+            _sequenceActive = true;
+            yield return AnimateDoor(true, 0.2f);
+            Rigidbody body = _vehicle != null ? _vehicle.GetComponent<Rigidbody>() : null;
+            Vector3 vehicleVelocity = body != null ? body.velocity : Vector3.zero;
+            _player.ExitVehicle();
+            if (_player.InVehicle)
+            {
+                yield return AnimateDoor(false, 0.2f);
+                _sequenceActive = false;
+                yield break;
+            }
+
+            float speed = new Vector3(vehicleVelocity.x, 0f, vehicleVelocity.z).magnitude;
+            if (speed > 6f)
+            {
+                Vector3 impulse = vehicleVelocity * 0.58f + transform.right * 1.2f + Vector3.up * 2.0f;
+                _player.ApplyExternalImpulse(impulse);
+            }
+            if (_cameraRig != null) _cameraRig.SetTarget(_player.transform);
+            yield return new WaitForSeconds(0.12f);
+            yield return AnimateDoor(false, 0.2f);
+            _sequenceActive = false;
+        }
+
+        private IEnumerator AnimateDoor(bool open, float duration)
+        {
+            if (_doorPivot == null) yield break;
+            Quaternion from = _doorPivot.localRotation;
+            Quaternion to = open
+                ? _doorClosedRotation * Quaternion.Euler(0f, -62f, 0f)
+                : _doorClosedRotation;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                _doorPivot.localRotation = Quaternion.Slerp(from, to, Mathf.Clamp01(elapsed / duration));
+                yield return null;
+            }
+            _doorPivot.localRotation = to;
+        }
+
+        private static Transform FindDoorPivot(Transform root)
+        {
+            Transform[] children = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < children.Length; i++)
+                if (children[i] != root && children[i].name.IndexOf("door", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    return children[i];
+            return null;
         }
 
         private void ResolveSceneReferences()
