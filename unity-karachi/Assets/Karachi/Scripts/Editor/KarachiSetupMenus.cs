@@ -303,9 +303,11 @@ namespace Karachi.Editor
             bootstrap.audioManager.engineSource = EnsureAudioSource(bootstrap.transform, "KarachiEngineAudio", true);
             bootstrap.audioManager.sfxSource = EnsureAudioSource(bootstrap.transform, "KarachiSfxAudio", false);
             bootstrap.audioManager.radioSource = EnsureAudioSource(bootstrap.transform, "KarachiRadioAudio", true);
+            bootstrap.audioManager.cityAmbienceSource = EnsureAudioSource(bootstrap.transform, "KarachiCityAmbienceAudio", true);
             bootstrap.audioManager.engineSource.spatialBlend = 0f;
             bootstrap.audioManager.sfxSource.spatialBlend = 0f;
             bootstrap.audioManager.radioSource.spatialBlend = 0f;
+            bootstrap.audioManager.cityAmbienceSource.spatialBlend = 0f;
 
             EditorUtility.SetDirty(profile);
             EditorUtility.SetDirty(bootstrap);
