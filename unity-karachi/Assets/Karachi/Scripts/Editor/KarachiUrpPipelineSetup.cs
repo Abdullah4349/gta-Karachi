@@ -125,6 +125,16 @@ namespace Karachi.Editor
             }
             else
             {
+                if (asset.rendererDataList.Length == 0 || asset.rendererDataList[0] == null)
+                {
+                    ScriptableRendererData rendererData =
+                        asset.LoadBuiltinRendererData(RendererType.UniversalRenderer);
+                    if (rendererData == null)
+                        throw new InvalidOperationException("Existing URP asset has no usable renderer data: " + path);
+                    if (string.IsNullOrEmpty(AssetDatabase.GetAssetPath(rendererData)))
+                        AssetDatabase.AddObjectToAsset(rendererData, asset);
+                }
+
                 ConfigureAsset(asset, preset);
             }
 
