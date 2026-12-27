@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 91b210155e2e7bd64163a5788a98e502b0116cb5  
+**Audited HEAD:** 7fbfde042caeb0dbaa9d492c47573b2c86f884b4  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -493,7 +493,10 @@ No Stage 2 or later work was started.
 
 **Files changed in this phase**
 - Modified: `Assets/Karachi/Scripts/Core/KarachiInputService.cs`
+- Modified: `Assets/Karachi/Scripts/Core/KarachiTypes.cs`
 - Modified: `Assets/Karachi/Scripts/Gameplay/PlayerController.cs`
+- Modified: `Assets/Karachi/Scripts/Gameplay/KarachiVehicleTestInteraction.cs`
+- Modified: `Assets/Karachi/Scripts/UI/KarachiUiControllers.cs`
 - Modified: `Assets/Karachi/Scripts/Editor/KarachiStage1FoundationTools.cs`
 - Added: `Assets/Karachi/Scripts/Core/KarachiFoundationTestProfileSO.cs`
 - Modified: `PROGRESS.md`
@@ -501,7 +504,7 @@ No Stage 2 or later work was started.
 **Source-level checks performed remotely**
 - Re-read the bootstrap and confirmed `GameBootstrap.SetGraphicsQuality(GraphicsQuality)` exists and matches the current pause-menu and development-console call sites.
 - Re-read the Editor fixture tool and confirmed the current source calls the Unity 6.7 API `EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()` with the required final `To` suffix.
-- Confirmed vehicle entry/exit changes the active input context and that existing touch controls continue to target the player, car adapter and boat adapter.
+- Confirmed vehicle entry/exit changes the active input context, touch controls continue to target the player/car/boat adapters, and the new touch-interact edge is consumed by the nearby-vehicle interaction component.
 - No scene, prefab, sector manifest, sector binding, building mesh, production material, package manifest or package lock file was modified.
 
 **Validation boundary and remaining Stage 1 exit gate**
