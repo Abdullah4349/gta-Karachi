@@ -15,35 +15,11 @@ namespace Karachi.Core
         public string description;
     }
 
-    public struct MissionSeed
-    {
-        public string id;
-        public string title;
-        public MissionCategory category;
-        public DistrictId district;
-        public int reward;
-        public float timeLimit;
-        public VehicleId recommendedVehicle;
-        public string description;
-        public MissionCheckpointDef[] checkpoints;
-    }
-
     /// <summary>
-    /// Exact Greater Karachi city seed data ported from cityConfig.ts, geoCoords.ts, and missions.ts.
-    /// Used by KarachiAssetGeneratorMenu to materialize ScriptableObjects and by runtime fallbacks.
+    /// Original Greater Karachi city seed data used to materialize district, neighborhood, NPC, landmark, and respawn assets.
     /// </summary>
     public static class KarachiCityDataDefaults
     {
-        private static MissionCheckpointDef Cp(double lat, double lng, string label, float radius = 10f) =>
-            new MissionCheckpointDef
-            {
-                lat = lat,
-                lng = lng,
-                unityPosition = GeoProjection.Wgs84ToUnity(lat, lng),
-                label = label,
-                radius = radius
-            };
-
         private static KarachiNeighborhoodDef Nb(
             string id, string name, string urdu, KarachiZoneGroup group,
             double lat, double lng, float density, float avgH, float maxH, string style) =>
@@ -125,9 +101,8 @@ namespace Karachi.Core
                 shirtColor = new Color(0.95f, 0.93f, 0.88f),
                 lines = new[] {
                     "Assalam-o-Alaikum bhai! Real Karachi streets are wide open now — grab the Mehran and head down Preedy Street.",
-                    "Burns Road food deliveries pay fast rupees if you know the turns."
+                    "Burns Road smells incredible in the evening—take a slow drive through the food street."
                 },
-                missionId = "story_chai_run"
             },
             new NpcContactDef
             {
@@ -140,10 +115,9 @@ namespace Karachi.Core
                 headingRad = GeoProjection.HeadingFromThree(Mathf.PI * 0.4f),
                 shirtColor = new Color(0.15f, 0.37f, 0.52f),
                 lines = new[] {
-                    "Need a Honda Civic or W-11 Mini Bus? Check the Garage once you save enough PKR.",
+                    "Keep your tyres and suspension checked; the roads around Saddar can be rough.",
                     "Teen Talwar down Clifton Road is a smooth cruise right now."
                 },
-                missionId = "delivery_burns_food"
             },
             new NpcContactDef
             {
@@ -157,9 +131,8 @@ namespace Karachi.Core
                 shirtColor = new Color(0.78f, 0.29f, 0.19f),
                 lines = new[] {
                     "Shahrah-e-Faisal stretches straight out toward Karsaz and Drigh Road!",
-                    "Try our expressway sprint challenge for a Rs. 5,500 bonus."
+                    "Evening traffic builds near Nursery and Baloch Colony; plan your turns carefully."
                 },
-                missionId = "challenge_shahrah_sprint"
             },
             new NpcContactDef
             {
@@ -174,22 +147,7 @@ namespace Karachi.Core
                 lines = new[] {
                     "Cargo just cleared Native Jetty. Take it across Mai Kolachi toward Clifton and Shahrah-e-Faisal."
                 },
-                missionId = "delivery_port_cargo"
             }
-        };
-
-        public static CashPickupDef[] GetCashPickups() => new[]
-        {
-            new CashPickupDef { id = "pk_1", lat = 24.8632, lng = 67.0294, unityPosition = GeoProjection.Wgs84ToUnity(24.8632, 67.0294, 0.8f), amount = 750 },
-            new CashPickupDef { id = "pk_2", lat = 24.8548, lng = 67.0274, unityPosition = GeoProjection.Wgs84ToUnity(24.8548, 67.0274, 0.8f), amount = 750 },
-            new CashPickupDef { id = "pk_3", lat = 24.8554, lng = 67.0196, unityPosition = GeoProjection.Wgs84ToUnity(24.8554, 67.0196, 0.8f), amount = 1000 },
-            new CashPickupDef { id = "pk_4", lat = 24.8726, lng = 67.0398, unityPosition = GeoProjection.Wgs84ToUnity(24.8726, 67.0398, 0.8f), amount = 1500 },
-            new CashPickupDef { id = "pk_5", lat = 24.8655, lng = 67.0752, unityPosition = GeoProjection.Wgs84ToUnity(24.8655, 67.0752, 0.8f), amount = 1250 },
-            new CashPickupDef { id = "pk_6", lat = 24.8286, lng = 67.0334, unityPosition = GeoProjection.Wgs84ToUnity(24.8286, 67.0334, 0.8f), amount = 1200 },
-            new CashPickupDef { id = "pk_7", lat = 24.7942, lng = 67.0372, unityPosition = GeoProjection.Wgs84ToUnity(24.7942, 67.0372, 0.8f), amount = 1500 },
-            new CashPickupDef { id = "pk_8", lat = 24.8300, lng = 66.9862, unityPosition = GeoProjection.Wgs84ToUnity(24.8300, 66.9862, 0.8f), amount = 1500 },
-            new CashPickupDef { id = "pk_9", lat = 24.8726, lng = 66.9956, unityPosition = GeoProjection.Wgs84ToUnity(24.8726, 66.9956, 0.8f), amount = 1000 },
-            new CashPickupDef { id = "pk_10", lat = 24.8495, lng = 66.9971, unityPosition = GeoProjection.Wgs84ToUnity(24.8495, 66.9971, 0.8f), amount = 900 }
         };
 
         public static MapLandmarkDef[] GetLandmarks() => new[]
@@ -208,26 +166,6 @@ namespace Karachi.Core
             new MapLandmarkDef { label = "LYARI", lat = 24.8726, lng = 66.9956, unityPosition = GeoProjection.Wgs84ToUnity(24.8726, 66.9956) }
         };
 
-        public static StuntJumpDef[] GetStuntJumps() => new[]
-        {
-            new StuntJumpDef { id = "stunt_seaview", name = "Sea View Launch", lat = 24.7945, lng = 67.0355, unityPosition = GeoProjection.Wgs84ToUnity(24.7945, 67.0355), headingRad = GeoProjection.HeadingFromThree(Mathf.PI * 0.45f), reward = 1800 },
-            new StuntJumpDef { id = "stunt_shahrah", name = "Nursery Overpass Ramp", lat = 24.8634, lng = 67.0692, unityPosition = GeoProjection.Wgs84ToUnity(24.8634, 67.0692), headingRad = GeoProjection.HeadingFromThree(Mathf.PI * 0.44f), reward = 2200 },
-            new StuntJumpDef { id = "stunt_karsaz", name = "Karsaz Boulevard Jump", lat = 24.8682, lng = 67.0825, unityPosition = GeoProjection.Wgs84ToUnity(24.8682, 67.0825), headingRad = GeoProjection.HeadingFromThree(Mathf.PI * 0.42f), reward = 2400 },
-            new StuntJumpDef { id = "stunt_port", name = "Native Jetty Crane Leap", lat = 24.8355, lng = 66.9915, unityPosition = GeoProjection.Wgs84ToUnity(24.8355, 66.9915), headingRad = GeoProjection.HeadingFromThree(Mathf.PI * 0.92f), reward = 2000 },
-            new StuntJumpDef { id = "stunt_mazar", name = "Mazar Terrace Jump", lat = 24.8712, lng = 67.0372, unityPosition = GeoProjection.Wgs84ToUnity(24.8712, 67.0372), headingRad = GeoProjection.HeadingFromThree(0.25f), reward = 1900 },
-            new StuntJumpDef { id = "stunt_burns", name = "Fresco Street Boost", lat = 24.8568, lng = 67.0205, unityPosition = GeoProjection.Wgs84ToUnity(24.8568, 67.0205), headingRad = GeoProjection.HeadingFromThree(-Mathf.PI * 0.35f), reward = 1750 }
-        };
-
-        public static SpeedTrapDef[] GetSpeedTraps() => new[]
-        {
-            new SpeedTrapDef { id = "trap_shahrah_1", name = "Shahrah Nursery Cam", lat = 24.8618, lng = 67.0612, unityPosition = GeoProjection.Wgs84ToUnity(24.8618, 67.0612), targetKmh = 95f, reward = 900 },
-            new SpeedTrapDef { id = "trap_shahrah_2", name = "Baloch Colony Radar", lat = 24.8655, lng = 67.0752, unityPosition = GeoProjection.Wgs84ToUnity(24.8655, 67.0752), targetKmh = 110f, reward = 1200 },
-            new SpeedTrapDef { id = "trap_seaview", name = "Edhi Ave Beach Cam", lat = 24.7950, lng = 67.0410, unityPosition = GeoProjection.Wgs84ToUnity(24.7950, 67.0410), targetKmh = 90f, reward = 950 },
-            new SpeedTrapDef { id = "trap_clifton", name = "Teen Talwar Radar", lat = 24.8286, lng = 67.0332, unityPosition = GeoProjection.Wgs84ToUnity(24.8286, 67.0332), targetKmh = 85f, reward = 850 },
-            new SpeedTrapDef { id = "trap_majinnah", name = "M.A. Jinnah Speed Cam", lat = 24.8618, lng = 67.0180, unityPosition = GeoProjection.Wgs84ToUnity(24.8618, 67.0180), targetKmh = 75f, reward = 750 },
-            new SpeedTrapDef { id = "trap_port", name = "Mai Kolachi Express Cam", lat = 24.8365, lng = 67.0010, unityPosition = GeoProjection.Wgs84ToUnity(24.8365, 67.0010), targetKmh = 95f, reward = 1000 }
-        };
-
         public static RespawnPointDef[] GetHospitalRespawns() => new[]
         {
             new RespawnPointDef { id = "hosp_jpmc", name = "Jinnah Postgraduate Hospital", lat = 24.8522, lng = 67.0442, unityPosition = GeoProjection.Wgs84ToUnity(24.8522, 67.0442), headingRad = GeoProjection.HeadingFromThree(0f) },
@@ -242,113 +180,6 @@ namespace Karachi.Core
             new RespawnPointDef { id = "thana_tipu", name = "Shahrah-e-Faisal Thana", lat = 24.8635, lng = 67.0685, unityPosition = GeoProjection.Wgs84ToUnity(24.8635, 67.0685), headingRad = GeoProjection.HeadingFromThree(Mathf.PI * 0.5f) }
         };
 
-        public static MissionSeed[] GetMissionSeeds() => new[]
-        {
-            new MissionSeed
-            {
-                id = "story_chai_run",
-                title = "Chai Run at Saddar",
-                category = MissionCategory.Story,
-                district = DistrictId.Saddar,
-                reward = 3500,
-                timeLimit = 90f,
-                recommendedVehicle = VehicleId.Mehran,
-                description = "Pick up fresh chai near Empress Market and weave across Zaibunnisa Street to Burns Road.",
-                checkpoints = new[] {
-                    Cp(24.8615, 67.0289, "Empress Market"),
-                    Cp(24.8632, 67.0294, "M.A. Jinnah North"),
-                    Cp(24.8599, 67.0165, "Urdu Bazaar Turn"),
-                    Cp(24.8578, 67.0185, "Burns Road Fresco")
-                }
-            },
-            new MissionSeed
-            {
-                id = "story_mazar_dusk",
-                title = "Mazar-e-Quaid Procession",
-                category = MissionCategory.Story,
-                district = DistrictId.Mazar,
-                reward = 5000,
-                timeLimit = 110f,
-                recommendedVehicle = VehicleId.Corolla,
-                description = "Cruise from Metropole down Shahrah-e-Faisal and Shahrah-e-Qaideen to Mazar-e-Quaid.",
-                checkpoints = new[] {
-                    Cp(24.8512, 67.0316, "Metropole Hotel"),
-                    Cp(24.8568, 67.0518, "FTC Flyover"),
-                    Cp(24.8614, 67.0630, "Nursery Turn"),
-                    Cp(24.8754, 67.0409, "Mazar-e-Quaid Plaza", 14f)
-                }
-            },
-            new MissionSeed
-            {
-                id = "delivery_burns_food",
-                title = "Burns Road BBQ Express",
-                category = MissionCategory.Delivery,
-                district = DistrictId.BurnsRoad,
-                reward = 4200,
-                timeLimit = 115f,
-                recommendedVehicle = VehicleId.Qingqi,
-                description = "Rush piping-hot biryani from Burns Road past Metropole & Teen Talwar straight to Sea View.",
-                checkpoints = new[] {
-                    Cp(24.8554, 67.0196, "Food Order Pickup"),
-                    Cp(24.8505, 67.0270, "Metropole Junction", 16f),
-                    Cp(24.8286, 67.0328, "Teen Talwar", 16f),
-                    Cp(24.7942, 67.0372, "Sea View Drop-off", 14f)
-                }
-            },
-            new MissionSeed
-            {
-                id = "delivery_port_cargo",
-                title = "Karachi Port Courier",
-                category = MissionCategory.Delivery,
-                district = DistrictId.Port,
-                reward = 6500,
-                timeLimit = 140f,
-                recommendedVehicle = VehicleId.Bus,
-                description = "Transport urgent dockyard manifests from Native Jetty across Mai Kolachi to Clifton and FTC.",
-                checkpoints = new[] {
-                    Cp(24.8390, 66.9945, "Native Jetty Gate", 14f),
-                    Cp(24.8330, 67.0225, "Mai Kolachi Bridge", 14f),
-                    Cp(24.8286, 67.0328, "Teen Talwar", 16f),
-                    Cp(24.8322, 67.0558, "Submarine Chowk", 16f),
-                    Cp(24.8568, 67.0518, "FTC Expressway", 14f)
-                }
-            },
-            new MissionSeed
-            {
-                id = "challenge_shahrah_sprint",
-                title = "Shahrah-e-Faisal Sprint",
-                category = MissionCategory.Challenge,
-                district = DistrictId.Shahrah,
-                reward = 5500,
-                timeLimit = 110f,
-                recommendedVehicle = VehicleId.Civic,
-                description = "High-speed highway sprint from Nursery past Karsaz and Stadium Road to Hassan Square.",
-                checkpoints = new[] {
-                    Cp(24.8614, 67.0630, "Nursery Start", 14f),
-                    Cp(24.8712, 67.0908, "Karsaz Junction", 14f),
-                    Cp(24.8902, 67.0752, "National Stadium", 12f),
-                    Cp(24.8962, 67.0715, "Hassan Square", 14f),
-                    Cp(24.8794, 67.0432, "Guru Mandir Finish", 16f)
-                }
-            },
-            new MissionSeed
-            {
-                id = "challenge_seaview_drift",
-                title = "Sea View Coastal Circuit",
-                category = MissionCategory.Challenge,
-                district = DistrictId.Clifton,
-                reward = 6000,
-                timeLimit = 130f,
-                recommendedVehicle = VehicleId.Yamaha,
-                description = "Blast along the curved Arabian Sea Marine Drive from Boat Basin past Sea View into DHA.",
-                checkpoints = new[] {
-                    Cp(24.8148, 66.9990, "Boat Basin West", 12f),
-                    Cp(24.8086, 67.0165, "Clifton Block 2"),
-                    Cp(24.7942, 67.0372, "Sea View Main", 12f),
-                    Cp(24.7832, 67.0545, "DHA Phase 6 Coast", 12f),
-                    Cp(24.8058, 67.0612, "DHA Sunset Blvd", 12f)
-                }
-            }
-        };
+
     }
 }
