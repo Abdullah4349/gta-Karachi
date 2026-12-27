@@ -53,10 +53,11 @@ namespace Karachi.Gameplay
                 CurrentSave.graphicsSettings,
                 mainCamera);
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (GetComponent<KarachiDevelopmentConsole>() == null)
-                gameObject.AddComponent<KarachiDevelopmentConsole>();
-#endif
+if (Application.isEditor || Debug.isDebugBuild)
+            {
+                if (GetComponent<KarachiDevelopmentConsole>() == null)
+                    gameObject.AddComponent<KarachiDevelopmentConsole>();
+            }
 
             if (skyController != null)
             {
@@ -122,6 +123,26 @@ namespace Karachi.Gameplay
         {
             if (paused) GameStateService.Pause();
             else GameStateService.Resume();
+        }
+
+        public void SetGraphicsQuality(GraphicsQuality quality)
+        {
+            if (!Enum.IsDefined(typeof(GraphicsQuality), quality))
+            {
+                Debug.LogWarning("[GameBootstrap] Ignored an invalid graphics quality value.", this);
+                return;
+            }
+
+            if (CurrentSave == null)
+                CurrentSave = SaveSystem.Load();
+
+            CurrentSave.graphicsQuality = quality;
+            CurrentSave.graphicsSettings = GraphicsScalabilitySettings.FromPreset(quality);
+            ScalabilityManager.ApplyToUnity(
+                CurrentSave.graphicsQuality,
+                CurrentSave.graphicsSettings,
+                mainCamera);
+            SaveProgress();
         }
 
         public void SaveProgress()

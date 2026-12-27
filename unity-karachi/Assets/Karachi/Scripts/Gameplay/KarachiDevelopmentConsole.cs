@@ -1,4 +1,3 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System;
 using System.Collections.Generic;
 using Karachi.Core;
@@ -21,6 +20,17 @@ namespace Karachi.Gameplay
         private Vector2 _scroll;
 
         private const int MaxLines = 80;
+
+        private void Awake()
+        {
+            // The component is only attached in the Editor or a Development Build.
+            // Keep a second runtime guard in case it is added manually to a release scene.
+            if (!Application.isEditor && !Debug.isDebugBuild)
+            {
+                enabled = false;
+                Destroy(this);
+            }
+        }
 
         private void Update()
         {
@@ -230,4 +240,3 @@ namespace Karachi.Gameplay
         }
     }
 }
-#endif

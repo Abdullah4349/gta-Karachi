@@ -355,8 +355,8 @@ The user confirms that the ScriptableObject reference verification and `Karachi_
 
 ### Phase 14 — Development console and world-scale fixture (implemented; generated scene and runtime tests deferred)
 
-- Added an Editor/Development-Build-only console toggled by F2. It pauses gameplay while open, preserves/restores cursor state, and supports `help`, `status`, `clear`, `save`, `quality`, `time` and `weather` commands. The time/weather commands report unavailable when the optional sky controller is not assigned.
-- Wired the console to the bootstrap only under `UNITY_EDITOR || DEVELOPMENT_BUILD`; it is not compiled into ordinary release builds.
+- Added a console toggled by F2 that is only instantiated and active in the Editor or a Development Build (runtime-gated). It pauses gameplay while open, preserves/restores cursor state, and supports `help`, `status`, `clear`, `save`, `quality`, `time` and `weather` commands. The time/weather commands report unavailable when the optional sky controller is not assigned.
+- Wired the console to the bootstrap only when `Application.isEditor || Debug.isDebugBuild`; it is not instantiated in ordinary release builds. The component has a second runtime self-guard.
 - Added an Editor menu to generate a separate world-scale calibration scene with a 7m two-lane street, sidewalks, 1m cube, 1.8m human proxy, 1.15m x 2.1m doorway, 4.2m passenger-car envelope, 9m bus envelope and 12m building reference. The generated scene is saved under `Assets/Karachi/Tests/` and does not alter `Karachi_Main`.
 - Added an Editor configuration check that verifies the active physical-layer collision pairs and the presence of Low/Medium/High/Ultra Unity quality levels.
 - These are tools/fixtures only; no generated scale scene or test objects are added to the main game scene.
@@ -398,7 +398,23 @@ The Stage 1 implementation pass is now complete for the current project configur
 4. Run the existing sector streaming cycle test and the ScriptableObject reference verification. Confirm the main scene retains all 657 sector bindings and no missing scripts.
 5. In `Karachi_Main`, verify startup, mouse look, on-foot movement, vehicle entry/exit, driving, camera cycling, pause/resume, audio settings, quality switching, save persistence and no mission/reward UI. Test keyboard and any available gamepad.
 6. Rebind controls, reset at least one binding, restart the Editor/player and confirm saved bindings persist. Confirm the controls guide and vehicle prompt show the remapped key.
-7. In Editor/Development Build, test F2 console commands (`help`, `status`, `save`, `quality`, and where a sky controller is assigned, `time` and `weather`). Confirm the console is absent from a non-development release build.
+7. In Editor/Development Build, test F2 console commands (`help`, `status`, `save`, `quality`, and where a sky controller is assigned, `time` and `weather`). Confirm the console is not instantiated or active in a non-development release build.
 8. Produce a Windows Development Build, then an Android Development Build and test on-device. Check startup, input/touch, rendering quality, world streaming, vehicle physics, memory/performance and save data.
 
 **Validation status:** pending. Latest edits have been committed remotely but have not been compiled or run in the local Unity Editor. No Windows or Android build has been produced for this implementation pass.
+
+
+### Phase 16 — Restore graphics-quality API and remove deprecated build symbol (implemented; Editor compile pending)
+
+**Compile errors fixed in source:**
+- Added GameBootstrap.SetGraphicsQuality(GraphicsQuality), matching both existing call sites in the pause-menu settings and developer console.
+- The method validates the enum value, updates the save's selected quality, regenerates the matching scalability preset, applies the preset through ScalabilityManager, and persists the updated save.
+
+**Unity 6.7 diagnostic cleanup:**
+- Removed DEVELOPMENT_BUILD from all three reported source locations.
+- The bootstrap now adds the developer console only when Application.isEditor || Debug.isDebugBuild.
+- The developer-console component has a runtime self-guard in case it is manually added to a non-development release scene.
+- The camera menu uses the runtime console-open flag without a deprecated preprocessor check.
+- The progress log now describes runtime instantiation/activation rather than claiming the console source is excluded at compile time.
+
+**Validation boundary:** source changes are committed, but Unity compilation and the Editor Console have not yet been rechecked locally. The user must pull the new commit and report the resulting Console output. No Play Mode, Windows build or Android build is claimed.

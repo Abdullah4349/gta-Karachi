@@ -250,9 +250,7 @@ namespace Karachi.Gameplay
 
         private void OnGUI()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            if (KarachiInputService.IsDeveloperConsoleOpen) return;
-#endif
+if (KarachiInputService.IsDeveloperConsoleOpen) return;
             if (IsPaused)
             {
                 DrawPauseMenu();
