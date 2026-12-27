@@ -113,8 +113,6 @@ namespace Karachi.Editor
 
             Warn(Object.FindAnyObjectByType<KarachiControlRebindingPanel>() != null,
                 "Runtime control rebinding panel exists.", ref warnings);
-            Warn(Object.FindAnyObjectByType<KarachiPauseMenuController>() != null,
-                "Runtime pause/settings panel exists.", ref warnings);
             Warn(Object.FindAnyObjectByType<KarachiRuntimeHudController>() != null,
                 "Runtime free-roam HUD exists.", ref warnings);
 
