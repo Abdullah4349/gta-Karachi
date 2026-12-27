@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 52116c4e65f37afbffbe93ded80d648a10d55949  
+**Audited HEAD:** 490e60601ac6b4eb6c9e71566a196a53ede169a3  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -17,9 +17,9 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
 | Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
 | Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
-| Stage 3 — Environment art and original assets | In progress — facade detail pass, seven-prefab street prop kit and three original animated pedestrian prefab generators implemented; generated assets/visual review and vehicle assets pending | Original procedural pedestrian models use NavMeshAgent and limb animation; player/traffic vehicle art remains. |
+| Stage 3 — Environment art and original assets | In progress — facade detail pass, seven-prefab street prop kit, three original animated pedestrian prefab generators and four original ambient traffic vehicle prefab generators implemented; generated assets/visual review and vehicle assets pending | Original procedural pedestrian models use NavMeshAgent and limb animation; player/traffic vehicle art remains. |
 | Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
-| Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian pools, runtime NavMesh streaming and scene setup implemented; traffic models/audio assets and local validation pending | Pedestrian factory and NavMesh updater are committed; run their Editor menus before enabling the population. |
+| Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian pools, runtime NavMesh streaming and scene setup implemented; audio clips, scale-safe traffic activation and local validation pending | Pedestrian factory and NavMesh updater are committed; run their Editor menus before enabling the population. |
 | Stage 6 — Performance, platform QA and release hardening | In progress — Android road-data packaging and streaming/collision/quality budgets implemented; builds and profiling pending | Must run Windows and Android Development builds, verify streaming data, profile representative devices, and complete release checks. |
 
 ## All-stage implementation authorization
@@ -739,3 +739,20 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Limitations:** the factory is committed but Unity-generated pedestrian mesh/material/prefab assets do not exist until the user runs the menu. NavMeshSurface is built at runtime around loaded Ground-layer OSM road meshes; no sidewalk mesh has been generated yet, so pedestrians will initially use the available road surface NavMesh rather than dedicated footpaths. This needs visual and safety review. No NavMesh bake, agent path test, Play Mode test or Android test has been run remotely.
+
+
+### Phase 28 — Stage 3 original ambient traffic vehicle models (factory implemented; prefab generation/scale review pending)
+
+- Added an Editor factory menu: `Tools > Karachi > Stage 3 > Generate Original Traffic Vehicles`.
+- The factory creates four original low-poly traffic vehicle prefabs: compact sedan, microbus, auto-rickshaw and motorcycle. Each uses custom mesh geometry, separate paint/glass/trim/light/rubber materials, root rigidbody and approximate collision bounds.
+- Added TrafficWheelAnimator and connected it to TrafficAgent so the wheel visuals rotate from the ambient road-following speed.
+- The generated models are authored in metre-sized local space and saved under Assets/Karachi/Prefabs/Traffic. The Stage 5 setup menu discovers prefabs in that folder and assigns them to TrafficManager.
+- Traffic obstacle braking now includes the Traffic layer so pooled agents can react to other ambient vehicles.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Editor/KarachiTrafficVehicleFactory.cs
+- Added: Assets/Karachi/Scripts/AI/TrafficWheelAnimator.cs
+- Modified: Assets/Karachi/Scripts/AI/TrafficAndPedestrians.cs
+- Modified: PROGRESS.md.
+
+**Scale gate:** these ambient vehicles are full-size source models. Do not treat the 0.20 projected-road scale as validated. The world-scale comparison fixture must be inspected before enabling the traffic population in the main scene; otherwise full-size vehicles may not fit the currently projected road widths. No generated prefab files exist until the Editor factory is run.
