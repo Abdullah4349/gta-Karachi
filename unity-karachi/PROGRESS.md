@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 70a9a9633204a6d7ebb217fc86a55a7f373d9025  
+**Audited HEAD:** 34390b20248a119d559ac8d23bf079f74c04df77  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -1034,10 +1034,10 @@ No Stage 2 or later work was started.
 ### Phase 45 — Stage 6 project identity release checks
 
 - The current Player Settings still contain Unity defaults: companyName is DefaultCompany, productName is unity-karachi and the Android application identifier is not configured explicitly.
-- These values are not safe to invent for a release. The release audit now warns if the product name is not Karachi Streets, the company/developer name remains DefaultCompany, or the Android identifier is empty/uses the Unity default.
+- These values are not safe to invent for a release. Added Tools > Karachi > Stage 6 > Set Product Name to Karachi Streets, which sets the known game title only. The release audit warns if the product name is not Karachi Streets, the company/developer name remains DefaultCompany, or the Android identifier is empty/uses the Unity default.
 - Before store distribution, the owner must choose a developer/company display name and a reverse-domain Android package identifier they control. Windows build can be generated for local testing before that final identity decision.
 
-**Changed file:** Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs.
+**Changed files:** Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs; Assets/Karachi/Scripts/Editor/KarachiProjectIdentitySetup.cs.
 
 **Release boundary:** product/company/package identity remains a user decision; it is intentionally not filled with a fabricated legal identity or an arbitrary bundle ID.
 
