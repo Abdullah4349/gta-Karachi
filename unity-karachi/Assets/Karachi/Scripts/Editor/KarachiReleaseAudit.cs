@@ -60,6 +60,7 @@ namespace Karachi.Editor
                 Warn(bootstrap.trafficManager != null, "Traffic manager is assigned.", ref warnings);
                 Warn(bootstrap.pedestrianManager != null, "Pedestrian manager is assigned.", ref warnings);
                 Warn(bootstrap.navMeshStreamer != null, "Runtime NavMesh streamer is assigned.", ref warnings);
+                Warn(bootstrap.titleScreenRoot != null, "Title screen root is assigned; otherwise the scene starts directly in free roam.", ref warnings);
             }
 
             if (streamer != null)
@@ -115,6 +116,8 @@ namespace Karachi.Editor
                 "Runtime control rebinding panel exists.", ref warnings);
             Warn(Object.FindAnyObjectByType<KarachiRuntimeHudController>() != null,
                 "Runtime free-roam HUD exists.", ref warnings);
+            Warn(Object.FindAnyObjectByType<KarachiTitleScreenController>() != null,
+                "Runtime title-screen controller exists.", ref warnings);
 
             CheckPrefabFolder("Assets/Karachi/Prefabs/PlayerVehicles", "Player vehicle prefabs", ref warnings);
             CheckPrefabFolder("Assets/Karachi/Prefabs/Characters", "Player avatar prefabs", ref warnings);
