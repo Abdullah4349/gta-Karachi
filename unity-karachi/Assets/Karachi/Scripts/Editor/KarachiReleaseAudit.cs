@@ -44,7 +44,7 @@ namespace Karachi.Editor
             PlayerController[] players = Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
             WorldStreamer[] streamers = Object.FindObjectsByType<WorldStreamer>(FindObjectsSortMode.None);
 
-            Check(bootstraps.Length == 1, "Exactly one GameBootstrap exists in Karachi_Main.", ref errors);
+            Warn(bootstraps.Length == 1, "Exactly one GameBootstrap exists in Karachi_Main.", ref errors);
             Check(players.Length == 1, "Exactly one PlayerController exists in Karachi_Main.", ref errors);
             Check(streamers.Length == 1, "Exactly one WorldStreamer exists in Karachi_Main.", ref errors);
 
@@ -58,30 +58,30 @@ namespace Karachi.Editor
                 Check(bootstrap.worldStreamer == streamer, "GameBootstrap references the scene WorldStreamer.", ref errors);
                 Check(bootstrap.mainCamera != null, "GameBootstrap has a main camera assigned.", ref errors);
                 Check(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
-                Check(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
-                Check(bootstrap.trafficManager != null, "Traffic manager is assigned.", ref warnings);
-                Check(bootstrap.pedestrianManager != null, "Pedestrian manager is assigned.", ref warnings);
-                Check(bootstrap.navMeshStreamer != null, "Runtime NavMesh streamer is assigned.", ref warnings);
+                Warn(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
+                Warn(bootstrap.trafficManager != null, "Traffic manager is assigned.", ref warnings);
+                Warn(bootstrap.pedestrianManager != null, "Pedestrian manager is assigned.", ref warnings);
+                Warn(bootstrap.navMeshStreamer != null, "Runtime NavMesh streamer is assigned.", ref warnings);
             }
 
             if (streamer != null)
             {
-                Check(streamer.playerTransform == null || streamer.playerTransform == player.transform,
+                Warn(streamer.playerTransform == null || streamer.playerTransform == player.transform,
                     "WorldStreamer player reference is either assigned to the scene player or awaiting bootstrap wiring.", ref warnings);
-                Check(streamer.streamingProfile != null, "World streaming profile is assigned.", ref warnings);
+                Warn(streamer.streamingProfile != null, "World streaming profile is assigned.", ref warnings);
             }
 
-            Check(Mathf.Abs(Time.fixedDeltaTime - 0.02f) < 0.0001f,
+            Warn(Mathf.Abs(Time.fixedDeltaTime - 0.02f) < 0.0001f,
                 "Physics fixed timestep is 0.02 seconds.", ref errors);
             Check(LayerMask.NameToLayer("Ground") >= 0, "Ground physics layer exists.", ref errors);
             Check(LayerMask.NameToLayer("Buildings") >= 0, "Buildings physics layer exists.", ref errors);
             Check(LayerMask.NameToLayer("Vehicles") >= 0, "Vehicles physics layer exists.", ref errors);
             Check(LayerMask.NameToLayer("Traffic") >= 0, "Traffic physics layer exists.", ref warnings);
-            Check(LayerMask.NameToLayer("NPC") >= 0, "NPC physics layer exists.", ref warnings);
+            Warn(LayerMask.NameToLayer("NPC") >= 0, "NPC physics layer exists.", ref warnings);
 
             string[] qualityNames = QualitySettings.names;
             foreach (string expected in new[] { "Low", "Medium", "High", "Ultra" })
-                Check(qualityNames.Contains(expected), "Quality level '" + expected + "' exists.", ref errors);
+                Warn(qualityNames.Contains(expected), "Quality level '" + expected + "' exists.", ref errors);
 
             bool inputWasInitialized = KarachiInputService.IsInitialized;
             bool inputValid = KarachiInputService.VerifyActionMaps(out string inputReport);
@@ -97,19 +97,19 @@ namespace Karachi.Editor
             Check(AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
                 "Assets/Karachi/ScriptableObjects/Player/KarachiPlayerMovementProfile.asset") != null,
                 "Player movement profile asset exists (run the Stage 4 setup menu if missing).", ref warnings);
-            Check(AssetDatabase.LoadAssetAtPath<CityLifeProfileSO>(
+            Warn(AssetDatabase.LoadAssetAtPath<CityLifeProfileSO>(
                 "Assets/Karachi/ScriptableObjects/CityLife/KarachiCityLifeProfile.asset") != null,
                 "City-life profile asset exists (run the Stage 5 setup menu if missing).", ref warnings);
-            Check(AssetDatabase.LoadAssetAtPath<WorldStreamingProfileSO>(
+            Warn(AssetDatabase.LoadAssetAtPath<WorldStreamingProfileSO>(
                 "Assets/Karachi/ScriptableObjects/Streaming/KarachiWorldStreamingProfile.asset") != null,
                 "World streaming profile asset exists (run the Stage 6 setup menu if missing).", ref warnings);
-            Check(AssetDatabase.LoadAssetAtPath<KarachiStreetPropLibrarySO>(
+            Warn(AssetDatabase.LoadAssetAtPath<KarachiStreetPropLibrarySO>(
                 "Assets/Karachi/ScriptableObjects/Environment/KarachiStreetPropLibrary.asset") != null,
                 "Street prop library exists (run the Stage 3 prop factory if missing).", ref warnings);
 
             string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled)
                 .Select(scene => scene.path).ToArray();
-            Check(scenes.Length > 0, "At least one enabled build scene exists.", ref errors);
+            Warn(scenes.Length > 0, "At least one enabled build scene exists.", ref errors);
             Check(scenes.Length > 0 && scenes[0] == MainScenePath,
                 "Karachi_Main is the first enabled build scene.", ref errors);
 
@@ -156,7 +156,7 @@ namespace Karachi.Editor
             }
         }
 
-        private static void Check(bool passed, string description, ref int warnings, bool warning = true)
+        private static void Warn(bool passed, string description, ref int warnings)
         {
             if (passed) Debug.Log("[Karachi Release Audit] PASS: " + description);
             else
