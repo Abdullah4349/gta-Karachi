@@ -39,39 +39,40 @@ namespace Karachi.Gameplay
         {
             if (_built || avatarRoot == null) return;
             _animator = avatarRoot.GetComponent<Animator>();
-            AddBoxBody(avatarRoot.Find("Torso"), new Vector3(0.48f, 0.64f, 0.28f));
-            AddSphereBody(avatarRoot.Find("Head"), 0.16f);
-            AddLimbBody(avatarRoot.Find("LeftArm"), 0.072f, 0.48f);
-            AddLimbBody(avatarRoot.Find("RightArm"), 0.072f, 0.48f);
-            AddLimbBody(avatarRoot.Find("LeftLeg"), 0.09f, 0.69f);
-            AddLimbBody(avatarRoot.Find("RightLeg"), 0.09f, 0.69f);
+            Transform torso = avatarRoot.Find("Torso");
+            Rigidbody torsoBody = AddBoxBody(torso, new Vector3(0.48f, 0.64f, 0.28f));
+            Connect(AddSphereBody(avatarRoot.Find("Head"), 0.16f), torsoBody);
+            Connect(AddLimbBody(avatarRoot.Find("LeftArm"), 0.072f, 0.48f), torsoBody);
+            Connect(AddLimbBody(avatarRoot.Find("RightArm"), 0.072f, 0.48f), torsoBody);
+            Connect(AddLimbBody(avatarRoot.Find("LeftLeg"), 0.09f, 0.69f), torsoBody);
+            Connect(AddLimbBody(avatarRoot.Find("RightLeg"), 0.09f, 0.69f), torsoBody);
             _built = true;
             SetRagdoll(false);
         }
 
-        private void AddBoxBody(Transform part, Vector3 size)
+        private Rigidbody AddBoxBody(Transform part, Vector3 size)
         {
-            if (part == null) return;
+            if (part == null) return null;
             BoxCollider collider = part.GetComponent<BoxCollider>();
             if (collider == null) collider = part.gameObject.AddComponent<BoxCollider>();
             collider.size = size;
             collider.enabled = false;
-            AddRigidbody(part);
+            return AddRigidbody(part);
         }
 
-        private void AddSphereBody(Transform part, float radius)
+        private Rigidbody AddSphereBody(Transform part, float radius)
         {
-            if (part == null) return;
+            if (part == null) return null;
             SphereCollider collider = part.GetComponent<SphereCollider>();
             if (collider == null) collider = part.gameObject.AddComponent<SphereCollider>();
             collider.radius = radius;
             collider.enabled = false;
-            AddRigidbody(part);
+            return AddRigidbody(part);
         }
 
-        private void AddLimbBody(Transform part, float radius, float length)
+        private Rigidbody AddLimbBody(Transform part, float radius, float length)
         {
-            if (part == null) return;
+            if (part == null) return null;
             CapsuleCollider collider = part.GetComponent<CapsuleCollider>();
             if (collider == null) collider = part.gameObject.AddComponent<CapsuleCollider>();
             collider.radius = radius;
@@ -79,10 +80,10 @@ namespace Karachi.Gameplay
             collider.direction = 1;
             collider.center = Vector3.down * length * 0.5f;
             collider.enabled = false;
-            AddRigidbody(part);
+            return AddRigidbody(part);
         }
 
-        private void AddRigidbody(Transform part)
+        private Rigidbody AddRigidbody(Transform part)
         {
             Rigidbody body = part.GetComponent<Rigidbody>();
             if (body == null) body = part.gameObject.AddComponent<Rigidbody>();
@@ -93,6 +94,20 @@ namespace Karachi.Gameplay
             Collider collider = part.GetComponent<Collider>();
             if (collider != null) _colliders.Add(collider);
             _bodies.Add(body);
+            return body;
+        }
+
+        private static void Connect(Rigidbody limb, Rigidbody torso)
+        {
+            if (limb == null || torso == null) return;
+            CharacterJoint joint = limb.GetComponent<CharacterJoint>();
+            if (joint == null) joint = limb.gameObject.AddComponent<CharacterJoint>();
+            joint.connectedBody = torso;
+            joint.enablePreprocessing = true;
+            joint.swing1Limit = new SoftJointLimit { limit = 35f };
+            joint.swing2Limit = new SoftJointLimit { limit = 35f };
+            joint.lowTwistLimit = new SoftJointLimit { limit = -25f };
+            joint.highTwistLimit = new SoftJointLimit { limit = 25f };
         }
 
         private void HandleKnockoutChanged(bool knockedOut) => SetRagdoll(knockedOut);
