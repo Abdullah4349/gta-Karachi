@@ -6,11 +6,12 @@ using UnityEngine.InputSystem;
 
 namespace Karachi.Core
 {
+    public enum KarachiInputContext { OnFoot, Driving, Boat }
+
     /// <summary>
-    /// Shared keyboard, mouse and gamepad actions for gameplay.
-    /// Mobile UI continues to feed VirtualInputState through MobileTouchControls.
-    /// The map is created in code and binding overrides persist by action name and
-    /// binding index, so regenerated runtime action IDs do not break user remaps.
+    /// Owns the runtime Input Action Asset and its five action maps. Exactly one
+    /// movement context is active at a time; Camera and UI remain independent.
+    /// Mobile virtual controls continue to enter through VirtualInputState.
     /// </summary>
     [NoAutoStaticsCleanup]
     public static class KarachiInputService
@@ -26,74 +27,74 @@ namespace Karachi.Core
         [Serializable]
         private sealed class BindingOverrideEntry
         {
+            public string mapName;
             public string actionName;
             public int bindingIndex;
             public string overridePath;
         }
 
         private static InputActionAsset _asset;
-        private static InputActionMap _gameplay;
-        private static InputAction _moveStick;
-        private static InputAction _moveUp;
-        private static InputAction _moveDown;
-        private static InputAction _moveLeft;
-        private static InputAction _moveRight;
-        private static InputAction _mouseLook;
-        private static InputAction _gamepadLook;
-        private static InputAction _pointerPosition;
-        private static InputAction _jump;
-        private static InputAction _sprint;
-        private static InputAction _interact;
-        private static InputAction _pause;
-        private static InputAction _cameraCycle;
-        private static InputAction _controlsToggle;
-        private static InputAction _handbrake;
-        private static InputAction _boost;
-        private static InputAction _horn;
-        private static InputAction _flipRecover;
-        private static InputAction _fire;
-        private static InputAction _reload;
-        private static InputAction _consoleToggle;
-        private static InputAction _consoleSubmit;
+        private static InputActionMap _onFoot;
+        private static InputActionMap _driving;
+        private static InputActionMap _boat;
+        private static InputActionMap _ui;
+        private static InputActionMap _camera;
+        private static KarachiInputContext _context = KarachiInputContext.OnFoot;
         private static InputActionRebindingExtensions.RebindingOperation _rebindOperation;
 
         public static bool IsInitialized => _asset != null;
         public static bool IsDeveloperConsoleOpen { get; private set; }
         public static bool IsRebinding { get; private set; }
         public static string LastRebindMessage { get; private set; } = string.Empty;
+        public static KarachiInputContext ActiveContext => _context;
+
+        private static InputActionMap ActiveMovementMap
+        {
+            get
+            {
+                switch (_context)
+                {
+                    case KarachiInputContext.Driving: return _driving;
+                    case KarachiInputContext.Boat: return _boat;
+                    default: return _onFoot;
+                }
+            }
+        }
 
         public static Vector2 Move
         {
             get
             {
-                if (_gameplay == null) return Vector2.zero;
-                Vector2 value = _moveStick.ReadValue<Vector2>();
-                if (_moveUp.IsPressed()) value.y += 1f;
-                if (_moveDown.IsPressed()) value.y -= 1f;
-                if (_moveRight.IsPressed()) value.x += 1f;
-                if (_moveLeft.IsPressed()) value.x -= 1f;
+                InputActionMap map = ActiveMovementMap;
+                if (map == null) return Vector2.zero;
+
+                Vector2 value = ReadVector2(map, "MoveStick");
+                if (IsPressed(map, "MoveUp")) value.y += 1f;
+                if (IsPressed(map, "MoveDown")) value.y -= 1f;
+                if (IsPressed(map, "MoveRight")) value.x += 1f;
+                if (IsPressed(map, "MoveLeft")) value.x -= 1f;
                 return Vector2.ClampMagnitude(value, 1f);
             }
         }
 
-        public static Vector2 MouseLook => _mouseLook != null ? _mouseLook.ReadValue<Vector2>() : Vector2.zero;
-        public static Vector2 GamepadLook => _gamepadLook != null ? _gamepadLook.ReadValue<Vector2>() : Vector2.zero;
-        public static Vector2 PointerPosition => _pointerPosition != null ? _pointerPosition.ReadValue<Vector2>() : Vector2.zero;
+        public static Vector2 MouseLook => ReadVector2(_camera, "MouseLook");
+        public static Vector2 GamepadLook => ReadVector2(_camera, "GamepadLook");
+        public static Vector2 PointerPosition => ReadVector2(_ui, "PointerPosition");
 
-        public static bool JumpPressedThisFrame => _jump != null && _jump.WasPressedThisFrame();
-        public static bool SprintHeld => _sprint != null && _sprint.IsPressed();
-        public static bool InteractPressedThisFrame => _interact != null && _interact.WasPressedThisFrame();
-        public static bool PausePressedThisFrame => !IsDeveloperConsoleOpen && _pause != null && _pause.WasPressedThisFrame();
-        public static bool CameraCyclePressedThisFrame => _cameraCycle != null && _cameraCycle.WasPressedThisFrame();
-        public static bool ControlsTogglePressedThisFrame => _controlsToggle != null && _controlsToggle.WasPressedThisFrame();
-        public static bool HandbrakeHeld => _handbrake != null && _handbrake.IsPressed();
-        public static bool BoostHeld => _boost != null && _boost.IsPressed();
-        public static bool HornHeld => _horn != null && _horn.IsPressed();
-        public static bool FlipRecoverPressedThisFrame => _flipRecover != null && _flipRecover.WasPressedThisFrame();
-        public static bool FirePressedThisFrame => _fire != null && _fire.WasPressedThisFrame();
-        public static bool ReloadPressedThisFrame => _reload != null && _reload.WasPressedThisFrame();
-        public static bool ConsoleTogglePressedThisFrame => _consoleToggle != null && _consoleToggle.WasPressedThisFrame();
-        public static bool ConsoleSubmitPressedThisFrame => _consoleSubmit != null && _consoleSubmit.WasPressedThisFrame();
+        public static bool JumpPressedThisFrame => WasPressed(_onFoot, "Jump");
+        public static bool SprintHeld => IsPressed(_onFoot, "Sprint");
+        public static bool InteractPressedThisFrame => WasPressed(ActiveMovementMap, "Interact");
+        public static bool PausePressedThisFrame => !IsDeveloperConsoleOpen && WasPressed(_ui, "Pause");
+        public static bool CameraCyclePressedThisFrame => WasPressed(_camera, "CameraCycle");
+        public static bool ControlsTogglePressedThisFrame => WasPressed(_ui, "ControlsToggle");
+        public static bool HandbrakeHeld => IsPressed(ActiveMovementMap, "Handbrake");
+        public static bool BoostHeld => IsPressed(ActiveMovementMap, "Boost");
+        public static bool HornHeld => IsPressed(ActiveMovementMap, "Horn");
+        public static bool FlipRecoverPressedThisFrame => WasPressed(ActiveMovementMap, "FlipRecover");
+        public static bool FirePressedThisFrame => WasPressed(_onFoot, "Fire");
+        public static bool ReloadPressedThisFrame => WasPressed(_onFoot, "Reload");
+        public static bool ConsoleTogglePressedThisFrame => WasPressed(_ui, "ConsoleToggle");
+        public static bool ConsoleSubmitPressedThisFrame => WasPressed(_ui, "ConsoleSubmit");
 
         public static void Initialize()
         {
@@ -101,48 +102,164 @@ namespace Karachi.Core
 
             _asset = ScriptableObject.CreateInstance<InputActionAsset>();
             _asset.name = "Karachi Runtime Input Actions";
-            _gameplay = _asset.AddActionMap("Gameplay");
 
-            _moveStick = _gameplay.AddAction("MoveStick", InputActionType.Value, expectedControlLayout: "Vector2");
-            _moveStick.AddBinding("<Gamepad>/leftStick");
+            _onFoot = _asset.AddActionMap("OnFoot");
+            AddMovementActions(_onFoot, includeOnFootActions: true, includeVehicleActions: false);
 
-            _moveUp = AddButton("MoveUp", "<Keyboard>/w", "<Keyboard>/upArrow");
-            _moveDown = AddButton("MoveDown", "<Keyboard>/s", "<Keyboard>/downArrow");
-            _moveLeft = AddButton("MoveLeft", "<Keyboard>/a", "<Keyboard>/leftArrow");
-            _moveRight = AddButton("MoveRight", "<Keyboard>/d", "<Keyboard>/rightArrow");
+            _driving = _asset.AddActionMap("Driving");
+            AddMovementActions(_driving, includeOnFootActions: false, includeVehicleActions: true);
 
-            _mouseLook = _gameplay.AddAction("MouseLook", InputActionType.Value, expectedControlLayout: "Vector2");
-            _mouseLook.AddBinding("<Mouse>/delta");
-            _gamepadLook = _gameplay.AddAction("GamepadLook", InputActionType.Value, expectedControlLayout: "Vector2");
-            _gamepadLook.AddBinding("<Gamepad>/rightStick");
-            _pointerPosition = _gameplay.AddAction("PointerPosition", InputActionType.Value, expectedControlLayout: "Vector2");
-            _pointerPosition.AddBinding("<Pointer>/position");
+            _boat = _asset.AddActionMap("Boat");
+            AddMovementActions(_boat, includeOnFootActions: false, includeVehicleActions: true);
 
-            _jump = AddButton("Jump", "<Keyboard>/space", "<Gamepad>/buttonSouth");
-            _sprint = AddButton("Sprint", "<Keyboard>/leftShift", "<Gamepad>/leftStickPress");
-            _interact = AddButton("Interact", "<Keyboard>/e", "<Gamepad>/buttonWest");
-            _pause = AddButton("Pause", "<Keyboard>/escape", "<Gamepad>/start");
-            _cameraCycle = AddButton("CameraCycle", "<Keyboard>/c", "<Gamepad>/dpad/right");
-            _controlsToggle = AddButton("ControlsToggle", "<Keyboard>/f1");
-            _handbrake = AddButton("Handbrake", "<Keyboard>/space", "<Gamepad>/buttonSouth");
-            _boost = AddButton("Boost", "<Keyboard>/leftShift", "<Gamepad>/rightShoulder");
-            _horn = AddButton("Horn", "<Keyboard>/h", "<Gamepad>/dpad/down");
-            _flipRecover = AddButton("FlipRecover", "<Keyboard>/r", "<Gamepad>/buttonEast");
-            _fire = AddButton("Fire", "<Mouse>/leftButton", "<Gamepad>/rightTrigger");
-            _reload = AddButton("Reload", "<Keyboard>/t", "<Gamepad>/buttonNorth");
-            _consoleToggle = AddButton("ConsoleToggle", "<Keyboard>/f2");
-            _consoleSubmit = AddButton("ConsoleSubmit", "<Keyboard>/enter");
+            _camera = _asset.AddActionMap("Camera");
+            AddButton(_camera, "CameraCycle", "<Keyboard>/c", "<Gamepad>/dpad/right");
+            AddValue(_camera, "MouseLook", "<Mouse>/delta");
+            AddValue(_camera, "GamepadLook", "<Gamepad>/rightStick");
+
+            _ui = _asset.AddActionMap("UI");
+            AddButton(_ui, "Pause", "<Keyboard>/escape", "<Gamepad>/start");
+            AddButton(_ui, "ControlsToggle", "<Keyboard>/f1");
+            AddButton(_ui, "ConsoleToggle", "<Keyboard>/f2");
+            AddButton(_ui, "ConsoleSubmit", "<Keyboard>/enter");
+            AddValue(_ui, "PointerPosition", "<Pointer>/position");
 
             LoadBindingOverrides();
-            _gameplay.Enable();
+            GameStateService.StateChanged += HandleGameStateChanged;
+            ApplyEnabledMaps(GameStateService.CurrentMode);
         }
 
-        private static InputAction AddButton(string actionName, string primaryBinding, string secondaryBinding = null)
+        private static void AddMovementActions(
+            InputActionMap map, bool includeOnFootActions, bool includeVehicleActions)
         {
-            InputAction action = _gameplay.AddAction(actionName, InputActionType.Button);
-            if (!string.IsNullOrEmpty(primaryBinding)) action.AddBinding(primaryBinding);
-            if (!string.IsNullOrEmpty(secondaryBinding)) action.AddBinding(secondaryBinding);
+            InputAction move = map.AddAction("MoveStick", InputActionType.Value, expectedControlLayout: "Vector2");
+            move.AddBinding("<Gamepad>/leftStick");
+            move.AddBinding("<Joystick>/stick");
+
+            AddButton(map, "MoveUp", "<Keyboard>/w", "<Keyboard>/upArrow");
+            AddButton(map, "MoveDown", "<Keyboard>/s", "<Keyboard>/downArrow");
+            AddButton(map, "MoveLeft", "<Keyboard>/a", "<Keyboard>/leftArrow");
+            AddButton(map, "MoveRight", "<Keyboard>/d", "<Keyboard>/rightArrow");
+
+            if (includeOnFootActions)
+            {
+                AddButton(map, "Jump", "<Keyboard>/space", "<Gamepad>/buttonSouth");
+                AddButton(map, "Sprint", "<Keyboard>/leftShift", "<Gamepad>/leftStickPress");
+                AddButton(map, "Fire", "<Mouse>/leftButton", "<Gamepad>/rightTrigger");
+                AddButton(map, "Reload", "<Keyboard>/t", "<Gamepad>/buttonNorth");
+            }
+
+            if (includeVehicleActions)
+            {
+                AddButton(map, "Interact", "<Keyboard>/e", "<Gamepad>/buttonWest");
+                AddButton(map, "Handbrake", "<Keyboard>/space", "<Gamepad>/buttonSouth");
+                AddButton(map, "Boost", "<Keyboard>/leftShift", "<Gamepad>/rightShoulder");
+                AddButton(map, "Horn", "<Keyboard>/h", "<Gamepad>/dpad/down");
+                AddButton(map, "FlipRecover", "<Keyboard>/r", "<Gamepad>/buttonEast");
+            }
+            else
+            {
+                AddButton(map, "Interact", "<Keyboard>/e", "<Gamepad>/buttonWest");
+            }
+        }
+
+        private static InputAction AddButton(InputActionMap map, string name, string primary, string secondary = null)
+        {
+            InputAction action = map.AddAction(name, InputActionType.Button);
+            if (!string.IsNullOrEmpty(primary)) action.AddBinding(primary);
+            if (!string.IsNullOrEmpty(secondary)) action.AddBinding(secondary);
             return action;
+        }
+
+        private static InputAction AddValue(InputActionMap map, string name, string binding)
+        {
+            InputAction action = map.AddAction(name, InputActionType.Value, expectedControlLayout: "Vector2");
+            action.AddBinding(binding);
+            return action;
+        }
+
+        private static Vector2 ReadVector2(InputActionMap map, string actionName)
+        {
+            InputAction action = map != null ? map.FindAction(actionName, false) : null;
+            return action != null && action.enabled ? action.ReadValue<Vector2>() : Vector2.zero;
+        }
+
+        private static bool IsPressed(InputActionMap map, string actionName)
+        {
+            InputAction action = map != null ? map.FindAction(actionName, false) : null;
+            return action != null && action.enabled && action.IsPressed();
+        }
+
+        private static bool WasPressed(InputActionMap map, string actionName)
+        {
+            InputAction action = map != null ? map.FindAction(actionName, false) : null;
+            return action != null && action.enabled && action.WasPressedThisFrame();
+        }
+
+        public static void SetContext(KarachiInputContext context)
+        {
+            _context = context;
+            if (_asset != null)
+                ApplyEnabledMaps(GameStateService.CurrentMode);
+        }
+
+        private static void HandleGameStateChanged(GameMode previous, GameMode next)
+        {
+            ApplyEnabledMaps(next);
+        }
+
+        private static void ApplyEnabledMaps(GameMode mode)
+        {
+            if (_asset == null) return;
+
+            bool playing = mode == GameMode.Playing;
+            bool uiEnabled = playing || mode == GameMode.Paused;
+
+            SetMapEnabled(_onFoot, playing && _context == KarachiInputContext.OnFoot);
+            SetMapEnabled(_driving, playing && _context == KarachiInputContext.Driving);
+            SetMapEnabled(_boat, playing && _context == KarachiInputContext.Boat);
+            SetMapEnabled(_camera, playing);
+            SetMapEnabled(_ui, uiEnabled);
+        }
+
+        private static void SetMapEnabled(InputActionMap map, bool enabled)
+        {
+            if (map == null) return;
+            if (enabled && !map.enabled) map.Enable();
+            else if (!enabled && map.enabled) map.Disable();
+        }
+
+        private static IEnumerable<InputActionMap> AllMaps()
+        {
+            if (_onFoot != null) yield return _onFoot;
+            if (_driving != null) yield return _driving;
+            if (_boat != null) yield return _boat;
+            if (_camera != null) yield return _camera;
+            if (_ui != null) yield return _ui;
+        }
+
+        private static InputAction FindAction(string actionName, int bindingIndex, out InputActionMap owner)
+        {
+            InputActionMap preferred = ActiveMovementMap;
+            InputAction action = preferred != null ? preferred.FindAction(actionName, false) : null;
+            if (action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count)
+            {
+                owner = preferred;
+                return action;
+            }
+
+            foreach (InputActionMap map in AllMaps())
+            {
+                action = map.FindAction(actionName, false);
+                if (action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count)
+                {
+                    owner = map;
+                    return action;
+                }
+            }
+
+            owner = null;
+            return null;
         }
 
         private static void LoadBindingOverrides()
@@ -157,14 +274,26 @@ namespace Karachi.Core
 
                 foreach (BindingOverrideEntry entry in saved.entries)
                 {
-                    if (entry == null || string.IsNullOrEmpty(entry.actionName) || string.IsNullOrEmpty(entry.overridePath))
-                        continue;
+                    if (entry == null || string.IsNullOrEmpty(entry.actionName) ||
+                        string.IsNullOrEmpty(entry.overridePath)) continue;
 
-                    InputAction action = _gameplay.FindAction(entry.actionName, false);
-                    if (action == null || entry.bindingIndex < 0 || entry.bindingIndex >= action.bindings.Count)
-                        continue;
-
-                    action.ApplyBindingOverride(entry.bindingIndex, entry.overridePath);
+                    if (!string.IsNullOrEmpty(entry.mapName))
+                    {
+                        InputActionMap map = _asset.FindActionMap(entry.mapName, false);
+                        InputAction action = map != null ? map.FindAction(entry.actionName, false) : null;
+                        if (action != null && entry.bindingIndex >= 0 && entry.bindingIndex < action.bindings.Count)
+                            action.ApplyBindingOverride(entry.bindingIndex, entry.overridePath);
+                    }
+                    else
+                    {
+                        // Backward compatibility with the original single Gameplay map.
+                        foreach (InputActionMap map in AllMaps())
+                        {
+                            InputAction action = map.FindAction(entry.actionName, false);
+                            if (action != null && entry.bindingIndex >= 0 && entry.bindingIndex < action.bindings.Count)
+                                action.ApplyBindingOverride(entry.bindingIndex, entry.overridePath);
+                        }
+                    }
                 }
             }
             catch (Exception exception)
@@ -176,20 +305,17 @@ namespace Karachi.Core
 
         public static string GetBindingDisplayString(string actionName, int bindingIndex = 0)
         {
-            if (_gameplay == null) return "Unavailable";
-            InputAction action = _gameplay.FindAction(actionName, false);
-            if (action == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) return "Unbound";
-            return action.GetBindingDisplayString(bindingIndex);
+            InputAction action = FindAction(actionName, bindingIndex, out _);
+            return action == null ? "Unbound" : action.GetBindingDisplayString(bindingIndex);
         }
 
         public static bool BeginRebinding(string actionName, int bindingIndex = 0)
         {
-            if (_gameplay == null) Initialize();
-            if (IsRebinding || _gameplay == null) return false;
+            if (_asset == null) Initialize();
+            if (IsRebinding || _asset == null) return false;
 
-            InputAction action = _gameplay.FindAction(actionName, false);
-            if (action == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count)
-                return false;
+            InputAction action = FindAction(actionName, bindingIndex, out _);
+            if (action == null) return false;
 
             action.Disable();
             IsRebinding = true;
@@ -199,12 +325,15 @@ namespace Karachi.Core
                 .WithCancelingThrough("<Keyboard>/escape")
                 .OnComplete(operation =>
                 {
+                    string overridePath = action.bindings[bindingIndex].overridePath;
                     operation.Dispose();
                     _rebindOperation = null;
                     action.Enable();
+                    ApplyOverrideToMatchingActions(action.name, bindingIndex, overridePath);
                     IsRebinding = false;
                     LastRebindMessage = action.name + " set to " + action.GetBindingDisplayString(bindingIndex) + ".";
                     SaveBindingOverrides();
+                    ApplyEnabledMaps(GameStateService.CurrentMode);
                 })
                 .OnCancel(operation =>
                 {
@@ -213,20 +342,39 @@ namespace Karachi.Core
                     action.Enable();
                     IsRebinding = false;
                     LastRebindMessage = action.name + " rebind cancelled.";
+                    ApplyEnabledMaps(GameStateService.CurrentMode);
                 });
 
             _rebindOperation.Start();
             return true;
         }
 
+        private static void ApplyOverrideToMatchingActions(string actionName, int bindingIndex, string overridePath)
+        {
+            if (string.IsNullOrEmpty(overridePath)) return;
+            foreach (InputActionMap map in AllMaps())
+            {
+                InputAction action = map.FindAction(actionName, false);
+                if (action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count)
+                    action.ApplyBindingOverride(bindingIndex, overridePath);
+            }
+        }
+
         public static void ResetBinding(string actionName, int bindingIndex = 0)
         {
-            if (_gameplay == null) return;
-            InputAction action = _gameplay.FindAction(actionName, false);
-            if (action == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) return;
-            action.RemoveBindingOverride(bindingIndex);
+            if (_asset == null) return;
+            bool found = false;
+            foreach (InputActionMap map in AllMaps())
+            {
+                InputAction action = map.FindAction(actionName, false);
+                if (action == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) continue;
+                action.RemoveBindingOverride(bindingIndex);
+                found = true;
+            }
+
+            if (!found) return;
             SaveBindingOverrides();
-            LastRebindMessage = action.name + " restored to default.";
+            LastRebindMessage = actionName + " restored to default.";
         }
 
         public static void SetDeveloperConsoleOpen(bool isOpen)
@@ -236,22 +384,25 @@ namespace Karachi.Core
 
         public static void SaveBindingOverrides()
         {
-            if (_gameplay == null) return;
+            if (_asset == null) return;
 
             var saved = new BindingOverrideCollection();
-            foreach (InputAction action in _gameplay.actions)
+            foreach (InputActionMap map in AllMaps())
             {
-                for (int i = 0; i < action.bindings.Count; i++)
+                foreach (InputAction action in map.actions)
                 {
-                    string path = action.bindings[i].overridePath;
-                    if (string.IsNullOrEmpty(path)) continue;
-
-                    saved.entries.Add(new BindingOverrideEntry
+                    for (int i = 0; i < action.bindings.Count; i++)
                     {
-                        actionName = action.name,
-                        bindingIndex = i,
-                        overridePath = path
-                    });
+                        string path = action.bindings[i].overridePath;
+                        if (string.IsNullOrEmpty(path)) continue;
+                        saved.entries.Add(new BindingOverrideEntry
+                        {
+                            mapName = map.name,
+                            actionName = action.name,
+                            bindingIndex = i,
+                            overridePath = path
+                        });
+                    }
                 }
             }
 
@@ -262,6 +413,7 @@ namespace Karachi.Core
         public static void Shutdown()
         {
             SaveBindingOverrides();
+            GameStateService.StateChanged -= HandleGameStateChanged;
 
             if (_rebindOperation != null)
             {
@@ -271,33 +423,19 @@ namespace Karachi.Core
 
             IsRebinding = false;
             IsDeveloperConsoleOpen = false;
-            if (_gameplay != null) _gameplay.Disable();
-            if (_asset != null) UnityEngine.Object.Destroy(_asset);
+            if (_asset != null)
+            {
+                foreach (InputActionMap map in AllMaps()) map.Disable();
+                UnityEngine.Object.Destroy(_asset);
+            }
 
             _asset = null;
-            _gameplay = null;
-            _moveStick = null;
-            _moveUp = null;
-            _moveDown = null;
-            _moveLeft = null;
-            _moveRight = null;
-            _mouseLook = null;
-            _gamepadLook = null;
-            _pointerPosition = null;
-            _jump = null;
-            _sprint = null;
-            _interact = null;
-            _pause = null;
-            _cameraCycle = null;
-            _controlsToggle = null;
-            _handbrake = null;
-            _boost = null;
-            _horn = null;
-            _flipRecover = null;
-            _fire = null;
-            _reload = null;
-            _consoleToggle = null;
-            _consoleSubmit = null;
+            _onFoot = null;
+            _driving = null;
+            _boat = null;
+            _ui = null;
+            _camera = null;
+            _context = KarachiInputContext.OnFoot;
         }
     }
 }
