@@ -858,3 +858,20 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Local action:** run both `Tools > Karachi > 8. Validate Building Geometry Pipeline` and `Tools > Karachi > Stage 2 > Audit All Baked Building Colliders`. If the audit flags sectors, inspect the reported prefab and diagnostics before deciding whether to rebake. No 657-sector audit was executed remotely.
+
+
+### Phase 35 — Stage 3 original player character avatar
+
+- Added `KarachiPlayerAvatarFactory` with the menu `Tools > Karachi > Stage 3 > Generate and Attach Player Avatar`.
+- The factory creates a project-owned low-poly player avatar from custom mesh assets: torso, neck, head, hair, face details, separate arm/hand pivots, leg pivots and shoes. It uses original project materials and no imported character model or Unity primitive mesh.
+- Added `KarachiPlayerAvatarAnimation`, a lightweight walk/idle cycle driven by the parent CharacterController velocity, with alternating arm/leg swing and torso bob.
+- The Editor factory generates the prefab under `Assets/Karachi/Prefabs/Characters` and attaches it under the PlayerController in Karachi_Main. Re-running the menu replaces the previous generated child.
+- Release audit now checks the generated player avatar prefab folder.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Gameplay/KarachiPlayerAvatarAnimation.cs
+- Added: Assets/Karachi/Scripts/Editor/KarachiPlayerAvatarFactory.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs
+- Modified: PROGRESS.md.
+
+**Local review:** run the factory, verify avatar scale/ground contact/face orientation, then test walking, sprinting, jumping, vehicle enter/exit and mobile performance. The generated mesh/prefab and animation have not been created or run remotely.
