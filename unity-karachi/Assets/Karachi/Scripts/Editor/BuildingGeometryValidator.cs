@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Collections.Generic;
 using Karachi.Buildings;
+using Karachi.GeoOsm;
 using Karachi.WorldStreaming;
 using UnityEditor;
 using UnityEngine;
