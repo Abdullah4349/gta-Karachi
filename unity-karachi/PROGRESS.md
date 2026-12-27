@@ -57,7 +57,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 
 ## Stage 0 exit gate
 
-Stage 0 is prepared for review, not yet approved. Do not begin Stage 1 until the user explicitly approves both DESIGN.md and PROGRESS.md.
+Stage 0 was approved by the user on 2026-12-27. Stage 1 is authorized to proceed.
 
 ## Next-stage proposals (not implemented)
 
