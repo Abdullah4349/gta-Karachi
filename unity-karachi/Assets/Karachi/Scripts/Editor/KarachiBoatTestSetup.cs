@@ -83,7 +83,6 @@ namespace Karachi.Editor
             boat.buoyancyStrength = 19.5f;
             boat.engineThrust = 14800f;
             boat.rudderTorque = 3600f;
-            boat.Body.mass = profile.massKg;
 
             if (boatObject.GetComponent<KarachiBoatTestInteraction>() == null)
                 Undo.AddComponent<KarachiBoatTestInteraction>(boatObject);
