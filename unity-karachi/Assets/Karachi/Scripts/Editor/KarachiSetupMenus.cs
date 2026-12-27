@@ -12,6 +12,7 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using Karachi.WorldStreaming;
 
@@ -428,13 +429,17 @@ namespace Karachi.Editor
             if (eventSystem == null)
             {
                 GameObject eventObject = new GameObject("KarachiMobileEventSystem",
-                    typeof(EventSystem), typeof(StandaloneInputModule));
+                    typeof(EventSystem), typeof(InputSystemUIInputModule));
                 Undo.RegisterCreatedObjectUndo(eventObject, "Create Karachi Mobile Event System");
+                return;
             }
-            else if (eventSystem.GetComponent<BaseInputModule>() == null)
-            {
-                Undo.AddComponent<StandaloneInputModule>(eventSystem.gameObject);
-            }
+
+            StandaloneInputModule legacyModule = eventSystem.GetComponent<StandaloneInputModule>();
+            if (legacyModule != null)
+                Undo.DestroyObjectImmediate(legacyModule);
+
+            if (eventSystem.GetComponent<InputSystemUIInputModule>() == null)
+                Undo.AddComponent<InputSystemUIInputModule>(eventSystem.gameObject);
         }
 
         private static GameObject CreateTouchGroup(Transform parent, string name)
