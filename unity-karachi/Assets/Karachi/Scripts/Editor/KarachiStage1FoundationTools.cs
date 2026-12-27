@@ -178,6 +178,7 @@ namespace Karachi.Editor
                 new Vector3(-14f, 8f, -12f), 0.16f);
 
             CreateTraversalCourse(root, testProfile, groundMat, sidewalkMat, buildingMat, carMat);
+            CreateWorldScaleComparison(root, testProfile, groundMat, roadMat, carMat);
 
             GameObject directional = new GameObject("Scale Test Directional Light");
             directional.transform.SetParent(root.transform);
@@ -210,6 +211,67 @@ namespace Karachi.Editor
             {
                 Debug.LogError("[Karachi Foundation] Could not save scale validation scene to " + ScaleScenePath);
             }
+        }
+
+        private static void CreateWorldScaleComparison(
+            GameObject root,
+            KarachiFoundationTestProfileSO profile,
+            Material groundMaterial,
+            Material roadMaterial,
+            Material carMaterial)
+        {
+            float fullRoadLength = profile.referenceRoadLength * profile.comparisonScale;
+            float groundLength = fullRoadLength + 6f;
+            GameObject comparisonGround = CreateCube(
+                root,
+                "World Scale Comparison Ground",
+                new Vector3(0f, -0.15f, -32f),
+                new Vector3(48f, 0.3f, groundLength),
+                groundMaterial);
+            SetLayerByName(comparisonGround, "Ground");
+
+            float compactRoadWidth = profile.referenceRoadWidth * profile.currentMapScale;
+            float compactRoadLength = profile.referenceRoadLength * profile.currentMapScale;
+            GameObject compactRoad = CreateCube(
+                root,
+                "Current Map Scale Road " + profile.currentMapScale.ToString("0.00") + "x",
+                new Vector3(-12f, 0.05f, -32f),
+                new Vector3(compactRoadWidth, 0.1f, compactRoadLength),
+                roadMaterial);
+            SetLayerByName(compactRoad, "Ground");
+
+            GameObject compactCar = CreateCube(
+                root,
+                "Full Size Vehicle Beside " + profile.currentMapScale.ToString("0.00") + "x Map",
+                new Vector3(-12f, 0.8f, -32f),
+                new Vector3(profile.referenceCarLength, 1.5f, profile.referenceCarWidth),
+                carMaterial);
+            SetLayerByName(compactCar, "Vehicles");
+            CreateLabel(root,
+                "CURRENT MAP " + profile.currentMapScale.ToString("0.00") + "x + FULL-SIZE VEHICLE",
+                new Vector3(-12f, 2.1f, -32f), 0.16f);
+
+            GameObject fullRoad = CreateCube(
+                root,
+                "Full Scale Road " + profile.comparisonScale.ToString("0.00") + "x",
+                new Vector3(12f, 0.05f, -32f),
+                new Vector3(
+                    profile.referenceRoadWidth * profile.comparisonScale,
+                    0.1f,
+                    fullRoadLength),
+                roadMaterial);
+            SetLayerByName(fullRoad, "Ground");
+
+            GameObject fullCar = CreateCube(
+                root,
+                "Full Size Vehicle Beside Full Scale Map",
+                new Vector3(12f, 0.8f, -32f),
+                new Vector3(profile.referenceCarLength, 1.5f, profile.referenceCarWidth),
+                carMaterial);
+            SetLayerByName(fullCar, "Vehicles");
+            CreateLabel(root,
+                "COMPARISON " + profile.comparisonScale.ToString("0.00") + "x + FULL-SIZE VEHICLE",
+                new Vector3(12f, 2.1f, -32f), 0.16f);
         }
 
         private static KarachiFoundationTestProfileSO LoadOrCreateTestProfile()
