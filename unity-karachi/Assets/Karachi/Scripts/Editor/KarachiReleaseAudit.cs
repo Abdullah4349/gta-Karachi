@@ -48,6 +48,9 @@ namespace Karachi.Editor
                 RenderPipelineAsset qualityPipeline = QualitySettings.GetRenderPipelineAssetAt(qualityIndex);
                 Warn(qualityPipeline is UniversalRenderPipelineAsset,
                     "URP override is assigned for quality level " + qualityNames[qualityIndex] + ".", ref warnings);
+                if (qualityPipeline is UniversalRenderPipelineAsset urpPipeline)
+                    Warn(urpPipeline.rendererDataList.Length > 0 && urpPipeline.rendererDataList[0] != null,
+                        "URP renderer data is configured for quality level " + qualityNames[qualityIndex] + ".", ref warnings);
             }
 
             if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset)
