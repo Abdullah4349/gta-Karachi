@@ -1069,7 +1069,7 @@ No Stage 2 or later work was started.
 ### Phase 49 — Stage 3 avatar blend-tree animation
 
 - Added KarachiPlayerAnimatorDriver and the Editor installer Tools > Karachi > Stage 3–7 > Install Advanced Player Systems.
-- The installer creates an Animator Controller, transform-animation clips and a 1D locomotion Blend Tree for idle, walk, jog and sprint, plus start, stop, turn, jump, fall, land and get-up states.
+- The installer creates a Generic Avatar from the existing transform hierarchy, an Animator Controller, transform-animation clips and a 1D locomotion Blend Tree for idle, walk, jog and sprint, plus start, stop, turn, jump, fall, land and get-up states.
 - The controller is built for the existing original project-owned transform-pivot avatar and does not require third-party animation packages or imported GTA content.
 - Important art boundary: this is a procedural transform rig, not a skinned Humanoid Avatar with retargetable mocap bones. A final character artist/model with a proper humanoid skeleton and authored motion capture remains a separate art upgrade.
 
