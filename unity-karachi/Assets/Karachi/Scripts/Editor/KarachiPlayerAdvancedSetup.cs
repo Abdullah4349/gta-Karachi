@@ -52,6 +52,8 @@ namespace Karachi.Editor
                     binder.movementProfile = AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
                         AssetDatabase.GUIDToAssetPath(movementProfiles[0]));
             }
+            if (binder.movementProfile != null)
+                player.movementProfile = binder.movementProfile;
 
             Camera mainCamera = Camera.main;
             if (mainCamera == null)
