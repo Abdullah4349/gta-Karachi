@@ -216,6 +216,11 @@ namespace Karachi.Editor
                     continue;
 
                 string shaderName = material.shader.name;
+                if (shaderName == "Standard (Specular setup)")
+                {
+                    Debug.LogWarning("[Karachi URP] Skipped specular-workflow material pending explicit conversion: " + path);
+                    continue;
+                }
                 if (!IsSupportedBuiltInShader(shaderName))
                     continue;
 
