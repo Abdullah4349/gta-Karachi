@@ -20,16 +20,13 @@ namespace Karachi.Gameplay
         public LayerMask collisionMask = Physics.DefaultRaycastLayers;
 
         private Camera _camera;
-        private float _desiredDistance;
+        private readonly RaycastHit[] _collisionHits = new RaycastHit[16];
 
         private void Awake()
         {
             _camera = GetComponent<Camera>();
             if (cameraRig == null) cameraRig = GetComponent<KarachiCameraRig>();
             if (cameraRig != null && target == null) target = cameraRig.target;
-            _desiredDistance = cameraRig != null && cameraRig.target != null
-                ? Vector3.Distance(transform.position, cameraRig.target.position)
-                : 5f;
             if (_camera != null) _camera.fieldOfView = baseFieldOfView;
         }
 
@@ -45,10 +42,19 @@ namespace Karachi.Gameplay
                 if (distance > 0.05f)
                 {
                     Vector3 direction = toCamera / distance;
-                    if (Physics.SphereCast(pivot, collisionRadius, direction, out RaycastHit hit,
-                        distance, collisionMask, QueryTriggerInteraction.Ignore))
+                    int hitCount = Physics.SphereCastNonAlloc(pivot, collisionRadius, direction,
+                        _collisionHits, distance, collisionMask, QueryTriggerInteraction.Ignore);
+                    float nearestDistance = distance;
+                    for (int i = 0; i < hitCount; i++)
                     {
-                        float safeDistance = Mathf.Max(0.35f, hit.distance - collisionPadding);
+                        Transform hitTransform = _collisionHits[i].transform;
+                        if (hitTransform == target || hitTransform.IsChildOf(target)) continue;
+                        if (_collisionHits[i].distance < nearestDistance)
+                            nearestDistance = _collisionHits[i].distance;
+                    }
+                    if (nearestDistance < distance)
+                    {
+                        float safeDistance = Mathf.Max(0.35f, nearestDistance - collisionPadding);
                         Vector3 corrected = pivot + direction * safeDistance;
                         transform.position = Vector3.Lerp(transform.position, corrected,
                             1f - Mathf.Exp(-collisionSmooth * Time.deltaTime));
