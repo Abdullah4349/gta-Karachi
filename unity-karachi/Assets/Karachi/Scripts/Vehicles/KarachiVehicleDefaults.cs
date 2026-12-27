@@ -10,8 +10,8 @@ namespace Karachi.Vehicles
     {
         public static readonly VehicleId[] VehicleOrder =
         {
-            VehicleId.Mehran, VehicleId.Qingqi, VehicleId.Cd70, VehicleId.Alto,
-            VehicleId.Yamaha, VehicleId.Corolla, VehicleId.Bus, VehicleId.Civic, VehicleId.Boat
+            VehicleId.Khyber800, VehicleId.ThreeWheelRickshaw, VehicleId.Commuter70, VehicleId.SaddarKei,
+            VehicleId.Street125, VehicleId.IndusClassic, VehicleId.W11Coach, VehicleId.CliftonRS, VehicleId.HarbourSpeedboat
         };
 
         private static Color Hex(string h) => ColorUtility.TryParseHtmlString(h, out var c) ? c : Color.white;
@@ -29,7 +29,7 @@ namespace Karachi.Vehicles
             p.id = id;
             switch (id)
             {
-                case VehicleId.Mehran:
+                case VehicleId.Khyber800:
                     p.displayName = "Khyber 800"; p.urduName = "خیبر 800"; p.category = VehicleCategory.Car; p.price = 0;
                     p.description = "The legendary Boss of Saddar streets. Light, nimble, and fits down every Burns Road lane.";
                     p.defaultColor = Hex("#f3f1ea"); p.palette = new[] { Hex("#f3f1ea"), Hex("#c7ccd1"), Hex("#2c5b8c"), Hex("#9e2a2b"), Hex("#1b5e4b") };
@@ -45,7 +45,7 @@ namespace Karachi.Vehicles
                     p.wheels = FourWheels(0.71f, 1.12f, -1.08f, 0.46f, 0.27f, 0.32f, DriveType.Fwd);
                     break;
 
-                case VehicleId.Alto:
+                case VehicleId.SaddarKei:
                     p.displayName = "Saddar Kei"; p.urduName = "صدر کیئی"; p.category = VehicleCategory.Car; p.price = 4500;
                     p.description = "Modern compact hatchback built for quick errands across Shahrah-e-Faisal.";
                     p.defaultColor = Hex("#cfd5dc"); p.palette = new[] { Hex("#cfd5dc"), Hex("#f5f5f2"), Hex("#26384d"), Hex("#5c2c35"), Hex("#3e7a6d") };
@@ -61,7 +61,7 @@ namespace Karachi.Vehicles
                     p.wheels = FourWheels(0.72f, 1.14f, -1.10f, 0.48f, 0.29f, 0.32f, DriveType.Fwd);
                     break;
 
-                case VehicleId.Corolla:
+                case VehicleId.IndusClassic:
                     p.displayName = "Indus Classic"; p.urduName = "انڈس کلاسک"; p.category = VehicleCategory.Car; p.price = 9000;
                     p.description = "Balanced Karachi sedan with smooth suspension and rock-solid high-speed stability.";
                     p.defaultColor = Hex("#f0f0ec"); p.palette = new[] { Hex("#f0f0ec"), Hex("#9ba3ab"), Hex("#181c22"), Hex("#233b5d"), Hex("#6e1d26") };
@@ -77,7 +77,7 @@ namespace Karachi.Vehicles
                     p.wheels = FourWheels(0.84f, 1.41f, -1.41f, 0.52f, 0.33f, 0.33f, DriveType.Fwd);
                     break;
 
-                case VehicleId.Civic:
+                case VehicleId.CliftonRS:
                     p.displayName = "Clifton RS"; p.urduName = "کلفٹن آر ایس"; p.category = VehicleCategory.Car; p.price = 15000;
                     p.description = "Top-tier Shahrah-e-Faisal cruiser. Fast, low-slung, and built for drift challenges.";
                     p.defaultColor = Hex("#b92228"); p.palette = new[] { Hex("#b92228"), Hex("#171b22"), Hex("#e8edf2"), Hex("#1d4c8a"), Hex("#d99a1e") };
@@ -93,7 +93,7 @@ namespace Karachi.Vehicles
                     p.wheels = FourWheels(0.86f, 1.44f, -1.44f, 0.5f, 0.33f, 0.30f, DriveType.Fwd);
                     break;
 
-                case VehicleId.Qingqi:
+                case VehicleId.ThreeWheelRickshaw:
                     p.displayName = "Three-Wheel Rickshaw"; p.urduName = "تین پہیوں والا رکشہ"; p.category = VehicleCategory.Rickshaw; p.price = 0;
                     p.description = "Original three-wheeled Karachi street vehicle. Unbeatable turning radius around Empress Market traffic.";
                     p.defaultColor = Hex("#f5b31a"); p.palette = new[] { Hex("#f5b31a"), Hex("#168a5b"), Hex("#d94826"), Hex("#2176ae") };
@@ -114,7 +114,7 @@ namespace Karachi.Vehicles
                     };
                     break;
 
-                case VehicleId.Bus:
+                case VehicleId.W11Coach:
                     p.displayName = "W-11 Karachi Coach"; p.urduName = "ڈبلیو 11 کوچ"; p.category = VehicleCategory.Bus; p.price = 12000;
                     p.description = "Iconic truck-art painted Karachi coach. Heavy momentum and unmistakable presence.";
                     p.defaultColor = Hex("#e9eef2"); p.palette = new[] { Hex("#e9eef2"), Hex("#d94d2e"), Hex("#1e7b5c"), Hex("#2b5ea8") };
@@ -130,7 +130,7 @@ namespace Karachi.Vehicles
                     p.wheels = FourWheels(1.1f, 2.42f, -2.28f, 0.78f, 0.48f, 0.42f, DriveType.Rwd);
                     break;
 
-                case VehicleId.Cd70:
+                case VehicleId.Commuter70:
                     p.displayName = "Commuter 70"; p.urduName = "کمیوٹر 70"; p.category = VehicleCategory.Bike; p.price = 2500;
                     p.description = "Karachi's fastest commuter legend. Threads through jams effortlessly.";
                     p.defaultColor = Hex("#c82027"); p.palette = new[] { Hex("#c82027"), Hex("#1c1f24"), Hex("#1e4b8a") };
@@ -150,7 +150,7 @@ namespace Karachi.Vehicles
                     };
                     break;
 
-                case VehicleId.Yamaha:
+                case VehicleId.Street125:
                     p.displayName = "Street 125"; p.urduName = "سٹریٹ 125"; p.category = VehicleCategory.Bike; p.price = 6500;
                     p.description = "Sporty 125cc street bike with sharp acceleration for Sea View speed runs.";
                     p.defaultColor = Hex("#1d4ea3"); p.palette = new[] { Hex("#1d4ea3"), Hex("#d1262c"), Hex("#202429"), Hex("#e8a825") };
@@ -170,7 +170,7 @@ namespace Karachi.Vehicles
                     };
                     break;
 
-                case VehicleId.Boat:
+                case VehicleId.HarbourSpeedboat:
                     p.displayName = "Harbour Speedboat"; p.urduName = "سمندری کشتی"; p.category = VehicleCategory.Boat; p.price = 0;
                     p.description = "Fiberglass Arabian Sea speedboat built to cut across Karachi harbour, creeks, and coastline.";
                     p.defaultColor = Hex("#f1f5f9"); p.palette = new[] { Hex("#f1f5f9"), Hex("#0284c7"), Hex("#dc2626"), Hex("#0f766e"), Hex("#eab308") };
