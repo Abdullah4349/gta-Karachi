@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Karachi.Gameplay
 {
     /// <summary>
-    /// Top-level scene coordinator wiring SaveData, scalability presets, streaming, sky, AI, missions, and player.
+    /// Top-level scene coordinator wiring save data, scalability, streaming, sky, AI, and player.
     /// Attach one instance to a root object in your KarachiOpenWorld.unity scene.
     /// </summary>
     public sealed class GameBootstrap : MonoBehaviour
@@ -15,7 +15,6 @@ namespace Karachi.Gameplay
         public WorldStreamer worldStreamer;
         public KarachiSkyController skyController;
         public PoliceDirector policeDirector;
-        public MissionManager missionManager;
         public LifeStateManager lifeStateManager;
         public PlayerController playerController;
         public TrafficManager trafficManager;
@@ -35,11 +34,6 @@ namespace Karachi.Gameplay
                 skyController.autoCycle = CurrentSave.autoCycle;
                 skyController.SetTimePreset(CurrentSave.timePreset);
                 skyController.SetWeather(CurrentSave.weather);
-            }
-            if (missionManager != null)
-            {
-                missionManager.cityDatabase = cityDatabase;
-                missionManager.Save = CurrentSave;
             }
             if (lifeStateManager != null)
             {
