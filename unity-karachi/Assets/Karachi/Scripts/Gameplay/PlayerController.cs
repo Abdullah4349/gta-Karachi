@@ -273,6 +273,12 @@ namespace Karachi.Gameplay
             return true;
         }
 
+        public void ApplyExternalImpulse(Vector3 impulse)
+        {
+            _horizontalVelocity += new Vector3(impulse.x, 0f, impulse.z);
+            _verticalVel = Mathf.Max(_verticalVel, impulse.y);
+        }
+
         public void ApplyDamage(float amount)
         {
             if (armor > 0f)
