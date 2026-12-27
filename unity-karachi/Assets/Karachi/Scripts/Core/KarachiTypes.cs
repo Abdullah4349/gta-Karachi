@@ -26,15 +26,15 @@ namespace Karachi.Core
 
     public enum VehicleId
     {
-        Mehran,
-        Alto,
-        Corolla,
-        Civic,
-        Cd70,
-        Yamaha,
-        Bus,
-        Qingqi,
-        Boat
+        Khyber800,
+        SaddarKei,
+        IndusClassic,
+        CliftonRS,
+        Commuter70,
+        Street125,
+        W11Coach,
+        ThreeWheelRickshaw,
+        HarbourSpeedboat
     }
 
     public enum VehicleCategory { Car, Bike, Bus, Rickshaw, Boat }
