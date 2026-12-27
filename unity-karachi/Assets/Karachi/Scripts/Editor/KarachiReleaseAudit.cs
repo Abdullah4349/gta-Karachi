@@ -13,6 +13,8 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Karachi.Editor
 {
@@ -37,6 +39,16 @@ namespace Karachi.Editor
             EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
             int errors = 0;
             int warnings = 0;
+
+            Warn(GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset,
+                "URP default render pipeline asset is assigned.", ref warnings);
+            string[] qualityNames = QualitySettings.names;
+            for (int qualityIndex = 0; qualityIndex < qualityNames.Length; qualityIndex++)
+            {
+                RenderPipelineAsset qualityPipeline = QualitySettings.GetRenderPipelineAssetAt(qualityIndex);
+                Warn(qualityPipeline is UniversalRenderPipelineAsset,
+                    "URP override is assigned for quality level " + qualityNames[qualityIndex] + ".", ref warnings);
+            }
 
             GameBootstrap[] bootstraps = Object.FindObjectsByType<GameBootstrap>(FindObjectsSortMode.None);
             PlayerController[] players = Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
