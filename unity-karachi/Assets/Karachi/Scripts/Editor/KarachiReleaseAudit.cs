@@ -111,6 +111,13 @@ namespace Karachi.Editor
             Check(scenes.Length > 0 && scenes[0] == MainScenePath,
                 "Karachi_Main is the first enabled build scene.", ref errors);
 
+            Warn(Object.FindAnyObjectByType<KarachiControlRebindingPanel>() != null,
+                "Runtime control rebinding panel exists.", ref warnings);
+            Warn(Object.FindAnyObjectByType<KarachiPauseMenuController>() != null,
+                "Runtime pause/settings panel exists.", ref warnings);
+            Warn(Object.FindAnyObjectByType<KarachiRuntimeHudController>() != null,
+                "Runtime free-roam HUD exists.", ref warnings);
+
             CheckPrefabFolder("Assets/Karachi/Prefabs/PlayerVehicles", "Player vehicle prefabs", ref warnings);
             CheckPrefabFolder("Assets/Karachi/Prefabs/Characters", "Player avatar prefabs", ref warnings);
             CheckPrefabFolder("Assets/Karachi/Prefabs/Traffic", "Ambient traffic prefabs", ref warnings);
