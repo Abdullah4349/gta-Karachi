@@ -134,7 +134,7 @@ namespace Karachi.UI
     }
 
     /// <summary>Pointer hold/release adapter for one mobile gameplay button.</summary>
-    public sealed class MobileHoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerCancelHandler
+    public sealed class MobileHoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
     {
         public MobileTouchControls controls;
         public MobileControlAction action;
@@ -142,7 +142,7 @@ namespace Karachi.UI
 
         public void OnPointerDown(PointerEventData eventData) => SetHeld(true);
         public void OnPointerUp(PointerEventData eventData) => SetHeld(false);
-        public void OnPointerCancel(PointerEventData eventData) => SetHeld(false);
+        public void OnPointerExit(PointerEventData eventData) => SetHeld(false);
 
         private void OnDisable() => SetHeld(false);
 
