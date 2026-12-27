@@ -18,6 +18,7 @@ namespace Karachi.WorldStreaming
         public LODGroup[] lodGroups;
         public GameObject detailProps;
         public GameObject buildingColliders;
+        public Collider[] roadColliders;
     }
 
     /// <summary>
@@ -32,12 +33,14 @@ namespace Karachi.WorldStreaming
         public Transform playerTransform;
         public CityDatabaseSO cityDatabase;
         public Transform sectorsRoot;
+        public WorldStreamingProfileSO streamingProfile;
 
         [Header("Streaming Radii (in 500 Unity-unit sectors; ~2.5km each)")]
         public int nearRadiusSectors = 1;
         public int midRadiusSectors = 2;
         public int farRadiusSectors = 3;
         [Min(1)] public int maxSectorChangesPerFrame = 3;
+        [Min(0.05f)] public float sectorCheckIntervalSeconds = 0.25f;
 
         [Header("Baked Sector Prefabs (optional direct binding)")]
         public List<SectorPrefabEntry> sectorPrefabs = new List<SectorPrefabEntry>();
@@ -80,7 +83,49 @@ namespace Karachi.WorldStreaming
         private void Awake()
         {
             if (sectorsRoot == null) sectorsRoot = transform;
+            ApplyStreamingProfile();
             RebuildPrefabMap();
+        }
+
+        public void ApplyStreamingProfile()
+        {
+            if (streamingProfile == null) return;
+            streamingProfile.ApplyTo(this);
+            foreach (var pair in _handles)
+            {
+                SectorHandle handle = pair.Value;
+                if (handle != null && handle.instance != null)
+                    ApplyCollisionResidency(handle, handle.tier);
+            }
+        }
+
+        private void ApplyCollisionResidency(SectorHandle handle, SectorLoadTier tier)
+        {
+            if (handle == null) return;
+            bool buildingEnabled = streamingProfile == null ||
+                (tier == SectorLoadTier.Near && streamingProfile.nearBuildingColliders) ||
+                (tier == SectorLoadTier.Mid && streamingProfile.midBuildingColliders) ||
+                (tier == SectorLoadTier.Far && streamingProfile.farBuildingColliders);
+            bool roadEnabled = streamingProfile == null ||
+                (tier == SectorLoadTier.Near && streamingProfile.nearRoadColliders) ||
+                (tier == SectorLoadTier.Mid && streamingProfile.midRoadColliders) ||
+                (tier == SectorLoadTier.Far && streamingProfile.farRoadColliders);
+
+            if (handle.buildingColliders != null)
+                handle.buildingColliders.SetActive(buildingEnabled);
+            if (handle.roadColliders != null)
+                for (int i = 0; i < handle.roadColliders.Length; i++)
+                    if (handle.roadColliders[i] != null)
+                        handle.roadColliders[i].enabled = roadEnabled;
+        }
+
+        private void OnValidate()
+        {
+            nearRadiusSectors = Mathf.Max(0, nearRadiusSectors);
+            midRadiusSectors = Mathf.Max(nearRadiusSectors, midRadiusSectors);
+            farRadiusSectors = Mathf.Max(midRadiusSectors, farRadiusSectors);
+            maxSectorChangesPerFrame = Mathf.Max(1, maxSectorChangesPerFrame);
+            sectorCheckIntervalSeconds = Mathf.Max(0.05f, sectorCheckIntervalSeconds);
         }
 
         /// <summary>
@@ -149,7 +194,7 @@ namespace Karachi.WorldStreaming
             if (playerTransform == null) return;
             _checkTimer -= Time.deltaTime;
             if (_checkTimer > 0f) return;
-            _checkTimer = 0.25f;
+            _checkTimer = Mathf.Max(0.05f, sectorCheckIntervalSeconds);
 
             var pos = playerTransform.position;
             var sector = GeoProjection.WorldToSector(pos);
@@ -385,11 +430,10 @@ namespace Karachi.WorldStreaming
 
             if (handle.detailProps != null)
                 handle.detailProps.SetActive(target == SectorLoadTier.Near);
-            // Physics remains enabled for every loaded sector tier. Far LOD reduces
-            // renderer detail only; it must never hide missing/incorrect geometry by disabling
-            // the building collision shell. Unloaded sectors are destroyed above.
-            if (handle.buildingColliders != null)
-                handle.buildingColliders.SetActive(true);
+            // Collision residency is an explicit platform profile decision. Near and mid
+            // sectors retain physical shells; distant sectors may use visual-only geometry
+            // to reduce mobile PhysX broadphase/contact cost.
+            ApplyCollisionResidency(handle, target);
         }
         private static void CacheSectorReferences(SectorHandle handle)
         {
@@ -397,8 +441,12 @@ namespace Karachi.WorldStreaming
             handle.lodGroups = handle.instance.GetComponentsInChildren<LODGroup>(true);
             Transform detail = handle.instance.transform.Find("DetailProps");
             Transform colliders = handle.instance.transform.Find("BuildingColliders");
+            Transform roads = handle.instance.transform.Find("Roads");
             handle.detailProps = detail != null ? detail.gameObject : null;
             handle.buildingColliders = colliders != null ? colliders.gameObject : null;
+            handle.roadColliders = roads != null
+                ? roads.GetComponentsInChildren<MeshCollider>(true)
+                : Array.Empty<Collider>();
         }
 
         private static void ClearCachedReferences(SectorHandle handle)
@@ -407,6 +455,7 @@ namespace Karachi.WorldStreaming
             handle.lodGroups = null;
             handle.detailProps = null;
             handle.buildingColliders = null;
+            handle.roadColliders = null;
         }
 
         private void OnDestroy()
