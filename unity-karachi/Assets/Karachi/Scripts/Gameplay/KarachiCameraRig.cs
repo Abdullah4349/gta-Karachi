@@ -59,6 +59,11 @@ namespace Karachi.Gameplay
 
         private void Start()
         {
+            if (PlayerPrefs.HasKey(FullscreenPref))
+            {
+                Screen.fullScreen = _fullscreen;
+            }
+
             LockGameplayCursor();
         }
 
