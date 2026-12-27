@@ -115,6 +115,7 @@ namespace Karachi.Editor
             controller.AddParameter("Start", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("Stop", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("Jump", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("GetUp", AnimatorControllerParameterType.Trigger);
 
             AnimationClip idle = CreateClip("Idle", 0f, 0f, true);
             AnimationClip walk = CreateClip("Walk", 24f, 0.02f, true);
@@ -126,6 +127,7 @@ namespace Karachi.Editor
             AnimationClip jump = CreateClip("Jump", 18f, 0.04f, false);
             AnimationClip fall = CreateClip("Fall", 5f, 0f, true);
             AnimationClip land = CreateClip("Land", 8f, 0.015f, false);
+            AnimationClip getUp = CreateClip("GetUp", 6f, 0.01f, false);
 
             BlendTree locomotion = new BlendTree
             {
@@ -157,6 +159,8 @@ namespace Karachi.Editor
             fallState.motion = fall;
             AnimatorState landState = machine.AddState("Land");
             landState.motion = land;
+            AnimatorState getUpState = machine.AddState("Get Up");
+            getUpState.motion = getUp;
 
             AddTriggerTransition(machine, jumpState, "Jump", 0.06f);
             AnimatorStateTransition anyStateFall = machine.AddAnyStateTransition(fallState);
@@ -187,6 +191,8 @@ namespace Karachi.Editor
             turnLeft.duration = 0.08f;
             turnLeft.AddCondition(AnimatorConditionMode.Less, -0.72f, "TurnAmount");
             AddExitTransition(turnState, locomotionState, 0.9f);
+            AddTriggerTransition(machine, getUpState, "GetUp", 0.1f);
+            AddExitTransition(getUpState, locomotionState, 0.95f);
 
             EditorUtility.SetDirty(controller);
             return controller;
@@ -228,6 +234,15 @@ namespace Karachi.Editor
             if (name == "Land")
                 clip.SetCurve("Torso", typeof(Transform), "localPosition.y",
                     AnimationCurve.EaseInOut(0f, 1.18f, duration, 1.08f));
+            if (name == "GetUp")
+            {
+                clip.SetCurve("Torso", typeof(Transform), "localPosition.y",
+                    AnimationCurve.EaseInOut(0f, 1.02f, duration, 1.18f));
+                clip.SetCurve("LeftArm", typeof(Transform), "localEulerAnglesRaw.x",
+                    AnimationCurve.EaseInOut(0f, -45f, duration, 0f));
+                clip.SetCurve("RightArm", typeof(Transform), "localEulerAnglesRaw.x",
+                    AnimationCurve.EaseInOut(0f, -45f, duration, 0f));
+            }
             if (loop)
             {
                 var settings = AnimationUtility.GetAnimationClipSettings(clip);
