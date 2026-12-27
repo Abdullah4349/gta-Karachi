@@ -114,14 +114,6 @@ if (Application.isEditor || Debug.isDebugBuild)
 
         private void Update()
         {
-            if (KarachiInputService.PausePressedThisFrame)
-            {
-                if (GameStateService.CurrentMode == GameMode.Playing)
-                    SetPaused(true);
-                else if (GameStateService.CurrentMode == GameMode.Paused)
-                    SetPaused(false);
-            }
-
             if (audioManager == null || playerController == null)
                 return;
             if (!GameStateService.IsGameplayActive)
