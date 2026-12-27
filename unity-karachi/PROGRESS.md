@@ -896,3 +896,20 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Local validation:** generate controls UI first, then pause/settings/HUD UI. Verify Escape/gamepad Start and the on-screen pause button, cursor unlock, resume, controls shortcut, all setting cycles, save persistence, and mobile touch. No generated Canvas or Play Mode UI test has been run remotely.
+
+
+### Phase 38 — Stage 3/5 harbour speedboat model and boarding workflow
+
+- Added an original custom-mesh harbour speedboat prefab factory: `Tools > Karachi > Stage 3 > Generate Harbour Speedboat Prefab`.
+- The model includes a custom hull/deck, cockpit, driver console, windshield, rear engine cover, safety rails and bow lights. It is authored in the same full-size local dimensions used by the four-point buoyancy controller.
+- Added `KarachiBoatTestInteraction` for keyboard and mobile touch boarding/exiting. It switches the PlayerController into the Boat input context and exits through the shared vehicle exit path.
+- Added `Tools > Karachi > Generate Harbour Speedboat Test Vehicle`, which instantiates the generated prefab with Rigidbody, hull collider, VehicleInputAdapter, BoatBuoyancyController and boarding interaction.
+- The existing mobile controls generator already creates Boat thrust/reverse/horn/exit controls; the new interaction component now consumes the exit/enter touch event.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Editor/KarachiBoatVehicleFactory.cs
+- Added: Assets/Karachi/Scripts/Editor/KarachiBoatTestSetup.cs
+- Added: Assets/Karachi/Scripts/Gameplay/KarachiBoatTestInteraction.cs
+- Modified: PROGRESS.md.
+
+**Limitations:** the boat only receives buoyancy/thrust in the existing OSM coastal-water mask. The setup tool places it near the current player, so move it to the Sea View/coastal water before expecting it to move. Verify hull clearance, boarding position, water sampling and mobile controls in Play Mode.
