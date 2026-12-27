@@ -126,7 +126,12 @@ namespace Karachi.Gameplay
             joint.highTwistLimit = new SoftJointLimit { limit = 25f };
         }
 
-        private void HandleKnockoutChanged(bool knockedOut) => SetRagdoll(knockedOut);
+        private void HandleKnockoutChanged(bool knockedOut)
+        {
+            SetRagdoll(knockedOut);
+            if (!knockedOut && _animator != null && _animator.enabled)
+                _animator.SetTrigger("GetUp");
+        }
 
         private void SetRagdoll(bool enabled)
         {
@@ -140,6 +145,8 @@ namespace Karachi.Gameplay
                     _parts[i].localRotation = _initialRotations[i];
                 }
             }
+            for (int i = 0; i < _bodies.Count; i++)
+                if (_bodies[i] != null && !enabled) _bodies[i].isKinematic = true;
             if (_animator != null) _animator.enabled = !enabled;
             for (int i = 0; i < _colliders.Count; i++)
                 if (_colliders[i] != null) _colliders[i].enabled = enabled;
