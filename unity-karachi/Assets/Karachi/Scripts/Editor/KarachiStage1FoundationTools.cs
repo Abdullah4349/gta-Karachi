@@ -83,8 +83,28 @@ namespace Karachi.Editor
         [MenuItem("Tools/Karachi/Stage 1/Create World Scale Validation Scene")]
         public static void CreateWorldScaleValidationScene()
         {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
-                return;
+            bool hasUnsavedScenes = false;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                Scene openScene = SceneManager.GetSceneAt(i);
+                if (openScene.IsValid() && openScene.isDirty)
+                {
+                    hasUnsavedScenes = true;
+                    break;
+                }
+            }
+
+            if (hasUnsavedScenes)
+            {
+                bool saveScenes = EditorUtility.DisplayDialog(
+                    "Save Modified Scenes",
+                    "The world-scale fixture opens a new scene and replaces the current scene setup. Save all modified open scenes before continuing?",
+                    "Save Scenes",
+                    "Cancel");
+
+                if (!saveScenes || !EditorSceneManager.SaveOpenScenes())
+                    return;
+            }
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             GameObject root = new GameObject("KarachiWorldScaleValidation");
