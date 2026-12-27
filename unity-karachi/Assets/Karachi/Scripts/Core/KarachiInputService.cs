@@ -196,6 +196,41 @@ namespace Karachi.Core
             return action != null && action.enabled && action.WasPressedThisFrame();
         }
 
+        public static bool VerifyActionMaps(out string report)
+        {
+            if (_asset == null) Initialize();
+
+            var errors = new List<string>();
+            if (_asset == null || _asset.actionMaps.Count != 5)
+                errors.Add("Expected exactly five action maps (OnFoot, Driving, Boat, UI, Camera).");
+
+            VerifyMap(_onFoot, errors, "MoveStick", "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Jump", "Sprint", "Interact", "Fire", "Reload");
+            VerifyMap(_driving, errors, "MoveStick", "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Interact", "Handbrake", "Boost", "Horn", "FlipRecover");
+            VerifyMap(_boat, errors, "MoveStick", "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Interact", "Handbrake", "Boost", "Horn", "FlipRecover");
+            VerifyMap(_ui, errors, "Pause", "ControlsToggle", "ConsoleToggle", "ConsoleSubmit", "PointerPosition");
+            VerifyMap(_camera, errors, "CameraCycle", "MouseLook", "GamepadLook");
+
+            report = errors.Count == 0
+                ? "Five input maps and their required actions are present."
+                : string.Join("\\n", errors);
+            return errors.Count == 0;
+        }
+
+        private static void VerifyMap(InputActionMap map, List<string> errors, params string[] requiredActions)
+        {
+            if (map == null)
+            {
+                errors.Add("Missing required input action map.");
+                return;
+            }
+
+            foreach (string actionName in requiredActions)
+            {
+                if (map.FindAction(actionName, false) == null)
+                    errors.Add("Map '" + map.name + "' is missing action '" + actionName + "'.");
+            }
+        }
+
         public static void SetContext(KarachiInputContext context)
         {
             _context = context;
