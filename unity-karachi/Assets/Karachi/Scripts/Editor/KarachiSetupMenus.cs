@@ -11,6 +11,7 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.AI;
 using Unity.AI.Navigation;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -265,6 +266,28 @@ namespace Karachi.Editor
             moon.intensity = 0.32f;
             bootstrap.skyController.moonLight = moon;
             bootstrap.skyController.autoCycle = true;
+
+            string[] trafficGuids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Karachi/Prefabs/Traffic" });
+            if (trafficGuids.Length > 0)
+            {
+                bootstrap.trafficManager.trafficPrefabs.Clear();
+                foreach (string guid in trafficGuids)
+                {
+                    GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                    if (prefab != null) bootstrap.trafficManager.trafficPrefabs.Add(prefab);
+                }
+            }
+
+            string[] pedestrianGuids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Karachi/Prefabs/Pedestrians" });
+            if (pedestrianGuids.Length > 0)
+            {
+                bootstrap.pedestrianManager.pedestrianPrefabs.Clear();
+                foreach (string guid in pedestrianGuids)
+                {
+                    GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+                    if (prefab != null) bootstrap.pedestrianManager.pedestrianPrefabs.Add(prefab);
+                }
+            }
 
             bootstrap.trafficManager.profile = profile;
             bootstrap.trafficManager.worldStreamer = bootstrap.worldStreamer;
