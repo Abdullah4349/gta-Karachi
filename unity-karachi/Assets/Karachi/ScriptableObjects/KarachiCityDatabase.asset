@@ -20,13 +20,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 80e4f7b83aebc3a40b5ad177aeee1330, type: 2}
   - {fileID: 11400000, guid: d441e9e45c1122941ab1cc4dea24011c, type: 2}
   - {fileID: 11400000, guid: 644bae194a1ff1146b6fea59e91604d8, type: 2}
-  missions:
-  - {fileID: 11400000, guid: b8c451c27d0742c43b8558b2e1361039, type: 2}
-  - {fileID: 11400000, guid: 8ad53cf2d3cd2394faaa61a4240887a7, type: 2}
-  - {fileID: 11400000, guid: f45354d583e7fa142837fb9841584553, type: 2}
-  - {fileID: 11400000, guid: 32580ee6f3071ea448e7cd3dae1b1d66, type: 2}
-  - {fileID: 11400000, guid: cf391068d03dc0146bfd5a974f33b4d6, type: 2}
-  - {fileID: 11400000, guid: ed0a8063ac5a7134db7a148243270abb, type: 2}
   neighborhoods:
   - id: saddar
     name: Saddar
@@ -371,7 +364,6 @@ MonoBehaviour:
     lines:
     - "Assalam-o-Alaikum bhai! Real Karachi streets are wide open now \u2014 grab the Mehran and head down Preedy Street."
     - Burns Road food deliveries pay fast rupees if you know the turns.
-    missionId: story_chai_run
   - id: npc_mechanic
     name: Bilal Mechanic
     role: "Auto Specialist \xB7 Burns Road"
@@ -384,7 +376,6 @@ MonoBehaviour:
     lines:
     - Need a Honda Civic or W-11 Mini Bus? Check the Garage once you save enough PKR.
     - Teen Talwar down Clifton Road is a smooth cruise right now.
-    missionId: delivery_burns_food
   - id: npc_courier
     name: Tariq Bhai
     role: "Dispatcher \xB7 Shahrah-e-Faisal"
@@ -397,7 +388,6 @@ MonoBehaviour:
     lines:
     - Shahrah-e-Faisal stretches straight out toward Karsaz and Drigh Road!
     - Try our expressway sprint challenge for a Rs. 5,500 bonus.
-    missionId: challenge_shahrah_sprint
   - id: npc_dock
     name: Captain Javed
     role: "Harbor Master \xB7 Karachi Port"
@@ -409,58 +399,6 @@ MonoBehaviour:
     shirtColor: {r: 0.11, g: 0.37, b: 0.29, a: 1}
     lines:
     - Cargo just cleared Native Jetty. Take it across Mai Kolachi toward Clifton and Shahrah-e-Faisal.
-    missionId: delivery_port_cargo
-  cashPickups:
-  - id: pk_1
-    lat: 24.8632
-    lng: 67.0294
-    unityPosition: {x: 10.100361, y: 0.8, z: 37.660442}
-    amount: 750
-  - id: pk_2
-    lat: 24.8548
-    lng: 67.0274
-    unityPosition: {x: -30.301085, y: 0.8, z: -148.42644}
-    amount: 750
-  - id: pk_3
-    lat: 24.8554
-    lng: 67.0196
-    unityPosition: {x: -187.86671, y: 0.8, z: -135.13452}
-    amount: 1000
-  - id: pk_4
-    lat: 24.8726
-    lng: 67.0398
-    unityPosition: {x: 220.18788, y: 0.8, z: 245.90053}
-    amount: 1500
-  - id: pk_5
-    lat: 24.8655
-    lng: 67.0752
-    unityPosition: {x: 935.29346, y: 0.8, z: 88.6128}
-    amount: 1250
-  - id: pk_6
-    lat: 24.8286
-    lng: 67.0334
-    unityPosition: {x: 90.90325, y: 0.8, z: -728.8403}
-    amount: 1200
-  - id: pk_7
-    lat: 24.7942
-    lng: 67.0372
-    unityPosition: {x: 167.666, y: 0.8, z: -1490.9104}
-    amount: 1500
-  - id: pk_8
-    lat: 24.83
-    lng: 66.9862
-    unityPosition: {x: -862.57086, y: 0.8, z: -697.8258}
-    amount: 1500
-  - id: pk_9
-    lat: 24.8726
-    lng: 66.9956
-    unityPosition: {x: -672.6841, y: 0.8, z: 245.90053}
-    amount: 1000
-  - id: pk_10
-    lat: 24.8495
-    lng: 66.9971
-    unityPosition: {x: -642.383, y: 0.8, z: -265.8384}
-    amount: 900
   landmarks:
   - label: EMPRESS MKT
     lat: 24.8615
@@ -510,92 +448,6 @@ MonoBehaviour:
     lat: 24.8726
     lng: 66.9956
     unityPosition: {x: -672.6841, y: 0, z: 245.90053}
-  stuntJumps:
-  - id: stunt_seaview
-    name: Sea View Launch
-    lat: 24.7945
-    lng: 67.0355
-    unityPosition: {x: 133.32477, y: 0, z: -1484.2644}
-    headingRad: 1.7278761
-    reward: 1800
-  - id: stunt_shahrah
-    name: Nursery Overpass Ramp
-    lat: 24.8634
-    lng: 67.0692
-    unityPosition: {x: 814.0891, y: 0, z: 42.09108}
-    headingRad: 1.7592919
-    reward: 2200
-  - id: stunt_karsaz
-    name: Karsaz Boulevard Jump
-    lat: 24.8682
-    lng: 67.0825
-    unityPosition: {x: 1082.7587, y: 0, z: 148.42644}
-    headingRad: 1.8221239
-    reward: 2400
-  - id: stunt_port
-    name: Native Jetty Crane Leap
-    lat: 24.8355
-    lng: 66.9915
-    unityPosition: {x: -755.507, y: 0, z: -575.9832}
-    headingRad: 0.25132728
-    reward: 2000
-  - id: stunt_mazar
-    name: Mazar Terrace Jump
-    lat: 24.8712
-    lng: 67.0372
-    unityPosition: {x: 167.666, y: 0, z: 214.88605}
-    headingRad: 2.8915927
-    reward: 1900
-  - id: stunt_burns
-    name: Fresco Street Boost
-    lat: 24.8568
-    lng: 67.0205
-    unityPosition: {x: -169.68607, y: 0, z: -104.12004}
-    headingRad: 4.24115
-    reward: 1750
-  speedTraps:
-  - id: trap_shahrah_1
-    name: Shahrah Nursery Cam
-    lat: 24.8618
-    lng: 67.0612
-    unityPosition: {x: 652.48334, y: 0, z: 6.6459603}
-    targetKmh: 95
-    reward: 900
-  - id: trap_shahrah_2
-    name: Baloch Colony Radar
-    lat: 24.8655
-    lng: 67.0752
-    unityPosition: {x: 935.29346, y: 0, z: 88.6128}
-    targetKmh: 110
-    reward: 1200
-  - id: trap_seaview
-    name: Edhi Ave Beach Cam
-    lat: 24.795
-    lng: 67.041
-    unityPosition: {x: 244.42874, y: 0, z: -1473.1879}
-    targetKmh: 90
-    reward: 950
-  - id: trap_clifton
-    name: Teen Talwar Radar
-    lat: 24.8286
-    lng: 67.0332
-    unityPosition: {x: 86.863106, y: 0, z: -728.8403}
-    targetKmh: 85
-    reward: 850
-  - id: trap_majinnah
-    name: M.A. Jinnah Speed Cam
-    lat: 24.8618
-    lng: 67.018
-    unityPosition: {x: -220.18788, y: 0, z: 6.6459603}
-    targetKmh: 75
-    reward: 750
-  - id: trap_port
-    name: Mai Kolachi Express Cam
-    lat: 24.8365
-    lng: 67.001
-    unityPosition: {x: -563.60016, y: 0, z: -553.83}
-    targetKmh: 95
-    reward: 1000
   hospitalRespawns:
   - id: hosp_jpmc
     name: Jinnah Postgraduate Hospital
