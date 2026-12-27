@@ -104,6 +104,7 @@ if (Application.isEditor || Debug.isDebugBuild)
             if (audioManager != null && CurrentSave != null)
             {
                 audioManager.SetMuted(CurrentSave.muted);
+                AudioListener.volume = CurrentSave.muted ? 0f : CurrentSave.masterVolume;
                 audioManager.SetRadioStation(CurrentSave.radioStation);
             }
 
@@ -224,6 +225,15 @@ if (Application.isEditor || Debug.isDebugBuild)
             if (CurrentSave == null) CurrentSave = SaveSystem.Load();
             CurrentSave.muted = muted;
             if (audioManager != null) audioManager.SetMuted(muted);
+            AudioListener.volume = muted ? 0f : CurrentSave.masterVolume;
+            SaveProgress();
+        }
+
+        public void SetMasterVolume(float volume)
+        {
+            if (CurrentSave == null) CurrentSave = SaveSystem.Load();
+            CurrentSave.masterVolume = Mathf.Clamp01(volume);
+            AudioListener.volume = CurrentSave.muted ? 0f : CurrentSave.masterVolume;
             SaveProgress();
         }
 
