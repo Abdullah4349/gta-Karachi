@@ -51,11 +51,15 @@ namespace Karachi.Editor
 
             Transform oldPanel = canvas.transform.Find("KarachiPauseMenuRoot");
             if (oldPanel != null) Undo.DestroyObjectImmediate(oldPanel.gameObject);
+            Transform oldHud = canvas.transform.Find("KarachiHUDRoot");
+            if (oldHud != null) Undo.DestroyObjectImmediate(oldHud.gameObject);
             Transform oldButton = canvas.transform.Find("KarachiPauseButton");
             if (oldButton != null) Undo.DestroyObjectImmediate(oldButton.gameObject);
 
             KarachiPauseMenuController oldController = canvas.GetComponent<KarachiPauseMenuController>();
             if (oldController != null) Undo.DestroyObjectImmediate(oldController);
+            KarachiRuntimeHudController oldHudController = canvas.GetComponent<KarachiRuntimeHudController>();
+            if (oldHudController != null) Undo.DestroyObjectImmediate(oldHudController);
 
             GameObject panel = CreateRect("KarachiPauseMenuRoot", canvas.transform);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
@@ -119,6 +123,41 @@ namespace Karachi.Editor
             controller.controlsPanel = canvas.GetComponent<KarachiControlRebindingPanel>();
             controller.Initialize();
 
+            GameObject hudRoot = CreateRect("KarachiHUDRoot", canvas.transform);
+            RectTransform hudRootRect = hudRoot.GetComponent<RectTransform>();
+            hudRootRect.anchorMin = Vector2.zero;
+            hudRootRect.anchorMax = Vector2.one;
+            hudRootRect.offsetMin = Vector2.zero;
+            hudRootRect.offsetMax = Vector2.zero;
+
+            Text moneyHud = CreateText(hudRoot.transform, "MoneyHUD", "CASH  PKR 0", 22,
+                TextAnchor.MiddleLeft, new Color(1f, 0.66f, 0.34f));
+            SetHudRect(moneyHud.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -22f), new Vector2(360f, 48f));
+
+            Text environmentHud = CreateText(hudRoot.transform, "EnvironmentHUD", "KARACHI  |  GOLDEN  |  CLEAR", 16,
+                TextAnchor.MiddleCenter, Color.white);
+            SetHudRect(environmentHud.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -22f), new Vector2(520f, 42f));
+
+            Text modeHud = CreateText(hudRoot.transform, "ModeHUD", "ON FOOT  |  FREE ROAM", 15,
+                TextAnchor.MiddleCenter, new Color(0.90f, 0.92f, 0.94f));
+            SetHudRect(modeHud.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 92f), new Vector2(320f, 32f));
+
+            Text speedHud = CreateText(hudRoot.transform, "SpeedHUD", "000 KM/H", 38,
+                TextAnchor.MiddleCenter, new Color(1f, 0.52f, 0.20f));
+            SetHudRect(speedHud.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 42f), new Vector2(320f, 58f));
+
+            KarachiRuntimeHudController hudController = Undo.AddComponent<KarachiRuntimeHudController>(canvas.gameObject);
+            hudController.hudRoot = hudRoot;
+            hudController.moneyText = moneyHud;
+            hudController.environmentText = environmentHud;
+            hudController.modeText = modeHud;
+            hudController.speedText = speedHud;
+            hudController.Initialize();
+
             GameObject pauseButtonObject = CreateRect("KarachiPauseButton", canvas.transform);
             RectTransform pauseRect = pauseButtonObject.GetComponent<RectTransform>();
             pauseRect.anchorMin = new Vector2(1f, 1f);
@@ -134,6 +173,16 @@ namespace Karachi.Editor
             EditorSceneManager.SaveScene(canvas.gameObject.scene);
             Selection.activeGameObject = pauseButtonObject;
             Debug.Log("[Karachi Pause UI] Generated pause/settings panel and on-screen pause button. It uses GameBootstrap settings APIs and saves changes immediately.");
+        }
+
+        private static void SetHudRect(RectTransform rect, Vector2 anchorMin, Vector2 anchorMax,
+            Vector2 position, Vector2 size)
+        {
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.pivot = new Vector2(anchorMin.x, anchorMin.y);
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
         }
 
         private static (Button button, Text value) CreateSettingRow(Transform parent, string label, string buttonText)
