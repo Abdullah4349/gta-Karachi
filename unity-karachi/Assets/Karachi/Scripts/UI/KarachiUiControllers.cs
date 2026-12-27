@@ -4,6 +4,7 @@ using Karachi.Gameplay;
 using Karachi.Vehicles;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace Karachi.UI
 {
@@ -95,6 +96,32 @@ namespace Karachi.UI
                 player.CurrentBoat.inputAdapter.UseVirtualTouch = Application.isMobilePlatform;
                 player.CurrentBoat.inputAdapter.VirtualInput = state;
             }
+        }
+    }
+
+
+    /// <summary>
+    /// Attach to a transparent right-side mobile UI image. Drag deltas are consumed once
+    /// by KarachiCameraRig; buttons placed above this image continue receiving their own events.
+    /// </summary>
+    public sealed class MobileCameraLookArea : MonoBehaviour, IPointerDownHandler, IDragHandler
+    {
+        [Range(0.1f, 3f)] public float sensitivity = 1f;
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            KarachiInputService.ClearMobileLookDelta();
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (!Application.isMobilePlatform || eventData == null) return;
+            KarachiInputService.AddMobileLookDelta(eventData.delta * sensitivity);
+        }
+
+        private void OnDisable()
+        {
+            KarachiInputService.ClearMobileLookDelta();
         }
     }
 
