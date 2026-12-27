@@ -171,12 +171,12 @@ namespace Karachi.Core
     [Serializable]
     public class SaveData
     {
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
 
         public int version = CurrentVersion;
         public int money = 3500;
-        public List<string> unlockedVehicles = new List<string> { "mehran", "qingqi", "boat" };
-        public string selectedVehicle = "mehran";
+        public List<string> unlockedVehicles = new List<string> { "khyber_800", "three_wheel_rickshaw", "harbour_speedboat" };
+        public string selectedVehicle = "khyber_800";
         public List<VehicleColorEntry> vehicleColors = new List<VehicleColorEntry>();
         public bool muted = false;
         public bool autoCycle = true;
@@ -195,14 +195,37 @@ namespace Karachi.Core
             version = CurrentVersion;
             money = Mathf.Max(0, money);
             if (unlockedVehicles == null) unlockedVehicles = new List<string>();
-            EnsureUnlocked("mehran");
-            EnsureUnlocked("qingqi");
-            EnsureUnlocked("boat");
-            if (string.IsNullOrEmpty(selectedVehicle) || !KarachiIdExtensions.TryParseVehicleId(selectedVehicle, out _))
+
+            // Migrate legacy real-brand keys to the project's fictional vehicle names.
+            for (int i = 0; i < unlockedVehicles.Count; i++)
             {
-                selectedVehicle = "mehran";
+                if (KarachiIdExtensions.TryParseVehicleId(unlockedVehicles[i], out VehicleId parsed))
+                    unlockedVehicles[i] = parsed.ToKey();
             }
+            var uniqueVehicles = new HashSet<string>();
+            for (int i = unlockedVehicles.Count - 1; i >= 0; i--)
+            {
+                string key = unlockedVehicles[i];
+                if (string.IsNullOrEmpty(key) || !uniqueVehicles.Add(key))
+                    unlockedVehicles.RemoveAt(i);
+            }
+
+            EnsureUnlocked("khyber_800");
+            EnsureUnlocked("three_wheel_rickshaw");
+            EnsureUnlocked("harbour_speedboat");
+
+            selectedVehicle = KarachiIdExtensions.TryParseVehicleId(selectedVehicle, out VehicleId selectedId)
+                ? selectedId.ToKey()
+                : "khyber_800";
+
             vehicleColors ??= new List<VehicleColorEntry>();
+            for (int i = 0; i < vehicleColors.Count; i++)
+            {
+                VehicleColorEntry entry = vehicleColors[i];
+                if (entry != null && KarachiIdExtensions.TryParseVehicleId(entry.vehicleKey, out VehicleId colorId))
+                    entry.vehicleKey = colorId.ToKey();
+            }
+
             graphicsSettings ??= GraphicsScalabilitySettings.FromPreset(graphicsQuality);
             mouseSensitivity = Mathf.Clamp(mouseSensitivity, 0.4f, 2.2f);
             highestWantedSurvived = Mathf.Clamp(highestWantedSurvived, 0, 5);
