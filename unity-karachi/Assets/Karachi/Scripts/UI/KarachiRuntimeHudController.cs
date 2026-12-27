@@ -13,7 +13,9 @@ namespace Karachi.UI
         public Text environmentText;
         public Text modeText;
         public Text speedText;
+        public Button pauseButton;
 
+        private bool _pauseButtonWired;
         private GameBootstrap _bootstrap;
         private PlayerController _player;
         private float _refreshTimer;
@@ -22,6 +24,18 @@ namespace Karachi.UI
         {
             if (_bootstrap == null) _bootstrap = GameBootstrap.Instance;
             if (_player == null && _bootstrap != null) _player = _bootstrap.playerController;
+            if (!_pauseButtonWired && pauseButton != null)
+            {
+                pauseButton.onClick.AddListener(PauseGame);
+                _pauseButtonWired = true;
+            }
+        }
+
+        private void PauseGame()
+        {
+            if (_bootstrap == null) _bootstrap = GameBootstrap.Instance;
+            if (_bootstrap != null && _bootstrap.CurrentMode == GameMode.Playing)
+                _bootstrap.SetPaused(true);
         }
 
         private void Start()
