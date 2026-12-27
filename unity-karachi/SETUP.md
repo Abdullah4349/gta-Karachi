@@ -122,6 +122,10 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Stage 2 audits all manifest sectors and all available baked building prefabs without false positives.
 - [ ] Building walls/roofs are complete; no invisible collision walls or missing collider faces remain.
 - [ ] URP materials, sky, water, lighting, shadows and UI render correctly at all four quality levels.
+- [ ] Traffic agents do not stop because of their own colliders; they maintain a speed-dependent following gap and brake smoothly behind obstacles/vehicles.
+- [ ] Traffic junctions favor road continuity but still distribute turns; verify no repeated U-turn loops or dead-end pileups.
+- [ ] Traffic following time, minimum gap, look-ahead and route bias are tuned through CityLifeProfileSO on desktop and mobile.
+- [ ] Police pursuit targeting uses actual player car/boat speed and vehicle state; verify intercept, flank and search behavior at different speeds.
 - [ ] Traffic and pedestrians navigate without crossing buildings or causing persistent jams.
 - [ ] Audio mute, master volume and settings persist after restarting.
 - [ ] Release audit passes; Windows and Android Development Builds complete.
@@ -136,3 +140,4 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - The player Animator uses generated transform-pivot clips, not a skinned Humanoid Avatar; upgrade the art rig for retargeted animation and higher-fidelity foot IK.
 - Player ragdoll colliders/joints and optional vehicle door-pivot animation require local Play Mode review and tuning.
 - No FPS, build success or full-city audit result is claimed until measured locally.
+- Traffic AI improvements use bounded NonAlloc sensing and configurable following behavior; they still need Play Mode validation against the actual vehicle collider layouts and road graph data.
