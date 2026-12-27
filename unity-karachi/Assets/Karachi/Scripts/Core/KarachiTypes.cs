@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Karachi.Core
 {
-    public enum GameMode { Title, Playing, Paused }
+    public enum GameMode { Title, Playing, Paused, Booting, Loading }
 
     public enum DistrictId
     {
@@ -26,15 +26,15 @@ namespace Karachi.Core
 
     public enum VehicleId
     {
-        Mehran,
-        Alto,
-        Corolla,
-        Civic,
-        Cd70,
-        Yamaha,
-        Bus,
-        Qingqi,
-        Boat
+        Khyber800,
+        SaddarKei,
+        IndusClassic,
+        CliftonRS,
+        Commuter70,
+        Street125,
+        W11Coach,
+        ThreeWheelRickshaw,
+        HarbourSpeedboat
     }
 
     public enum VehicleCategory { Car, Bike, Bus, Rickshaw, Boat }
@@ -52,7 +52,6 @@ namespace Karachi.Core
     public enum RadioStationId { Off, Synthwave, Qawwali, RetroFm, Lofi }
     public enum LifeState { Alive, Wasted, Busted }
     public enum WeaponId { Unarmed, Pistol }
-    public enum MissionCategory { Story, Delivery, Challenge }
 
     public enum NpcPersonality { Calm, Timid, Tough, Vendor, Police }
     public enum DriverPersonality { Cautious, Normal, KarachiFast }
@@ -129,17 +128,6 @@ namespace Karachi.Core
         public float headingRad;
         public Color shirtColor;
         public string[] lines;
-        public string missionId;
-    }
-
-    [Serializable]
-    public struct CashPickupDef
-    {
-        public string id;
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public int amount;
     }
 
     [Serializable]
@@ -149,30 +137,6 @@ namespace Karachi.Core
         public double lat;
         public double lng;
         public Vector3 unityPosition;
-    }
-
-    [Serializable]
-    public struct StuntJumpDef
-    {
-        public string id;
-        public string name;
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public float headingRad;
-        public int reward;
-    }
-
-    [Serializable]
-    public struct SpeedTrapDef
-    {
-        public string id;
-        public string name;
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public float targetKmh;
-        public int reward;
     }
 
     [Serializable]
@@ -187,16 +151,6 @@ namespace Karachi.Core
     }
 
     [Serializable]
-    public struct MissionCheckpointDef
-    {
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public string label;
-        public float radius;
-    }
-
-    [Serializable]
     public struct VirtualInputState
     {
         public float moveX;
@@ -208,6 +162,7 @@ namespace Karachi.Core
         public bool handbrake;
         public bool sprint;
         public bool jump;
+        public bool interact;
         public bool horn;
         public bool boost;
         public bool attack;
@@ -220,32 +175,41 @@ namespace Karachi.Core
     {
         public static string ToKey(this VehicleId id) => id switch
         {
-            VehicleId.Mehran => "mehran",
-            VehicleId.Alto => "alto",
-            VehicleId.Corolla => "corolla",
-            VehicleId.Civic => "civic",
-            VehicleId.Cd70 => "cd70",
-            VehicleId.Yamaha => "yamaha",
-            VehicleId.Bus => "bus",
-            VehicleId.Qingqi => "qingqi",
-            VehicleId.Boat => "boat",
-            _ => "mehran"
+            VehicleId.Khyber800 => "khyber_800",
+            VehicleId.SaddarKei => "saddar_kei",
+            VehicleId.IndusClassic => "indus_classic",
+            VehicleId.CliftonRS => "clifton_rs",
+            VehicleId.Commuter70 => "commuter_70",
+            VehicleId.Street125 => "street_125",
+            VehicleId.W11Coach => "w11_coach",
+            VehicleId.ThreeWheelRickshaw => "three_wheel_rickshaw",
+            VehicleId.HarbourSpeedboat => "harbour_speedboat",
+            _ => "khyber_800"
         };
 
         public static bool TryParseVehicleId(string raw, out VehicleId id)
         {
             switch ((raw ?? string.Empty).ToLowerInvariant())
             {
-                case "mehran": id = VehicleId.Mehran; return true;
-                case "alto": id = VehicleId.Alto; return true;
-                case "corolla": id = VehicleId.Corolla; return true;
-                case "civic": id = VehicleId.Civic; return true;
-                case "cd70": id = VehicleId.Cd70; return true;
-                case "yamaha": id = VehicleId.Yamaha; return true;
-                case "bus": id = VehicleId.Bus; return true;
-                case "qingqi": id = VehicleId.Qingqi; return true;
-                case "boat": id = VehicleId.Boat; return true;
-                default: id = VehicleId.Mehran; return false;
+                case "mehran":
+                case "khyber_800": id = VehicleId.Khyber800; return true;
+                case "alto":
+                case "saddar_kei": id = VehicleId.SaddarKei; return true;
+                case "corolla":
+                case "indus_classic": id = VehicleId.IndusClassic; return true;
+                case "civic":
+                case "clifton_rs": id = VehicleId.CliftonRS; return true;
+                case "cd70":
+                case "commuter_70": id = VehicleId.Commuter70; return true;
+                case "yamaha":
+                case "street_125": id = VehicleId.Street125; return true;
+                case "bus":
+                case "w11_coach": id = VehicleId.W11Coach; return true;
+                case "qingqi":
+                case "three_wheel_rickshaw": id = VehicleId.ThreeWheelRickshaw; return true;
+                case "boat":
+                case "harbour_speedboat": id = VehicleId.HarbourSpeedboat; return true;
+                default: id = VehicleId.Khyber800; return false;
             }
         }
 

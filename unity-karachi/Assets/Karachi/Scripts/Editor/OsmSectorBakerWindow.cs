@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Karachi.Core;
+using Karachi.Buildings;
 using Karachi.GeoOsm;
 using UnityEditor;
 using UnityEngine;
@@ -16,9 +18,29 @@ namespace Karachi.Editor
         private Material _roadMaterial;
         private Material _buildingMaterial;
         private Material _parkMaterial;
+        private Material _railMaterial;
+        private Material _waterMaterial;
         private Material _bridgeMaterial;
-        private bool _bakeColliders = true;
+        private BuildingStyleLibrarySO _styleLibrary;
+        private const bool BakeColliders = true;
         private string _outputFolder = "Assets/Karachi/Prefabs/Sectors";
+
+        private void OnEnable()
+        {
+            // Resolve the project's existing shared materials automatically. Only
+            // optional rail/water overrides remain user-configurable.
+            if (_roadMaterial == null)
+                _roadMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Road.mat");
+            if (_buildingMaterial == null)
+                _buildingMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Building.mat");
+            if (_parkMaterial == null)
+                _parkMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Park.mat");
+            if (_bridgeMaterial == null)
+                _bridgeMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Bridge.mat");
+            if (_styleLibrary == null)
+                _styleLibrary = AssetDatabase.LoadAssetAtPath<BuildingStyleLibrarySO>(
+                    "Assets/Karachi/ScriptableObjects/Buildings/KarachiBuildingStyleLibrary.asset");
+        }
 
         [MenuItem("Tools/Karachi/3. Open OSM Sector Baker Window")]
         public static void Open()
@@ -30,18 +52,22 @@ namespace Karachi.Editor
         {
             GUILayout.Label("Greater Karachi OSM Sector Baker", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Reads Assets/Karachi/Data/Osm/manifest.json + 20 sector JSONs, flips Three.js +Z South to Unity +Z North, " +
+                "Reads every sector listed in Assets/Karachi/Data/Osm/manifest.json, flips Three.js +Z South to Unity +Z North, " +
                 "and saves combined 500 Unity-unit prefabs (~2.5km real-world per sector at scale 0.20) ready for WorldStreamer.",
                 MessageType.Info);
 
             _roadMaterial = (Material)EditorGUILayout.ObjectField("Road Material", _roadMaterial, typeof(Material), false);
             _buildingMaterial = (Material)EditorGUILayout.ObjectField("Building Material", _buildingMaterial, typeof(Material), false);
             _parkMaterial = (Material)EditorGUILayout.ObjectField("Park Material", _parkMaterial, typeof(Material), false);
+            _railMaterial = (Material)EditorGUILayout.ObjectField("Rail Material", _railMaterial, typeof(Material), false);
+            _waterMaterial = (Material)EditorGUILayout.ObjectField("Waterway Material", _waterMaterial, typeof(Material), false);
             _bridgeMaterial = (Material)EditorGUILayout.ObjectField("Bridge Material", _bridgeMaterial, typeof(Material), false);
-            _bakeColliders = EditorGUILayout.Toggle("Generate Physics Colliders", _bakeColliders);
+            _styleLibrary = (BuildingStyleLibrarySO)EditorGUILayout.ObjectField("Building Style Library", _styleLibrary, typeof(BuildingStyleLibrarySO), false);
+            if (_styleLibrary == null) _styleLibrary = AssetDatabase.LoadAssetAtPath<BuildingStyleLibrarySO>("Assets/Karachi/ScriptableObjects/Buildings/KarachiBuildingStyleLibrary.asset");
+            EditorGUILayout.HelpBox("Physics colliders are baked for roads, buildings, parks and structures. Use Tools > Karachi > Buildings > Toggle Collider Debug to inspect them.", MessageType.Info);
             _outputFolder = EditorGUILayout.TextField("Output Folder", _outputFolder);
 
-            if (GUILayout.Button("Bake All 20 OSM Sectors", GUILayout.Height(34)))
+            if (GUILayout.Button("Bake All OSM Sectors", GUILayout.Height(34)))
             {
                 BakeAllSectors();
             }
@@ -53,7 +79,18 @@ namespace Karachi.Editor
 
         private void BakeAllSectors()
         {
-            Directory.CreateDirectory(_outputFolder);
+            if (_roadMaterial == null) _roadMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Road.mat");
+            if (_buildingMaterial == null) _buildingMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Building.mat");
+            if (_parkMaterial == null) _parkMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Park.mat");
+            if (_bridgeMaterial == null) _bridgeMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/Karachi/Materials/M_Bridge.mat");
+            if (_styleLibrary == null) _styleLibrary = KarachiBuildingStyleSetup.EnsureStyleAssets();
+            if (string.IsNullOrWhiteSpace(_outputFolder) || !_outputFolder.StartsWith("Assets/", StringComparison.Ordinal))
+            {
+                EditorUtility.DisplayDialog("Karachi OSM Baker",
+                    "Output Folder must be inside the Unity Assets directory.", "OK");
+                return;
+            }
+            EnsureAssetFolder(_outputFolder);
             EnsureAssetFolder("Assets/Karachi/GeneratedMeshes");
             var manifest = GeoJsonLoader.LoadManifest();
             if (manifest?.sectors == null)
@@ -65,6 +102,10 @@ namespace Karachi.Editor
             int groundLayer = LayerMask.NameToLayer("Ground");
             int bldgLayer = LayerMask.NameToLayer("Buildings");
 
+            int bakedCount = 0;
+            var failedSectors = new List<string>();
+            GameObject activeRoot = null;
+
             try
             {
                 for (int i = 0; i < manifest.sectors.Count; i++)
@@ -72,9 +113,14 @@ namespace Karachi.Editor
                     var entry = manifest.sectors[i];
                     EditorUtility.DisplayProgressBar("Baking Karachi OSM Sectors", entry.key, i / (float)manifest.sectors.Count);
                     var sector = GeoJsonLoader.LoadSector(entry);
-                    if (sector == null) continue;
+                    if (sector == null)
+                    {
+                        failedSectors.Add(entry.key + " (sector JSON could not be loaded)");
+                        continue;
+                    }
 
-                    var root = new GameObject($"Sector_{sector.sx}_{-sector.sz}");
+                    activeRoot = new GameObject($"Sector_{sector.sx}_{-sector.sz}");
+                    var root = activeRoot;
                     var roadsRoot = new GameObject("Roads");
                     roadsRoot.transform.SetParent(root.transform);
                     var bldgRoot = new GameObject("Buildings");
@@ -88,7 +134,7 @@ namespace Karachi.Editor
 
                     // Bake Roads
                     var roadCombines = new List<CombineInstance>();
-                    foreach (var r in sector.roads)
+                    foreach (var r in sector.roads ?? new List<OsmRoad>())
                     {
                         var m = KarachiMeshBuilders.BuildRoadRibbon(r, 0.04f);
                         if (m.vertexCount == 0) continue;
@@ -96,8 +142,8 @@ namespace Karachi.Editor
                     }
                     if (roadCombines.Count > 0)
                     {
-                        var roadMesh = new Mesh { name = $"Roads_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        roadMesh.CombineMeshes(roadCombines.ToArray(), true, false);
+                        var roadMesh = CombineMeshesAndRelease(
+                            roadCombines, $"Roads_{sector.sx}_{-sector.sz}");
                         roadMesh = SaveMeshAsset(roadMesh, $"Roads_{sector.sx}_{-sector.sz}");
                         if (!hasGroundBounds) { groundBounds = roadMesh.bounds; hasGroundBounds = true; }
                         else groundBounds.Encapsulate(roadMesh.bounds);
@@ -106,50 +152,263 @@ namespace Karachi.Editor
                         var mr = roadsRoot.AddComponent<MeshRenderer>();
                         mr.sharedMaterial = _roadMaterial;
                         if (groundLayer >= 0) roadsRoot.layer = groundLayer;
-                        if (_bakeColliders)
+                        if (BakeColliders)
                         {
                             var mc = roadsRoot.AddComponent<MeshCollider>();
                             mc.sharedMesh = roadMesh;
                         }
                     }
 
-                    // Bake Buildings
-                    var bldgCombines = new List<CombineInstance>();
-                    foreach (var b in sector.buildings)
+                    // Bake imported railway centerlines (visual only; no collision mesh).
+                    var railwayCombines = new List<CombineInstance>();
+                    foreach (var line in sector.railways ?? new List<OsmLinearFeature>())
                     {
-                        if (b.polygon != null && b.polygon.Count >= 3)
-                        {
-                            var m = KarachiMeshBuilders.BuildExtrudedPolygon(b.polygon, b.h, 0f, b.id);
-                            if (m.vertexCount > 0) bldgCombines.Add(new CombineInstance { mesh = m, transform = Matrix4x4.identity });
-                        }
-                        if (_bakeColliders)
-                        {
-                            var boxGo = new GameObject(b.id);
-                            boxGo.transform.SetParent(colRoot.transform);
-                            boxGo.transform.position = b.CenterUnity(b.h * 0.5f);
-                            boxGo.transform.rotation = Quaternion.Euler(0f, -b.rotationY * Mathf.Rad2Deg, 0f);
-                            if (bldgLayer >= 0) boxGo.layer = bldgLayer;
-                            var bc = boxGo.AddComponent<BoxCollider>();
-                            bc.size = new Vector3(Mathf.Max(2f, b.w), Mathf.Max(3f, b.h), Mathf.Max(2f, b.d));
-                        }
+                        var mesh = KarachiMeshBuilders.BuildLinearRibbon(
+                            line.points, line.width, 0.025f, $"Rail_{line.id}");
+                        if (mesh.vertexCount > 0)
+                            railwayCombines.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.identity });
                     }
-                    if (bldgCombines.Count > 0)
+                    if (railwayCombines.Count > 0)
                     {
-                        var bldgMesh = new Mesh { name = $"Buildings_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        bldgMesh.CombineMeshes(bldgCombines.ToArray(), true, false);
-                        bldgMesh = SaveMeshAsset(bldgMesh, $"Buildings_{sector.sx}_{-sector.sz}");
-                        if (!hasGroundBounds) { groundBounds = bldgMesh.bounds; hasGroundBounds = true; }
-                        else groundBounds.Encapsulate(bldgMesh.bounds);
-                        var mf = bldgRoot.AddComponent<MeshFilter>();
-                        mf.sharedMesh = bldgMesh;
-                        var mr = bldgRoot.AddComponent<MeshRenderer>();
-                        mr.sharedMaterial = _buildingMaterial;
-                        if (bldgLayer >= 0) bldgRoot.layer = bldgLayer;
+                        var railGo = new GameObject("Railways");
+                        railGo.transform.SetParent(root.transform);
+                        var railMesh = CombineMeshesAndRelease(
+                            railwayCombines, $"Railways_{sector.sx}_{-sector.sz}");
+                        railMesh = SaveMeshAsset(railMesh, $"Railways_{sector.sx}_{-sector.sz}");
+                        railGo.AddComponent<MeshFilter>().sharedMesh = railMesh;
+                        railGo.AddComponent<MeshRenderer>().sharedMaterial = _railMaterial != null
+                            ? _railMaterial
+                            : _roadMaterial;
                     }
 
+                    // Bake waterways as thin visual ribbons. Coastline centerlines remain
+                    // in the sector data for shoreline/terrain systems and are not widened.
+                    var waterwayCombines = new List<CombineInstance>();
+                    foreach (var line in sector.waterways ?? new List<OsmLinearFeature>())
+                    {
+                        var mesh = KarachiMeshBuilders.BuildLinearRibbon(
+                            line.points, line.width, 0.015f, $"Waterway_{line.id}");
+                        if (mesh.vertexCount > 0)
+                            waterwayCombines.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.identity });
+                    }
+                    if (waterwayCombines.Count > 0)
+                    {
+                        var waterGo = new GameObject("Waterways");
+                        waterGo.transform.SetParent(root.transform);
+                        var waterMesh = CombineMeshesAndRelease(
+                            waterwayCombines, $"Waterways_{sector.sx}_{-sector.sz}");
+                        waterMesh = SaveMeshAsset(waterMesh, $"Waterways_{sector.sx}_{-sector.sz}");
+                        waterGo.AddComponent<MeshFilter>().sharedMesh = waterMesh;
+                        waterGo.AddComponent<MeshRenderer>().sharedMaterial = _waterMaterial != null
+                            ? _waterMaterial
+                            : _parkMaterial;
+                    }
+
+                    // Bake mapped lake/riverbank/wetland polygons when a water material is assigned.
+                    var waterPolygonCombines = new List<CombineInstance>();
+                    foreach (var body in sector.water ?? new List<OsmPolygonFeature>())
+                    {
+                        if (body.polygon == null || body.polygon.Count < 3) continue;
+                        var mesh = KarachiMeshBuilders.BuildExtrudedPolygon(
+                            body.polygon, 0.04f, -0.12f, body.id);
+                        if (mesh.vertexCount > 0)
+                            waterPolygonCombines.Add(new CombineInstance { mesh = mesh, transform = Matrix4x4.identity });
+                    }
+                    if (waterPolygonCombines.Count > 0 && _waterMaterial != null)
+                    {
+                        var waterPolygonRoot = new GameObject("WaterPolygons");
+                        waterPolygonRoot.transform.SetParent(root.transform);
+                        var waterPolygonMesh = CombineMeshesAndRelease(
+                            waterPolygonCombines, $"WaterPolygons_{sector.sx}_{-sector.sz}");
+                        waterPolygonMesh = SaveMeshAsset(
+                            waterPolygonMesh, $"WaterPolygons_{sector.sx}_{-sector.sz}");
+                        waterPolygonRoot.AddComponent<MeshFilter>().sharedMesh = waterPolygonMesh;
+                        waterPolygonRoot.AddComponent<MeshRenderer>().sharedMaterial = _waterMaterial;
+                        int waterLayer = LayerMask.NameToLayer("Water");
+                        if (waterLayer >= 0) waterPolygonRoot.layer = waterLayer;
+                    }
+
+                    // Bake buildings into deterministic category and palette buckets.
+                    // Only one combined base mesh and one combined facade mesh are rendered per bucket.
+                    var categoryOrder = new[]
+                    {
+                        BuildingCategory.Residential,
+                        BuildingCategory.Commercial,
+                        BuildingCategory.Industrial,
+                        BuildingCategory.Landmarks
+                    };
+                    var categoryBuckets = new Dictionary<BuildingCategory, List<CombineInstance>[]>();
+                    var facadeBuckets = new Dictionary<BuildingCategory, List<CombineInstance>>();
+                    foreach (var category in categoryOrder)
+                    {
+                        categoryBuckets[category] = new[]
+                        {
+                            new List<CombineInstance>(),
+                            new List<CombineInstance>()
+                        };
+                        facadeBuckets[category] = new List<CombineInstance>();
+                    }
+
+                    var buildingGeometries = new List<BuildingGeometry>();
+                    var buildingReport = new BuildingBuildReport();
+                    buildingReport.InputFeatures = sector.buildings != null ? sector.buildings.Count : 0;
+                    foreach (var sourceBuilding in sector.buildings ?? new List<OsmBuilding>())
+                    {
+                        if (!BuildingGeometryAdapter.TryConvert(sourceBuilding, out var geometry, buildingReport))
+                        {
+                            buildingReport.RejectedFeatures++;
+                            continue;
+                        }
+
+                        BuildingStyleProfile profile = _styleLibrary != null
+                            ? _styleLibrary.GetProfile(geometry.Category)
+                            : BuildingStyleProfile.CreateDefault(geometry.Category);
+                        int variant = BuildingStyleLibrarySO.GetDeterministicVariantIndex(geometry.Id);
+                        var renderMesh = BuildingMeshBuilder.BuildRenderMesh(
+                            geometry, sourceBuilding.id + "_Render", buildingReport);
+                        if (renderMesh == null || renderMesh.vertexCount == 0)
+                        {
+                            if (renderMesh != null) DestroyImmediate(renderMesh);
+                            continue;
+                        }
+
+                        buildingGeometries.Add(geometry);
+                        categoryBuckets[geometry.Category][variant].Add(
+                            new CombineInstance { mesh = renderMesh, transform = Matrix4x4.identity });
+
+                        var facadeMesh = BuildingFacadeBuilder.Build(
+                            geometry, profile, sourceBuilding.id + "_Facade");
+                        if (facadeMesh != null && facadeMesh.vertexCount > 0)
+                            facadeBuckets[geometry.Category].Add(
+                                new CombineInstance { mesh = facadeMesh, transform = Matrix4x4.identity });
+                        else if (facadeMesh != null)
+                            DestroyImmediate(facadeMesh);
+                    }
+
+                    var lod0Renderers = new List<Renderer>();
+                    bool hasBuildingMesh = false;
+                    foreach (var category in categoryOrder)
+                    {
+                        var categoryRoot = new GameObject(category.ToString());
+                        categoryRoot.transform.SetParent(bldgRoot.transform, false);
+                        if (bldgLayer >= 0) categoryRoot.layer = bldgLayer;
+                        BuildingStyleProfile profile = _styleLibrary != null
+                            ? _styleLibrary.GetProfile(category)
+                            : BuildingStyleProfile.CreateDefault(category);
+
+                        for (int variant = 0; variant < 2; variant++)
+                        {
+                            var combines = categoryBuckets[category][variant];
+                            if (combines.Count == 0) continue;
+                            var categoryMesh = CombineMeshesAndRelease(
+                                combines, "Buildings_" + category + "_" + variant + "_" + sector.sx + "_" + (-sector.sz));
+                            categoryMesh = SaveMeshAsset(
+                                categoryMesh, "Buildings_" + category + "_" + variant + "_" + sector.sx + "_" + (-sector.sz));
+
+                            if (!hasGroundBounds) { groundBounds = categoryMesh.bounds; hasGroundBounds = true; }
+                            else groundBounds.Encapsulate(categoryMesh.bounds);
+                            hasBuildingMesh = true;
+
+                            var variantRoot = new GameObject("Palette_" + variant);
+                            variantRoot.transform.SetParent(categoryRoot.transform, false);
+                            if (bldgLayer >= 0) variantRoot.layer = bldgLayer;
+                            variantRoot.AddComponent<MeshFilter>().sharedMesh = categoryMesh;
+                            var renderer = variantRoot.AddComponent<MeshRenderer>();
+                            Material baseMaterial = profile.GetBaseMaterial(variant);
+                            renderer.sharedMaterial = baseMaterial != null ? baseMaterial : _buildingMaterial;
+                            if (_styleLibrary != null && renderer.sharedMaterial != null)
+                                BuildingStyleLibrarySO.ApplyTint(renderer, renderer.sharedMaterial, profile.GetTint(variant));
+                            lod0Renderers.Add(renderer);
+                        }
+
+                        var facadeCombines = facadeBuckets[category];
+                        if (facadeCombines.Count > 0)
+                        {
+                            var facadeMesh = CombineMeshesAndRelease(
+                                facadeCombines, "FacadeDetails_" + category + "_" + sector.sx + "_" + (-sector.sz));
+                            facadeMesh = SaveMeshAsset(
+                                facadeMesh, "FacadeDetails_" + category + "_" + sector.sx + "_" + (-sector.sz));
+                            var facadeRoot = new GameObject("FacadeDetails");
+                            facadeRoot.transform.SetParent(categoryRoot.transform, false);
+                            if (bldgLayer >= 0) facadeRoot.layer = bldgLayer;
+                            facadeRoot.AddComponent<MeshFilter>().sharedMesh = facadeMesh;
+                            var facadeRenderer = facadeRoot.AddComponent<MeshRenderer>();
+                            facadeRenderer.sharedMaterial = profile.detailMaterial != null
+                                ? profile.detailMaterial
+                                : _buildingMaterial;
+                            if (_styleLibrary != null && facadeRenderer.sharedMaterial != null)
+                                BuildingStyleLibrarySO.ApplyTint(facadeRenderer, facadeRenderer.sharedMaterial, profile.detailTint);
+                            lod0Renderers.Add(facadeRenderer);
+                        }
+                    }
+
+                    if (hasBuildingMesh)
+                    {
+                        var lowLodMesh = KarachiMeshBuilders.BuildBuildingLowLod(
+                            sector.buildings, "BuildingsLow_" + sector.sx + "_" + (-sector.sz));
+                        if (lowLodMesh.vertexCount > 0)
+                        {
+                            lowLodMesh = SaveMeshAsset(
+                                lowLodMesh, "BuildingsLow_" + sector.sx + "_" + (-sector.sz));
+                            var lowLodRoot = new GameObject("BuildingsLowLOD");
+                            lowLodRoot.transform.SetParent(bldgRoot.transform, false);
+                            var lowFilter = lowLodRoot.AddComponent<MeshFilter>();
+                            lowFilter.sharedMesh = lowLodMesh;
+                            var lowRenderer = lowLodRoot.AddComponent<MeshRenderer>();
+                            lowRenderer.sharedMaterial = _buildingMaterial;
+                            if (bldgLayer >= 0) lowLodRoot.layer = bldgLayer;
+
+                            var lodGroup = bldgRoot.AddComponent<LODGroup>();
+                            lodGroup.SetLODs(new[]
+                            {
+                                new LOD(0.08f, lod0Renderers.ToArray()),
+                                new LOD(0.015f, new Renderer[] { lowRenderer }),
+                                new LOD(0.005f, new Renderer[0])
+                            });
+                            lodGroup.fadeMode = LODFadeMode.CrossFade;
+                            lodGroup.animateCrossFading = true;
+                            lodGroup.RecalculateBounds();
+                        }
+
+                        // Exact OSM footprint collision is independent from render detail and palette.
+                        var colliderCombines = new List<CombineInstance>();
+                        for (int buildingIndex = 0; buildingIndex < buildingGeometries.Count; buildingIndex++)
+                        {
+                            var collisionMesh = BuildingColliderBuilder.Build(
+                                buildingGeometries[buildingIndex], "BuildingCollision_" + buildingIndex);
+                            if (collisionMesh != null && collisionMesh.vertexCount > 0)
+                                colliderCombines.Add(new CombineInstance { mesh = collisionMesh, transform = Matrix4x4.identity });
+                            else if (collisionMesh != null)
+                                DestroyImmediate(collisionMesh);
+                        }
+                        if (colliderCombines.Count > 0)
+                        {
+                            if (bldgLayer >= 0) colRoot.layer = bldgLayer;
+                            var collisionMesh = CombineMeshesAndRelease(
+                                colliderCombines, "BuildingColliders_" + sector.sx + "_" + (-sector.sz));
+                            collisionMesh = SaveMeshAsset(
+                                collisionMesh, "BuildingColliders_" + sector.sx + "_" + (-sector.sz));
+                            var buildingCollider = colRoot.AddComponent<MeshCollider>();
+                            buildingCollider.sharedMesh = collisionMesh;
+                            buildingCollider.convex = false;
+                            buildingCollider.enabled = true;
+                        }
+                    }
+
+                    if (buildingReport.Diagnostics.Count > 0)
+                    {
+                        foreach (var diagnostic in buildingReport.Diagnostics)
+                            Debug.LogWarning("[OsmSectorBaker] " + diagnostic);
+                    }
+                    Debug.Log("[OsmSectorBaker] Sector " + sector.sx + "_" + (-sector.sz) +
+                        " building audit: " + buildingReport.AcceptedFeatures + "/" +
+                        buildingReport.InputFeatures + " accepted, " +
+                        buildingReport.RejectedFeatures + " rejected, " +
+                        buildingReport.AcceptedParts + " parts, " +
+                        buildingReport.AcceptedHoles + " courtyards.");
                     // Bake Parks (as ground overlays inside DetailProps)
                     var parkCombines = new List<CombineInstance>();
-                    foreach (var pk in sector.parks)
+                    foreach (var pk in sector.parks ?? new List<OsmPolygonFeature>())
                     {
                         if (pk.polygon == null || pk.polygon.Count < 3) continue;
                         var m = KarachiMeshBuilders.BuildExtrudedPolygon(pk.polygon, 0.14f, 0f, pk.id);
@@ -159,8 +418,8 @@ namespace Karachi.Editor
                     {
                         var parkGo = new GameObject("Parks");
                         parkGo.transform.SetParent(detailRoot.transform);
-                        var pm = new Mesh { name = $"Parks_{sector.sx}_{-sector.sz}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        pm.CombineMeshes(parkCombines.ToArray(), true, false);
+                        var pm = CombineMeshesAndRelease(
+                            parkCombines, $"Parks_{sector.sx}_{-sector.sz}");
                         pm = SaveMeshAsset(pm, $"Parks_{sector.sx}_{-sector.sz}");
                         if (!hasGroundBounds) { groundBounds = pm.bounds; hasGroundBounds = true; }
                         else groundBounds.Encapsulate(pm.bounds);
@@ -180,19 +439,72 @@ namespace Karachi.Editor
                     }
 
                     string prefabPath = $"{_outputFolder}/Sector_{sector.sx}_{-sector.sz}.prefab";
-                    PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                    var savedPrefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                    if (savedPrefab == null)
+                        failedSectors.Add(entry.key + " (PrefabUtility.SaveAsPrefabAsset returned null)");
+                    else
+                        bakedCount++;
                     DestroyImmediate(root);
+                    activeRoot = null;
                 }
-                AssetDatabase.SaveAssets();
-                AssetDatabase.Refresh();
-                Debug.Log($"[OsmSectorBaker] Baked {manifest.sectors.Count} Karachi sectors into {_outputFolder}");
+            }
+            catch (Exception exception)
+            {
+                failedSectors.Add("Bake aborted: " + exception.Message);
+                Debug.LogException(exception);
             }
             finally
             {
+                if (activeRoot != null) DestroyImmediate(activeRoot);
                 EditorUtility.ClearProgressBar();
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            if (failedSectors.Count == 0 && bakedCount == manifest.sectors.Count)
+            {
+                string message = "Successfully saved " + bakedCount + "/" + manifest.sectors.Count +
+                    " sector prefabs to " + _outputFolder + ".";
+                Debug.Log("[OsmSectorBaker] " + message);
+                EditorUtility.DisplayDialog("Karachi OSM Bake Complete", message, "OK");
+            }
+            else
+            {
+                Debug.LogError("[OsmSectorBaker] Saved " + bakedCount + "/" + manifest.sectors.Count +
+                    " sectors. Failures: " + failedSectors.Count + ".");
+                foreach (string failure in failedSectors)
+                    Debug.LogError("[OsmSectorBaker] " + failure);
+                EditorUtility.DisplayDialog("Karachi OSM Bake Incomplete",
+                    "Saved " + bakedCount + "/" + manifest.sectors.Count +
+                    " sector prefabs. Review [OsmSectorBaker] errors in the Console before binding the streamer.",
+                    "OK");
             }
         }
 
+
+        /// <summary>
+        /// Combines temporary per-feature meshes into one sector mesh, then releases
+        /// all source meshes immediately. This prevents Editor memory growth while
+        /// baking the 100k+ building Greater Karachi dataset.
+        /// </summary>
+        private static Mesh CombineMeshesAndRelease(List<CombineInstance> combines, string meshName)
+        {
+            var combined = new Mesh
+            {
+                name = meshName,
+                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32
+            };
+            CombineInstance[] instances = combines.ToArray();
+            combined.CombineMeshes(instances, true, false);
+
+            for (int i = 0; i < instances.Length; i++)
+            {
+                if (instances[i].mesh != null)
+                    DestroyImmediate(instances[i].mesh);
+            }
+            combines.Clear();
+            return combined;
+        }
 
         private static Mesh SaveMeshAsset(Mesh mesh, string assetName)
         {
@@ -208,8 +520,16 @@ namespace Karachi.Editor
             string safeName = new string(safeChars);
             string path = folder + "/" + safeName + ".asset";
 
-            if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null)
-                AssetDatabase.DeleteAsset(path);
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null)
+            {
+                // Update the existing asset in place so its .meta GUID stays stable.
+                EditorUtility.CopySerialized(mesh, existing);
+                existing.name = safeName;
+                EditorUtility.SetDirty(existing);
+                DestroyImmediate(mesh);
+                return existing;
+            }
 
             AssetDatabase.CreateAsset(mesh, path);
             return AssetDatabase.LoadAssetAtPath<Mesh>(path);
@@ -241,7 +561,7 @@ namespace Karachi.Editor
                 mesh = SaveMeshAsset(mesh, $"Bridge_{f.id}");
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = _bridgeMaterial;
-                if (_bakeColliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+                if (BakeColliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
 
                 foreach (var pier in KarachiStructuresData.GetPierPositions(f))
                 {

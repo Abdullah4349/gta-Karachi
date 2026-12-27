@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Karachi.Core
 {
@@ -93,18 +95,88 @@ namespace Karachi.Core
             _ => 45f
         };
 
+        public static int GetUnityQualityIndex(GraphicsQuality quality)
+        {
+            string qualityName = quality switch
+            {
+                GraphicsQuality.Low => "Low",
+                GraphicsQuality.Medium => "Medium",
+                GraphicsQuality.High => "High",
+                GraphicsQuality.Ultra => "Ultra",
+                _ => "Medium"
+            };
+            return Array.IndexOf(QualitySettings.names, qualityName);
+        }
+
         public static void ApplyToUnity(GraphicsQuality quality, GraphicsScalabilitySettings settings, Camera mainCamera = null)
         {
             var s = settings ?? GraphicsScalabilitySettings.FromPreset(quality);
-            QualitySettings.SetQualityLevel(Mathf.Clamp((int)quality, 0, Mathf.Max(0, QualitySettings.names.Length - 1)), true);
-            QualitySettings.shadowDistance = GetShadowDistanceMeters(s.shadows);
-            QualitySettings.shadows = s.shadows == ShadowPreset.Off ? ShadowQuality.Disable : ShadowQuality.All;
-            Application.targetFrameRate = s.targetFps > 0 ? s.targetFps : -1;
-            QualitySettings.vSyncCount = s.targetFps == 0 ? 0 : 0;
+            int qualityIndex = GetUnityQualityIndex(quality);
+            if (qualityIndex < 0)
+                qualityIndex = Mathf.Clamp((int)quality, 0, Mathf.Max(0, QualitySettings.names.Length - 1));
+
+            QualitySettings.SetQualityLevel(qualityIndex, true);
+            QualitySettings.shadowDistance = GetShadowDistanceMeters(s.shadows) * GeoProjection.WorldGeoScale;
+            QualitySettings.shadows = s.shadows == ShadowPreset.Off
+                ? UnityEngine.ShadowQuality.Disable
+                : UnityEngine.ShadowQuality.All;
+            QualitySettings.shadowResolution = s.shadows switch
+            {
+                ShadowPreset.Off => UnityEngine.ShadowResolution.Low,
+                ShadowPreset.Low => UnityEngine.ShadowResolution.Low,
+                ShadowPreset.Medium => UnityEngine.ShadowResolution.Medium,
+                ShadowPreset.High => UnityEngine.ShadowResolution.High,
+                _ => UnityEngine.ShadowResolution.Low
+            };
+            QualitySettings.shadowCascades = s.shadows == ShadowPreset.High ? 2 : 1;
+            QualitySettings.antiAliasing = s.antiAliasing ? 2 : 0;
+            QualitySettings.softParticles = s.effects != EffectsPreset.Low;
+            QualitySettings.particleRaycastBudget = s.effects switch
+            {
+                EffectsPreset.Low => 16,
+                EffectsPreset.Medium => 64,
+                EffectsPreset.High => 256,
+                _ => 64
+            };
+            QualitySettings.lodBias = s.viewDistance switch
+            {
+                ViewDistancePreset.Near => 0.55f,
+                ViewDistancePreset.Medium => 0.8f,
+                ViewDistancePreset.Far => 1.0f,
+                ViewDistancePreset.Ultra => 1.5f,
+                _ => 0.8f
+            };
+            int targetFrameRate = s.targetFps > 0 ? s.targetFps : -1;
+            if (Application.isMobilePlatform && targetFrameRate > 30)
+                targetFrameRate = 30;
+            Application.targetFrameRate = targetFrameRate;
+            QualitySettings.vSyncCount = 0;
+
+            float resolutionScale = Mathf.Clamp(s.resolutionScale, 0.55f, 1f);
+            UniversalRenderPipelineAsset urpAsset =
+                GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+
+            if (urpAsset != null)
+            {
+                // URP renderScale owns the resolution budget. Do not multiply it by
+                // ScalableBufferManager a second time.
+                urpAsset.renderScale = resolutionScale;
+                urpAsset.shadowDistance = GetShadowDistanceMeters(s.shadows) * GeoProjection.WorldGeoScale;
+                urpAsset.shadowCascadeCount = s.shadows == ShadowPreset.High ? 2 : 1;
+                urpAsset.msaaSampleCount = !s.antiAliasing ? 1 : quality == GraphicsQuality.Ultra ? 4 : 2;
+                ScalableBufferManager.ResizeBuffers(1f, 1f);
+            }
+            else
+            {
+                // Preserve the Built-in Render Pipeline fallback.
+                ScalableBufferManager.ResizeBuffers(resolutionScale, resolutionScale);
+            }
 
             if (mainCamera != null)
             {
-                mainCamera.farClipPlane = GetViewDistanceMeters(s.viewDistance) + 400f;
+                mainCamera.allowDynamicResolution = urpAsset == null && resolutionScale < 0.999f;
+                mainCamera.farClipPlane =
+                    GetViewDistanceMeters(s.viewDistance) * GeoProjection.WorldGeoScale + 100f;
             }
         }
     }
@@ -117,26 +189,17 @@ namespace Karachi.Core
     }
 
     [Serializable]
-    public class StringFloatEntry
-    {
-        public string key;
-        public float value;
-    }
-
-    [Serializable]
     public class SaveData
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 5;
 
         public int version = CurrentVersion;
         public int money = 3500;
-        public List<string> unlockedVehicles = new List<string> { "mehran", "qingqi", "boat" };
-        public string selectedVehicle = "mehran";
+        public List<string> unlockedVehicles = new List<string> { "khyber_800", "three_wheel_rickshaw", "harbour_speedboat" };
+        public string selectedVehicle = "khyber_800";
         public List<VehicleColorEntry> vehicleColors = new List<VehicleColorEntry>();
-        public List<string> completedMissions = new List<string>();
-        public List<StringFloatEntry> bestTimes = new List<StringFloatEntry>();
-        public List<string> pickupsCollected = new List<string>();
         public bool muted = false;
+        [Range(0f, 1f)] public float masterVolume = 1f;
         public bool autoCycle = true;
         public TimePreset timePreset = TimePreset.Golden;
         public WeatherMode weather = WeatherMode.Clear;
@@ -145,10 +208,7 @@ namespace Karachi.Core
         public MobileSteerMode mobileSteerMode = MobileSteerMode.Buttons;
         public float mouseSensitivity = 1.0f;
         public bool invertMouseY = false;
-        public List<string> stuntJumpsDone = new List<string>();
-        public List<StringFloatEntry> speedTrapRecords = new List<StringFloatEntry>();
         public int highestWantedSurvived = 0;
-        public int faresCompleted = 0;
         public RadioStationId radioStation = RadioStationId.Synthwave;
 
         public void Sanitize()
@@ -156,23 +216,41 @@ namespace Karachi.Core
             version = CurrentVersion;
             money = Mathf.Max(0, money);
             if (unlockedVehicles == null) unlockedVehicles = new List<string>();
-            EnsureUnlocked("mehran");
-            EnsureUnlocked("qingqi");
-            EnsureUnlocked("boat");
-            if (string.IsNullOrEmpty(selectedVehicle) || !KarachiIdExtensions.TryParseVehicleId(selectedVehicle, out _))
+
+            // Migrate legacy real-brand keys to the project's fictional vehicle names.
+            for (int i = 0; i < unlockedVehicles.Count; i++)
             {
-                selectedVehicle = "mehran";
+                if (KarachiIdExtensions.TryParseVehicleId(unlockedVehicles[i], out VehicleId parsed))
+                    unlockedVehicles[i] = parsed.ToKey();
             }
-            completedMissions ??= new List<string>();
-            bestTimes ??= new List<StringFloatEntry>();
-            pickupsCollected ??= new List<string>();
+            var uniqueVehicles = new HashSet<string>();
+            for (int i = unlockedVehicles.Count - 1; i >= 0; i--)
+            {
+                string key = unlockedVehicles[i];
+                if (string.IsNullOrEmpty(key) || !uniqueVehicles.Add(key))
+                    unlockedVehicles.RemoveAt(i);
+            }
+
+            EnsureUnlocked("khyber_800");
+            EnsureUnlocked("three_wheel_rickshaw");
+            EnsureUnlocked("harbour_speedboat");
+
+            selectedVehicle = KarachiIdExtensions.TryParseVehicleId(selectedVehicle, out VehicleId selectedId)
+                ? selectedId.ToKey()
+                : "khyber_800";
+
             vehicleColors ??= new List<VehicleColorEntry>();
-            stuntJumpsDone ??= new List<string>();
-            speedTrapRecords ??= new List<StringFloatEntry>();
+            for (int i = 0; i < vehicleColors.Count; i++)
+            {
+                VehicleColorEntry entry = vehicleColors[i];
+                if (entry != null && KarachiIdExtensions.TryParseVehicleId(entry.vehicleKey, out VehicleId colorId))
+                    entry.vehicleKey = colorId.ToKey();
+            }
+
             graphicsSettings ??= GraphicsScalabilitySettings.FromPreset(graphicsQuality);
+            masterVolume = Mathf.Clamp01(masterVolume);
             mouseSensitivity = Mathf.Clamp(mouseSensitivity, 0.4f, 2.2f);
             highestWantedSurvived = Mathf.Clamp(highestWantedSurvived, 0, 5);
-            faresCompleted = Mathf.Max(0, faresCompleted);
         }
 
         private void EnsureUnlocked(string key)
@@ -204,31 +282,7 @@ namespace Karachi.Core
             vehicleColors.Add(new VehicleColorEntry { vehicleKey = k, hexColor = hex });
         }
 
-        public void RecordBestTime(string missionId, float seconds)
-        {
-            for (int i = 0; i < bestTimes.Count; i++)
-            {
-                if (bestTimes[i].key == missionId)
-                {
-                    if (seconds < bestTimes[i].value) bestTimes[i].value = seconds;
-                    return;
-                }
-            }
-            bestTimes.Add(new StringFloatEntry { key = missionId, value = seconds });
-        }
 
-        public void RecordSpeedTrap(string trapId, float kmh)
-        {
-            for (int i = 0; i < speedTrapRecords.Count; i++)
-            {
-                if (speedTrapRecords[i].key == trapId)
-                {
-                    if (kmh > speedTrapRecords[i].value) speedTrapRecords[i].value = kmh;
-                    return;
-                }
-            }
-            speedTrapRecords.Add(new StringFloatEntry { key = trapId, value = kmh });
-        }
     }
 
     public static class SaveSystem
@@ -245,11 +299,20 @@ namespace Karachi.Core
                     var fresh = new SaveData();
                     fresh.graphicsQuality = Application.isMobilePlatform ? GraphicsQuality.Medium : GraphicsQuality.High;
                     fresh.graphicsSettings = GraphicsScalabilitySettings.FromPreset(fresh.graphicsQuality);
+                    if (Application.isMobilePlatform)
+                    {
+                        fresh.graphicsSettings.targetFps = 30;
+                        fresh.graphicsSettings.resolutionScale = Mathf.Min(
+                            fresh.graphicsSettings.resolutionScale, 0.80f);
+                    }
                     fresh.Sanitize();
                     return fresh;
                 }
                 string json = File.ReadAllText(SavePath);
                 var data = JsonUtility.FromJson<SaveData>(json) ?? new SaveData();
+                int loadedVersion = data.version;
+                if (loadedVersion < 5)
+                    data.masterVolume = 1f;
                 data.Sanitize();
                 return data;
             }

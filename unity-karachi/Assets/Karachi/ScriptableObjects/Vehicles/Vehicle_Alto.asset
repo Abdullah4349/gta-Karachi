@@ -1,0 +1,98 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00c81db17e4f0bf43a576237941f92eb, type: 3}
+  m_Name: Vehicle_Alto
+  m_EditorClassIdentifier: Karachi.Vehicles::Karachi.Vehicles.VehicleProfileSO
+  id: 1
+  displayName: Saddar Kei
+  urduName: "\u0635\u062F\u0631 \u06A9\u06CC\u0626\u06CC"
+  category: 0
+  price: 4500
+  description: Modern compact hatchback built for quick errands across Shahrah-e-Faisal.
+  defaultColor: {r: 0.8117647, g: 0.8352941, b: 0.8627451, a: 1}
+  palette:
+  - {r: 0.8117647, g: 0.8352941, b: 0.8627451, a: 1}
+  - {r: 0.9607843, g: 0.9607843, b: 0.9490196, a: 1}
+  - {r: 0.14901961, g: 0.21960784, b: 0.3019608, a: 1}
+  - {r: 0.36078432, g: 0.17254902, b: 0.20784314, a: 1}
+  - {r: 0.24313726, g: 0.47843137, b: 0.42745098, a: 1}
+  length: 3.45
+  width: 1.54
+  height: 1.48
+  seatY: 0.76
+  chassisHalfExtents: {x: 0.74, y: 0.46, z: 1.65}
+  chassisOffsetY: 0.64
+  massKg: 655
+  centerOfMassY: -0.25
+  driveType: 0
+  diffLock: 0.25
+  enginePeakTorqueNm: 72
+  enginePeakForce: 4850
+  idleRpm: 850
+  redlineRpm: 6500
+  gearRatios:
+  - 3.72
+  - 2.08
+  - 1.38
+  - 0.96
+  - 0.76
+  finalDrive: 4.35
+  reverseRatio: 3.5
+  engineBrakeStrength: 0.5
+  maxBrakeForce: 58
+  handbrakeForce: 72
+  hasAbs: 1
+  hasTractionControl: 0
+  maxSteerAngleDeg: 36.6693
+  ackermannFactor: 0.36
+  suspensionStiffness: 38
+  suspensionCompression: 4.8
+  suspensionRelaxation: 3.9
+  maxSuspensionTravel: 0.32
+  frictionSlip: 2.5
+  sideFrictionStiffness: 1.65
+  rollInfluence: 0.09
+  maxSpeedMs: 31
+  angularDamping: 0.5
+  linearDamping: 0.05
+  wheelBase: 2.24
+  trackWidth: 1.42
+  bikeLeanMaxRad: 0
+  wheels:
+  - id: FL
+    localPosition: {x: -0.72, y: 0.48, z: 1.14}
+    isFront: 1
+    isDriven: 1
+    isSteered: 1
+    radius: 0.29
+    suspensionDistance: 0.32
+  - id: FR
+    localPosition: {x: 0.72, y: 0.48, z: 1.14}
+    isFront: 1
+    isDriven: 1
+    isSteered: 1
+    radius: 0.29
+    suspensionDistance: 0.32
+  - id: RL
+    localPosition: {x: -0.72, y: 0.48, z: -1.1}
+    isFront: 0
+    isDriven: 0
+    isSteered: 0
+    radius: 0.29
+    suspensionDistance: 0.32
+  - id: RR
+    localPosition: {x: 0.72, y: 0.48, z: -1.1}
+    isFront: 0
+    isDriven: 0
+    isSteered: 0
+    radius: 0.29
+    suspensionDistance: 0.32

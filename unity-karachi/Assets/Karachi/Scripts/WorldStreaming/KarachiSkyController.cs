@@ -13,6 +13,7 @@ namespace Karachi.WorldStreaming
         public Light sunLight;
         public Light moonLight;
         public ParticleSystem rainParticles;
+        public WindZone ambientWind;
 
         [Header("Cycle State")]
         [Range(0f, 24f)] public float timeOfDay = 17.4f; // Golden hour default
@@ -23,6 +24,12 @@ namespace Karachi.WorldStreaming
         public bool IsNight => timeOfDay < 6.0f || timeOfDay >= 19.2f;
         public bool IsRaining => weather == WeatherMode.Rain;
         public float RainWetness { get; private set; }
+        public float WeatherWaveChop => weather switch
+        {
+            WeatherMode.Rain => 1.55f,
+            WeatherMode.Haze => 1.12f,
+            _ => 1.0f
+        };
         public event Action<TimePreset> OnTimePresetApplied;
 
         private void Update()
@@ -36,6 +43,20 @@ namespace Karachi.WorldStreaming
             RainWetness = Mathf.MoveTowards(RainWetness, targetWetness, Time.deltaTime * 0.25f);
             Shader.SetGlobalFloat("_KarachiRainWetness", RainWetness);
             Shader.SetGlobalFloat("_KarachiTimeOfDay", timeOfDay);
+
+            float windTarget = weather switch
+            {
+                WeatherMode.Rain => 0.82f,
+                WeatherMode.Haze => 0.28f,
+                _ => 0.16f
+            };
+            if (ambientWind != null)
+            {
+                ambientWind.windMain = Mathf.MoveTowards(ambientWind.windMain, windTarget, Time.deltaTime * 0.18f);
+                ambientWind.windTurbulence = weather == WeatherMode.Rain ? 0.42f : 0.12f;
+                ambientWind.windPulseMagnitude = weather == WeatherMode.Rain ? 0.32f : 0.08f;
+            }
+            Shader.SetGlobalFloat("_KarachiWeatherWind", windTarget);
 
             ApplyLighting();
         }
@@ -102,12 +123,15 @@ namespace Karachi.WorldStreaming
             if (weather == WeatherMode.Haze) fogColor = Color.Lerp(fogColor, new Color(0.84f, 0.76f, 0.62f), 0.55f);
             if (weather == WeatherMode.Rain) fogColor = Color.Lerp(fogColor, new Color(0.32f, 0.38f, 0.45f), 0.55f);
             RenderSettings.fogColor = fogColor;
-            RenderSettings.fogDensity = weather switch
+            float baseFogDensity = weather switch
             {
                 WeatherMode.Rain => 0.0028f,
                 WeatherMode.Haze => 0.0022f,
                 _ => 0.00095f
             };
+            // Humid coastal haze is strongest near dawn and evening.
+            float coastalHaze = 1f + (1f - Mathf.Clamp01(Mathf.Abs(sunElev) * 2.2f)) * 0.16f;
+            RenderSettings.fogDensity = baseFogDensity * coastalHaze;
         }
     }
 }

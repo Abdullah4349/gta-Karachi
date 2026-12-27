@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Karachi.Core;
 using UnityEngine;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.GeoOsm
 {
@@ -19,6 +20,7 @@ namespace Karachi.GeoOsm
     /// Real Arabian Sea coastline spline and 6 harbour/creek water polygons in Unity world space (+Z North).
     /// South of the coastline (z &lt;= GetCoastlineZ(x)) is the Arabian Sea.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class KarachiCoastalData
     {
         public const float WaterSurfaceY = -0.35f;

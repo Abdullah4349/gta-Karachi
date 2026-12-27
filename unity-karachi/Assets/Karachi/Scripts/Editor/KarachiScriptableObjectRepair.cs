@@ -38,9 +38,9 @@ namespace Karachi.Editor
         public static void RepairMissingReferences()
         {
             var guidMap = ResolveScriptGuids();
-            if (guidMap.Count < 3)
+            if (guidMap.Count < 2)
             {
-                Debug.LogError("[KarachiRepair] Could not resolve all 3 ScriptableObject script GUIDs. Ensure DistrictConfigSO.cs, MissionSO.cs, and CityDatabaseSO.cs exist and compiled cleanly.");
+                Debug.LogError("[KarachiRepair] Could not resolve both ScriptableObject script GUIDs. Ensure DistrictConfigSO.cs and CityDatabaseSO.cs exist and compiled cleanly.");
                 return;
             }
 
@@ -159,7 +159,6 @@ namespace Karachi.Editor
                 UnityEngine.Object asset = target.ExpectedTypeName switch
                 {
                     nameof(CityDatabaseSO) => AssetDatabase.LoadAssetAtPath<CityDatabaseSO>(target.AssetPath),
-                    nameof(MissionSO) => AssetDatabase.LoadAssetAtPath<MissionSO>(target.AssetPath),
                     nameof(DistrictConfigSO) => AssetDatabase.LoadAssetAtPath<DistrictConfigSO>(target.AssetPath),
                     _ => AssetDatabase.LoadMainAssetAtPath(target.AssetPath)
                 };
@@ -176,15 +175,9 @@ namespace Karachi.Editor
                 {
                     Debug.Log(
                         $"[KarachiVerify] OK {target.AssetPath} | " +
-                        $"districts={db.districts?.Count ?? 0}, missions={db.missions?.Count ?? 0}, " +
-                        $"neighborhoods={db.neighborhoods?.Length ?? 0}, npcs={db.npcContacts?.Length ?? 0}, " +
-                        $"pickups={db.cashPickups?.Length ?? 0}, landmarks={db.landmarks?.Length ?? 0}, " +
-                        $"stunts={db.stuntJumps?.Length ?? 0}, traps={db.speedTraps?.Length ?? 0}, " +
+                        $"districts={db.districts?.Count ?? 0}, neighborhoods={db.neighborhoods?.Length ?? 0}, " +
+                        $"npcs={db.npcContacts?.Length ?? 0}, landmarks={db.landmarks?.Length ?? 0}, " +
                         $"hospitals={db.hospitalRespawns?.Length ?? 0}, thanas={db.thanaRespawns?.Length ?? 0}");
-                }
-                else if (asset is MissionSO m)
-                {
-                    Debug.Log($"[KarachiVerify] OK {target.AssetPath} | id={m.id}, reward={m.reward}, checkpoints={m.checkpoints?.Length ?? 0}");
                 }
                 else if (asset is DistrictConfigSO d)
                 {
@@ -193,7 +186,6 @@ namespace Karachi.Editor
             }
 
             string guidSummary = $"DistrictConfigSO={LookupGuid(guidMap, nameof(DistrictConfigSO))}, " +
-                                 $"MissionSO={LookupGuid(guidMap, nameof(MissionSO))}, " +
                                  $"CityDatabaseSO={LookupGuid(guidMap, nameof(CityDatabaseSO))}";
             Debug.Log($"[KarachiVerify] Summary: {ok} valid, {broken} failed. Script GUIDs: {guidSummary}");
         }
@@ -206,7 +198,7 @@ namespace Karachi.Editor
         private static Dictionary<string, string> ResolveScriptGuids()
         {
             var map = new Dictionary<string, string>();
-            string[] names = { nameof(DistrictConfigSO), nameof(MissionSO), nameof(CityDatabaseSO) };
+            string[] names = { nameof(DistrictConfigSO), nameof(CityDatabaseSO) };
 
             foreach (string typeName in names)
             {
@@ -243,7 +235,6 @@ namespace Karachi.Editor
                 list.Add(new RepairTarget { AssetPath = dbPath, ExpectedTypeName = nameof(CityDatabaseSO) });
             }
 
-            AddFolderAssets(list, $"{SoRoot}/Missions", nameof(MissionSO));
             AddFolderAssets(list, $"{SoRoot}/Districts", nameof(DistrictConfigSO));
             return list;
         }
@@ -272,7 +263,6 @@ namespace Karachi.Editor
             {
                 string val = m.Groups[1].Value.Trim();
                 if (val.EndsWith(nameof(CityDatabaseSO), StringComparison.Ordinal)) return nameof(CityDatabaseSO);
-                if (val.EndsWith(nameof(MissionSO), StringComparison.Ordinal)) return nameof(MissionSO);
                 if (val.EndsWith(nameof(DistrictConfigSO), StringComparison.Ordinal)) return nameof(DistrictConfigSO);
             }
             return fallback;

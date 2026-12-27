@@ -24,6 +24,9 @@ namespace Karachi.Gameplay
         public Light muzzleLight;
         public LineRenderer tracerLine;
 
+        [Header("Input")]
+        public Camera aimCamera;
+
         public bool IsReloading { get; private set; }
         public float HitMarker { get; private set; }
         public string TargetName { get; private set; }
@@ -37,7 +40,7 @@ namespace Karachi.Gameplay
 
         public bool StartReload()
         {
-            if (weaponId != WeaponId.Pistol || IsReloading || ammoInMag >= magSize || reserveAmmo <= 0) return false;
+            if (!GameStateService.IsGameplayActive || weaponId != WeaponId.Pistol || IsReloading || ammoInMag >= magSize || reserveAmmo <= 0) return false;
             IsReloading = true;
             _reloadTimer = reloadDuration;
             return true;
@@ -45,7 +48,7 @@ namespace Karachi.Gameplay
 
         public bool TryFire(Ray aimRay)
         {
-            if (weaponId != WeaponId.Pistol || IsReloading || _fireCooldown > 0f) return false;
+            if (!GameStateService.IsGameplayActive || weaponId != WeaponId.Pistol || IsReloading || _fireCooldown > 0f) return false;
             if (ammoInMag <= 0) { StartReload(); return false; }
 
             ammoInMag--;
@@ -86,6 +89,20 @@ namespace Karachi.Gameplay
 
         private void Update()
         {
+            if (!GameStateService.IsGameplayActive) return;
+
+            if (KarachiInputService.ReloadPressedThisFrame)
+                StartReload();
+
+            if (KarachiInputService.FirePressedThisFrame && aimCamera != null)
+            {
+                Vector2 aimPosition = KarachiInputService.PointerPosition;
+                if (aimPosition == Vector2.zero)
+                    aimPosition = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+
+                TryFire(aimCamera.ScreenPointToRay(aimPosition));
+            }
+
             if (_fireCooldown > 0f) _fireCooldown -= Time.deltaTime;
             if (HitMarker > 0f) HitMarker = Mathf.Max(0f, HitMarker - Time.deltaTime * 4.5f);
 

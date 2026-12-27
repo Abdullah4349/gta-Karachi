@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Karachi.Core;
 using Karachi.GeoOsm;
 using UnityEngine;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.AI
 {
@@ -37,7 +38,7 @@ namespace Karachi.AI
         public string tone;
     }
 
-    public enum PoliceTacticalMode { Intercept, PitLeft, PitRight, Flank, Search, BoxLead }
+    public enum PoliceTacticalMode { Intercept, PitLeft, PitRight, Flank, Search, BoxLead, Roadblock }
 
     public struct TacticalTargetResult
     {
@@ -52,6 +53,7 @@ namespace Karachi.AI
     /// Uses real Unity Physics.Raycast line-of-sight building occlusion, LKP perimeter sweeps,
     /// vehicle APB/incognito swap, and PIT/box/flank/dismount choreography.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class PoliceDirector : MonoBehaviour
     {
         [Header("References")]
@@ -90,6 +92,7 @@ namespace Karachi.AI
 
         private float _dispatchTimer;
         private float _evadeTimer;
+
         private readonly List<PoliceCruiserAI> _activeCruisers = new List<PoliceCruiserAI>();
 
         public event Action<int> OnWantedChanged;
@@ -228,6 +231,20 @@ namespace Karachi.AI
             Vector3 fwd = new Vector3(playerForward.x, 0f, playerForward.z).normalized;
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
             Vector3 left = new Vector3(-fwd.z, 0f, fwd.x);
+
+            // At elevated pursuit levels, the first three units can establish a moving
+            // roadblock ahead of a fast vehicle. Remaining units retain flank/search roles.
+            if (allowPit && inVehicle && Mathf.Abs(playerSpeed) > 10f &&
+                dist > 36f && dist < 96f && unitIndex < 3)
+            {
+                float lateral = (unitIndex - 1) * 2.25f;
+                return new TacticalTargetResult
+                {
+                    targetPos = playerPos + fwd * 28f + left * lateral,
+                    mode = PoliceTacticalMode.Roadblock,
+                    speedScale = 1.12f
+                };
+            }
 
             if (unitIndex == 0 && inVehicle && Mathf.Abs(playerSpeed) > 4.0f && dist < 38f)
             {

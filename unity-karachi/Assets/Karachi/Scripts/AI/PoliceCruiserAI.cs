@@ -1,3 +1,4 @@
+using Karachi.Vehicles;
 using UnityEngine;
 
 namespace Karachi.AI
@@ -18,6 +19,15 @@ namespace Karachi.AI
         public PoliceTacticalMode CurrentMode { get; private set; }
         public float CurrentSpeed { get; private set; }
 
+        private Vector3 _homePosition;
+        private Quaternion _homeRotation;
+
+        private void Awake()
+        {
+            _homePosition = transform.position;
+            _homeRotation = transform.rotation;
+        }
+
         private void OnEnable()
         {
             if (director != null) director.RegisterCruiser(this);
@@ -30,21 +40,72 @@ namespace Karachi.AI
 
         private void Update()
         {
-            if (director == null || director.playerTransform == null || director.wantedStars <= 0 || isDisabled)
+            if (director == null || isDisabled)
+            {
+                SetSiren(false);
+                return;
+            }
+
+            if (director.wantedStars <= 0)
+            {
+                SetSiren(false);
+                if (CurrentMode == PoliceTacticalMode.Roadblock)
+                {
+                    Vector3 homeOffset = _homePosition - transform.position;
+                    homeOffset.y = 0f;
+                    if (homeOffset.sqrMagnitude > 1.5f)
+                    {
+                        Quaternion homeHeading = Quaternion.LookRotation(homeOffset.normalized, Vector3.up);
+                        transform.rotation = Quaternion.RotateTowards(
+                            transform.rotation, homeHeading, turnSpeedDeg * Time.deltaTime);
+                        transform.position = Vector3.MoveTowards(
+                            transform.position, _homePosition, Mathf.Max(4f, CurrentSpeed) * Time.deltaTime);
+                    }
+                    else
+                    {
+                        transform.SetPositionAndRotation(_homePosition, _homeRotation);
+                        CurrentMode = PoliceTacticalMode.Intercept;
+                        CurrentSpeed = 0f;
+                    }
+                }
+                else
+                {
+                    CurrentSpeed = 0f;
+                }
+                return;
+            }
+
+            if (director.playerTransform == null)
             {
                 SetSiren(false);
                 return;
             }
 
             SetSiren(true);
+            // The player character is parented to its driven vehicle/boat while seated.
+            // Resolve from the transform hierarchy so the AI assembly does not depend on Gameplay.
+            Transform playerRoot = director.playerTransform;
+            KarachiVehicleController currentVehicle = playerRoot != null
+                ? playerRoot.GetComponentInParent<KarachiVehicleController>(true)
+                : null;
+            BoatBuoyancyController currentBoat = playerRoot != null
+                ? playerRoot.GetComponentInParent<BoatBuoyancyController>(true)
+                : null;
+            bool inVehicle = currentVehicle != null || currentBoat != null;
+            float playerSpeed = 0f;
+            if (currentVehicle != null && currentVehicle.Body != null)
+                playerSpeed = currentVehicle.ForwardSpeedMs;
+            else if (currentBoat != null && currentBoat.Body != null)
+                playerSpeed = Vector3.Dot(currentBoat.Body.linearVelocity, currentBoat.transform.forward);
+
             var tier = PoliceDirector.GetTierConfig(director.wantedStars);
             var target = PoliceDirector.ComputePursuitTarget(
                 unitIndex,
                 transform.position,
                 director.playerTransform.position,
                 director.playerTransform.forward,
-                0f,
-                true,
+                playerSpeed,
+                inVehicle,
                 director.lastKnownPlayerPos,
                 tier.searchRadius,
                 director.suspectSpotted,
@@ -59,6 +120,21 @@ namespace Karachi.AI
             {
                 Quaternion look = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, look, turnSpeedDeg * Time.deltaTime);
+            }
+
+            if (CurrentMode == PoliceTacticalMode.Roadblock && toTarget.sqrMagnitude < 25f)
+            {
+                CurrentSpeed = Mathf.MoveTowards(CurrentSpeed, 0f, acceleration * Time.deltaTime * 1.6f);
+                Vector3 playerForward = director.playerTransform.forward;
+                playerForward.y = 0f;
+                if (playerForward.sqrMagnitude > 0.01f)
+                {
+                    Vector3 acrossRoad = Vector3.Cross(Vector3.up, playerForward.normalized);
+                    Quaternion blockRotation = Quaternion.LookRotation(acrossRoad, Vector3.up);
+                    transform.rotation = Quaternion.RotateTowards(
+                        transform.rotation, blockRotation, turnSpeedDeg * Time.deltaTime);
+                }
+                return;
             }
 
             float targetSpeed = target.shouldBrake ? 0f : tier.cruiserMaxSpeedMs * target.speedScale;

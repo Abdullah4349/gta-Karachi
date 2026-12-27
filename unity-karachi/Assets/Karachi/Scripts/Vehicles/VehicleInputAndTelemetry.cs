@@ -41,6 +41,18 @@ namespace Karachi.Vehicles
 
         private void Update()
         {
+            if (!GameStateService.IsGameplayActive)
+            {
+                Throttle = 0f;
+                Brake = 0f;
+                Steer = 0f;
+                Handbrake = false;
+                Boost = false;
+                Horn = false;
+                FlipRecoverPressed = false;
+                return;
+            }
+
             if (UseVirtualTouch)
             {
                 Throttle = VirtualInput.throttleAmount > 0f ? VirtualInput.throttleAmount : (VirtualInput.throttle ? 1f : Mathf.Max(0f, VirtualInput.moveY));
@@ -54,16 +66,15 @@ namespace Karachi.Vehicles
                 return;
             }
 
-            // Default Unity legacy/axis-safe polling (swap to generated InputActions asset once bound in Editor)
-            float v = Input.GetAxisRaw("Vertical");
-            float h = Input.GetAxisRaw("Horizontal");
-            Throttle = Mathf.Max(0f, v);
-            Brake = Mathf.Max(0f, -v);
-            Steer = Mathf.Clamp(h, -1f, 1f);
-            Handbrake = Input.GetKey(KeyCode.Space);
-            Boost = Input.GetKey(KeyCode.LeftShift);
-            Horn = Input.GetKey(KeyCode.H);
-            FlipRecoverPressed = Input.GetKeyDown(KeyCode.R);
+            // Keyboard and gamepad share the same Gameplay action map.
+            Vector2 move = KarachiInputService.Move;
+            Throttle = Mathf.Max(0f, move.y);
+            Brake = Mathf.Max(0f, -move.y);
+            Steer = Mathf.Clamp(move.x, -1f, 1f);
+            Handbrake = KarachiInputService.HandbrakeHeld;
+            Boost = KarachiInputService.BoostHeld;
+            Horn = KarachiInputService.HornHeld;
+            FlipRecoverPressed = KarachiInputService.FlipRecoverPressedThisFrame;
         }
     }
 }

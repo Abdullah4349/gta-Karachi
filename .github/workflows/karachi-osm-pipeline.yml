@@ -1,0 +1,47 @@
+name: Karachi OSM pipeline validation
+
+on:
+  push:
+    branches:
+      - main
+      - feature/greater-karachi-osm-expansion
+    paths:
+      - "scripts/**"
+      - "unity-karachi/Assets/Karachi/Data/Osm/**"
+      - ".github/workflows/karachi-osm-pipeline.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "unity-karachi/Assets/Karachi/Data/Osm/**"
+      - ".github/workflows/karachi-osm-pipeline.yml"
+  workflow_dispatch:
+
+jobs:
+  validate-osm-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check scripts/build-karachi-osm.mjs
+          node --check scripts/audit-karachi-osm.mjs
+          python -m py_compile scripts/extract-karachi-osm.py scripts/build-karachi-world-map.py
+
+      - name: Build a synthetic OSM extract
+        run: |
+          node scripts/build-karachi-osm.mjs \
+            --input scripts/fixtures/osm-sector-clipping.json \
+            --out-dir "$RUNNER_TEMP/karachi-osm-pipeline-test"
+
+      - name: Audit generated sectors strictly
+        run: |
+          node scripts/audit-karachi-osm.mjs \
+            --osm-dir "$RUNNER_TEMP/karachi-osm-pipeline-test" \
+            --strict

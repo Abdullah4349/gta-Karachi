@@ -1,0 +1,99 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00c81db17e4f0bf43a576237941f92eb, type: 3}
+  m_Name: Vehicle_Civic
+  m_EditorClassIdentifier: Karachi.Vehicles::Karachi.Vehicles.VehicleProfileSO
+  id: 3
+  displayName: Clifton RS
+  urduName: "\u06A9\u0644\u0641\u0679\u0646 \u0622\u0631 \u0627\u06CC\u0633"
+  category: 0
+  price: 15000
+  description: Top-tier Shahrah-e-Faisal cruiser. Fast, low-slung, and built for drift challenges.
+  defaultColor: {r: 0.7254902, g: 0.13333334, b: 0.15686275, a: 1}
+  palette:
+  - {r: 0.7254902, g: 0.13333334, b: 0.15686275, a: 1}
+  - {r: 0.09019608, g: 0.105882354, b: 0.13333334, a: 1}
+  - {r: 0.9098039, g: 0.92941177, b: 0.9490196, a: 1}
+  - {r: 0.11372549, g: 0.29803923, b: 0.5411765, a: 1}
+  - {r: 0.8509804, g: 0.6039216, b: 0.11764706, a: 1}
+  length: 4.65
+  width: 1.82
+  height: 1.38
+  seatY: 0.7
+  chassisHalfExtents: {x: 0.89, y: 0.44, z: 2.22}
+  chassisOffsetY: 0.62
+  massKg: 1310
+  centerOfMassY: -0.34
+  driveType: 0
+  diffLock: 0.5
+  enginePeakTorqueNm: 245
+  enginePeakForce: 12200
+  idleRpm: 800
+  redlineRpm: 7000
+  gearRatios:
+  - 3.76
+  - 2.22
+  - 1.52
+  - 1.14
+  - 0.9
+  - 0.72
+  finalDrive: 4.3
+  reverseRatio: 3.45
+  engineBrakeStrength: 0.62
+  maxBrakeForce: 122
+  handbrakeForce: 145
+  hasAbs: 1
+  hasTractionControl: 1
+  maxSteerAngleDeg: 33.231552
+  ackermannFactor: 0.38
+  suspensionStiffness: 54
+  suspensionCompression: 6.6
+  suspensionRelaxation: 5
+  maxSuspensionTravel: 0.27
+  frictionSlip: 2.95
+  sideFrictionStiffness: 2
+  rollInfluence: 0.05
+  maxSpeedMs: 44
+  angularDamping: 0.52
+  linearDamping: 0.045
+  wheelBase: 2.88
+  trackWidth: 1.72
+  bikeLeanMaxRad: 0
+  wheels:
+  - id: FL
+    localPosition: {x: -0.86, y: 0.5, z: 1.44}
+    isFront: 1
+    isDriven: 1
+    isSteered: 1
+    radius: 0.33
+    suspensionDistance: 0.3
+  - id: FR
+    localPosition: {x: 0.86, y: 0.5, z: 1.44}
+    isFront: 1
+    isDriven: 1
+    isSteered: 1
+    radius: 0.33
+    suspensionDistance: 0.3
+  - id: RL
+    localPosition: {x: -0.86, y: 0.5, z: -1.44}
+    isFront: 0
+    isDriven: 0
+    isSteered: 0
+    radius: 0.33
+    suspensionDistance: 0.3
+  - id: RR
+    localPosition: {x: 0.86, y: 0.5, z: -1.44}
+    isFront: 0
+    isDriven: 0
+    isSteered: 0
+    radius: 0.33
+    suspensionDistance: 0.3

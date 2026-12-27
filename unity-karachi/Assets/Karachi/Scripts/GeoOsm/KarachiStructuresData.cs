@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Karachi.Core;
 using UnityEngine;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.GeoOsm
 {
@@ -42,6 +43,7 @@ namespace Karachi.GeoOsm
     /// All 21 Karachi flyovers + 6 coastal/water bridges (27 total) and 17 Chowrangi roundabouts,
     /// converted cleanly into Unity world coordinates (+Z North).
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class KarachiStructuresData
     {
         public static readonly KarachiFlyoverDef[] Flyovers;

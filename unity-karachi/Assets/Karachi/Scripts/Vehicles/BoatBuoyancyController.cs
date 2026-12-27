@@ -48,7 +48,7 @@ namespace Karachi.Vehicles
         private void FixedUpdate()
         {
             float t = Time.time;
-            float chop = (skyController != null && skyController.IsRaining) ? 1.55f : 1.0f;
+            float chop = skyController != null ? skyController.WeatherWaveChop : 1.0f;
             int submergedCount = 0;
 
             foreach (var localPt in HullCorners)

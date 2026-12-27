@@ -22,9 +22,9 @@ namespace Karachi.Vehicles
         public bool isPlayerDriven;
 
         [Header("Runtime Tuning")]
-        public float antiRollStiffness = 3800f;
-        public float boostForceMultiplier = 1.45f;
-        public float wetGripPenalty = 0.76f;
+        [HideInInspector] public float antiRollStiffness = 3800f;
+        [HideInInspector] public float boostForceMultiplier = 1.45f;
+        [HideInInspector] public float wetGripPenalty = 0.76f;
 
         public Rigidbody Body { get; private set; }
         public VehicleTelemetry Telemetry { get; private set; }
@@ -70,8 +70,8 @@ namespace Karachi.Vehicles
                         wc.suspensionDistance = profile.wheels[i].suspensionDistance;
                     }
                     var spring = wc.suspensionSpring;
-                    spring.spring = profile.suspensionStiffness * profile.massKg * 0.45f;
-                    spring.damper = profile.suspensionCompression * profile.massKg * 0.25f;
+                    spring.spring = profile.suspensionStiffness * profile.massKg * profile.suspensionSpringMassFactor;
+                    spring.damper = profile.suspensionCompression * profile.massKg * profile.suspensionDamperMassFactor;
                     spring.targetPosition = 0.5f;
                     wc.suspensionSpring = spring;
                 }
@@ -130,21 +130,28 @@ namespace Karachi.Vehicles
             }
 
             // Smooth steering slightly tightened at highway speeds
-            float speedSteerScale = Mathf.Lerp(1.0f, 0.48f, Mathf.Clamp01(absSpeed / Mathf.Max(10f, profile.maxSpeedMs)));
-            _steerSmoothed = Mathf.MoveTowards(_steerSmoothed, rawSteer * speedSteerScale, Time.fixedDeltaTime * 5.2f);
+            float speedSteerScale = Mathf.Lerp(1.0f, profile.highSpeedSteeringFactor,
+                Mathf.Clamp01(absSpeed / Mathf.Max(10f, profile.maxSpeedMs)));
+            float damageSteeringScale = Mathf.Lerp(1f, 0.72f, Damage);
+            _steerSmoothed = Mathf.MoveTowards(_steerSmoothed, rawSteer * speedSteerScale * damageSteeringScale,
+                Time.fixedDeltaTime * profile.steeringResponse);
 
             UpdateGearboxAndRpm(absSpeed);
 
             float rpmRatio = Mathf.Clamp01(CurrentRpm / Mathf.Max(1000f, profile.redlineRpm));
             float torqueMult = VehicleProfileSO.SampleTorqueCurve(rpmRatio);
-            float gearRatio = CurrentGear < 0
-                ? profile.reverseRatio
-                : profile.gearRatios[Mathf.Clamp(CurrentGear - 1, 0, profile.gearRatios.Length - 1)];
+            float forwardGearRatio = profile.gearRatios != null && profile.gearRatios.Length > 0
+                ? profile.gearRatios[Mathf.Clamp(CurrentGear - 1, 0, profile.gearRatios.Length - 1)]
+                : 1f;
+            float gearRatio = CurrentGear < 0 ? profile.reverseRatio : forwardGearRatio;
 
-            float totalWheelTorque = motorInput * profile.enginePeakTorqueNm * gearRatio * profile.finalDrive * torqueMult * 0.45f;
+            // Collision damage progressively reduces delivered engine torque.
+            float damageTorqueScale = Mathf.Lerp(1f, 0.58f, Damage);
+            float totalWheelTorque = motorInput * profile.enginePeakTorqueNm * gearRatio *
+                profile.finalDrive * torqueMult * profile.engineTorqueDelivery * damageTorqueScale;
             if (boost && motorInput > 0.1f && absSpeed < profile.maxSpeedMs * 1.18f)
             {
-                totalWheelTorque *= boostForceMultiplier;
+                totalWheelTorque *= profile.boostForceMultiplier;
             }
             if (absSpeed >= profile.maxSpeedMs * (boost ? 1.18f : 1.0f) && Mathf.Sign(motorInput) == Mathf.Sign(ForwardSpeedMs))
             {
@@ -153,7 +160,7 @@ namespace Karachi.Vehicles
 
             float wetness = skyController != null ? skyController.RainWetness : 0f;
             float surfaceGrip = CurrentSurface == SurfaceType.Sand ? 0.68f : (CurrentSurface == SurfaceType.Offroad ? 0.80f : 1.0f);
-            float gripScale = surfaceGrip * Mathf.Lerp(1.0f, wetGripPenalty, wetness);
+            float gripScale = surfaceGrip * Mathf.Lerp(1.0f, profile.wetGripPenalty, wetness);
 
             bool absTriggered = false;
             bool tcTriggered = false;
@@ -188,10 +195,10 @@ namespace Karachi.Vehicles
                 }
 
                 float appliedMotor = isDriven ? (totalWheelTorque / drivenCount) : 0f;
-                float appliedBrake = brakeInput * profile.maxBrakeForce * 22f;
+                float appliedBrake = brakeInput * profile.maxBrakeForce * profile.brakeTorqueMultiplier;
                 if (handbrake && !isFront)
                 {
-                    appliedBrake = Mathf.Max(appliedBrake, profile.handbrakeForce * 28f);
+                    appliedBrake = Mathf.Max(appliedBrake, profile.handbrakeForce * profile.handbrakeTorqueMultiplier);
                 }
 
                 bool grounded = wc.GetGroundHit(out var hit);
@@ -201,15 +208,15 @@ namespace Karachi.Vehicles
                     if (i < _compressions.Length) _compressions[i] = 1f - ratio;
 
                     // Simple ABS modulation
-                    if (profile.hasAbs && brakeInput > 0.5f && Mathf.Abs(hit.forwardSlip) > 0.65f)
+                    if (profile.hasAbs && brakeInput > 0.5f && Mathf.Abs(hit.forwardSlip) > profile.absSlipThreshold)
                     {
-                        appliedBrake *= 0.48f;
+                        appliedBrake *= profile.absBrakeReduction;
                         absTriggered = true;
                     }
                     // Simple Traction Control modulation
-                    if (profile.hasTractionControl && isDriven && Mathf.Abs(hit.forwardSlip) > 0.72f)
+                    if (profile.hasTractionControl && isDriven && Mathf.Abs(hit.forwardSlip) > profile.tractionSlipThreshold)
                     {
-                        appliedMotor *= 0.52f;
+                        appliedMotor *= profile.tractionTorqueReduction;
                         tcTriggered = true;
                     }
                 }
@@ -223,12 +230,12 @@ namespace Karachi.Vehicles
 
                 // Dynamic tire friction curves
                 var fwd = wc.forwardFriction;
-                fwd.stiffness = profile.frictionSlip * 0.55f * gripScale;
+                fwd.stiffness = profile.frictionSlip * profile.forwardFrictionMultiplier * gripScale;
                 wc.forwardFriction = fwd;
 
                 var side = wc.sidewaysFriction;
-                float hbDrift = (handbrake && !isFront) ? 0.42f : 1.0f;
-                side.stiffness = profile.sideFrictionStiffness * 0.68f * gripScale * hbDrift;
+                float hbDrift = (handbrake && !isFront) ? profile.handbrakeSideGripMultiplier : 1.0f;
+                side.stiffness = profile.sideFrictionStiffness * profile.sidewaysFrictionMultiplier * gripScale * hbDrift;
                 wc.sidewaysFriction = side;
 
             }
@@ -243,7 +250,7 @@ namespace Karachi.Vehicles
             // Extra gentle engine braking when coasting
             if (Mathf.Abs(motorInput) < 0.05f && absSpeed > 0.5f)
             {
-                Body.AddForce(-transform.forward * (Mathf.Sign(ForwardSpeedMs) * profile.engineBrakeStrength * profile.massKg * 0.65f));
+                Body.AddForce(-transform.forward * (Mathf.Sign(ForwardSpeedMs) * profile.engineBrakeStrength * profile.massKg * profile.engineBrakeMassMultiplier));
             }
 
             Vector3 euler = transform.localEulerAngles;
@@ -283,12 +290,14 @@ namespace Karachi.Vehicles
         private void UpdateGearboxAndRpm(float absSpeed)
         {
             if (_shiftCooldown > 0f) _shiftCooldown -= Time.fixedDeltaTime;
-            int maxGear = Mathf.Max(1, profile.gearRatios.Length);
+            int maxGear = profile.gearRatios != null ? Mathf.Max(1, profile.gearRatios.Length) : 1;
             float wheelR = (profile.wheels != null && profile.wheels.Length > 0) ? profile.wheels[0].radius : 0.31f;
             float wheelRpm = (absSpeed / Mathf.Max(0.15f, 2f * Mathf.PI * wheelR)) * 60f;
             float ratio = CurrentGear < 0
                 ? profile.reverseRatio
-                : profile.gearRatios[Mathf.Clamp(CurrentGear - 1, 0, maxGear - 1)];
+                : (profile.gearRatios != null && profile.gearRatios.Length > 0
+                    ? profile.gearRatios[Mathf.Clamp(CurrentGear - 1, 0, maxGear - 1)]
+                    : 1f);
 
             float rawRpm = wheelRpm * ratio * profile.finalDrive;
             CurrentRpm = Mathf.Lerp(CurrentRpm, Mathf.Clamp(rawRpm, profile.idleRpm, profile.redlineRpm), Time.fixedDeltaTime * 9f);
@@ -316,7 +325,8 @@ namespace Karachi.Vehicles
             bool gR = right.GetGroundHit(out var hitR);
             if (gL) travelL = (-left.transform.InverseTransformPoint(hitL.point).y - left.radius) / Mathf.Max(0.05f, left.suspensionDistance);
             if (gR) travelR = (-right.transform.InverseTransformPoint(hitR.point).y - right.radius) / Mathf.Max(0.05f, right.suspensionDistance);
-            float antiRollForce = (travelL - travelR) * antiRollStiffness;
+            float stiffness = profile != null ? profile.antiRollStiffness : antiRollStiffness;
+            float antiRollForce = (travelL - travelR) * stiffness;
             if (gL) Body.AddForceAtPosition(left.transform.up * -antiRollForce, left.transform.position);
             if (gR) Body.AddForceAtPosition(right.transform.up * antiRollForce, right.transform.position);
         }
@@ -342,6 +352,8 @@ namespace Karachi.Vehicles
             {
                 _lastImpact = Mathf.Max(_lastImpact, impulse);
                 Damage = Mathf.Clamp01(Damage + impulse * 0.018f);
+                if (Damage > 0.72f && impulse > 4.5f)
+                    CurrentRpm = Mathf.Max(profile != null ? profile.idleRpm : 800f, CurrentRpm * 0.72f);
             }
         }
     }

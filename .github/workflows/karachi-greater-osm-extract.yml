@@ -1,0 +1,148 @@
+name: Build Greater Karachi OSM sectors
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_generated_data:
+        description: "Commit the audited sector dataset to this feature branch"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - feature/greater-karachi-osm-expansion
+    paths:
+      - "scripts/extract-karachi-osm.py"
+      - "scripts/build-karachi-osm.mjs"
+      - "scripts/audit-karachi-osm.mjs"
+      - "scripts/build-karachi-world-map.py"
+      - "unity-karachi/Assets/Karachi/Data/Boundaries/**"
+      - ".github/workflows/karachi-greater-osm-extract.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: greater-karachi-osm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  extract-build-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install OSM extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osmium-tool
+          python -m pip install --upgrade pip
+          python -m pip install osmium shapely pillow
+
+      - name: Check pipeline syntax
+        run: |
+          node --check scripts/build-karachi-osm.mjs
+          node --check scripts/audit-karachi-osm.mjs
+          python -m py_compile scripts/extract-karachi-osm.py
+
+      - name: Extract seven OSM district polygons from Geofabrik Pakistan PBF
+        run: |
+          python scripts/extract-karachi-osm.py \
+            --out-json build/karachi-districts.osm.ndjson \
+            --work-dir build/osm-work
+
+      - name: Partition streamed OSM features into Unity sectors
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          node scripts/build-karachi-osm.mjs \
+            --input-ndjson build/karachi-districts.osm.ndjson \
+            --metadata build/karachi-districts.osm.ndjson.metadata.json \
+            --out-dir build/greater-karachi-osm
+
+      - name: Audit every sector and feature total
+        run: |
+          node scripts/audit-karachi-osm.mjs \
+            --osm-dir build/greater-karachi-osm \
+            --strict
+
+      - name: Bake north-up Greater Karachi map atlas
+        run: |
+          python scripts/build-karachi-world-map.py \
+            --osm-dir build/greater-karachi-osm \
+            --boundary unity-karachi/Assets/Karachi/Data/Boundaries/karachi-districts.geojson \
+            --output-png unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png \
+            --manifest-out build/greater-karachi-osm/map-manifest.json
+
+      - name: Upload audited OSM sector dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: greater-karachi-osm-${{ github.run_number }}
+          path: |
+            build/greater-karachi-osm/manifest.json
+            build/greater-karachi-osm/sectors/
+            build/karachi-districts.osm.ndjson.metadata.json
+            unity-karachi/Assets/Karachi/Data/Boundaries/karachi-districts.geojson
+            unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png
+            build/greater-karachi-osm/map-manifest.json
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Commit audited dataset to the feature branch
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.commit_generated_data) }}
+        run: |
+          target="unity-karachi/Assets/Karachi/Data/Osm"
+          mkdir -p "$target"
+          rm -rf "$target/sectors"
+          mkdir -p "$target/sectors"
+          cp build/greater-karachi-osm/manifest.json "$target/manifest.json"
+          cp build/greater-karachi-osm/sectors/*.json "$target/sectors/"
+          cp build/karachi-districts.osm.ndjson.metadata.json "$target/extract-metadata.json"
+          cp build/greater-karachi-osm/map-manifest.json "$target/map-manifest.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$target/manifest.json" "$target/sectors" "$target/extract-metadata.json" "$target/map-manifest.json" unity-karachi/Assets/Karachi/Textures/GreaterKarachiWorldMap.png
+          if ! git diff --cached --quiet; then
+            git commit -m "Add audited Greater Karachi OSM sector dataset"
+            # Later commits may land on the feature branch while this large
+            # extraction is running. Rebase the generated-data commit on top
+            # of the latest branch head before pushing.
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              echo "Push attempt ${attempt}/5"
+              git fetch origin "${GITHUB_REF_NAME}"
+              if ! git rebase FETCH_HEAD; then
+                git rebase --abort || true
+                echo "Rebase conflict; retrying after refreshing branch."
+                sleep 3
+                continue
+              fi
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                pushed=1
+                break
+              fi
+              echo "Remote branch changed during push; retrying."
+              sleep 3
+            done
+            if [ "$pushed" -ne 1 ]; then
+              echo "Could not push generated OSM dataset after five attempts."
+              exit 1
+            fi
+          else
+            echo "Generated OSM dataset is unchanged."
+          fi
