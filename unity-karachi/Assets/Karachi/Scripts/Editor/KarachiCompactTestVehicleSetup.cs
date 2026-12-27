@@ -24,7 +24,7 @@ namespace Karachi.Editor
             if (profile == null)
             {
                 EditorUtility.DisplayDialog("Compact Vehicle Profile Not Found",
-                    "No Khyber800 VehicleProfileSO was found in " + ProfileFolder + ".", "OK");
+                    "No starter compact-car VehicleProfileSO was found in " + ProfileFolder + ".", "OK");
                 return;
             }
 
