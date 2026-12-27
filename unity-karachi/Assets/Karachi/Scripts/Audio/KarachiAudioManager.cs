@@ -84,7 +84,7 @@ namespace Karachi.Audio
         public void SetMuted(bool isMuted)
         {
             muted = isMuted;
-            AudioListener.volume = muted ? 0f : 1f;
+            // Global master volume is owned by GameBootstrap/SaveData. Do not reset it here.
             if (cityAmbienceSource != null)
             {
                 if (muted && cityAmbienceSource.isPlaying) cityAmbienceSource.Pause();
