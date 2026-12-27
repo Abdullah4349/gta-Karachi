@@ -875,3 +875,22 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Local review:** run the factory, verify avatar scale/ground contact/face orientation, then test walking, sprinting, jumping, vehicle enter/exit and mobile performance. The generated mesh/prefab and animation have not been created or run remotely.
+
+
+### Phase 36 — Stage 4 pause menu, on-screen pause and persistent settings
+
+- Added `KarachiPauseMenuController` for resume, controls/rebinding, graphics quality, time preset, weather, radio station, mute and automatic time-cycle settings.
+- Added GameBootstrap APIs for those settings; each change updates the active system and persists SaveData immediately.
+- Added keyboard/gamepad pause handling in GameBootstrap. Escape/Start toggles Playing/Paused; it is suppressed while the developer console or an interactive rebind is active.
+- Desktop cursor is unlocked and shown while paused, locked/hidden during play, and released when GameBootstrap is destroyed. Mobile cursor behavior is unchanged.
+- Added `Tools > Karachi > Stage 4 > Generate HUD Pause and Settings UI`. It creates the pause button for touch, settings panel, controls shortcut, toggles and cycling setting buttons on the runtime Canvas.
+- The controls panel remains a separate Stage 1 generator; the pause menu links to it when present. The UI uses cycle buttons instead of legacy Dropdown templates to reduce runtime UI complexity.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/UI/KarachiPauseMenuController.cs
+- Added: Assets/Karachi/Scripts/Editor/KarachiPauseMenuSetup.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs
+- Modified: Assets/Karachi/Scripts/Core/KarachiInputService.cs
+- Modified: PROGRESS.md.
+
+**Local validation:** generate controls UI first, then pause/settings UI. Verify Escape/gamepad Start and the on-screen pause button, cursor unlock, resume, controls shortcut, all setting cycles, save persistence, and mobile touch. No generated Canvas or Play Mode UI test has been run remotely.
