@@ -25,6 +25,12 @@ namespace Karachi.Gameplay
         [Min(0.1f)] public float rotationSmoothSpeed = 12f;
         [Min(1f)] public float maxFollowSpeed = 120f;
 
+        [Header("Advanced Camera")]
+        public Vector3 shoulderOffset = new Vector3(0.48f, 0f, 0f);
+        [Min(0f)] public float recenterDelay = 2.4f;
+        [Min(0.1f)] public float recenterSpeed = 3.2f;
+        private float _lastLookTime;
+
         [Header("Controls Help")]
         public bool showControlsOnStart = true;
         public KeyCode controlsToggleKey = KeyCode.F1;
@@ -149,6 +155,7 @@ namespace Karachi.Gameplay
                 _yaw += mouseDelta.x * 0.32f * mouseSensitivity;
                 float dy = mouseDelta.y * 0.32f * mouseSensitivity * (invertY ? 1f : -1f);
                 _pitch = Mathf.Clamp(_pitch + dy, -5f, 55f);
+                if (mouseDelta.sqrMagnitude > 0.001f) _lastLookTime = Time.time;
             }
             else
             {
@@ -167,6 +174,7 @@ namespace Karachi.Gameplay
                 _yaw += stickLook.x * 120f * mouseSensitivity * dt;
                 float stickPitch = stickLook.y * 120f * mouseSensitivity * dt * (invertY ? 1f : -1f);
                 _pitch = Mathf.Clamp(_pitch + stickPitch, -5f, 55f);
+                _lastLookTime = Time.time;
             }
 
             Vector2 touchLook = KarachiInputService.ConsumeMobileLookDelta();
@@ -175,7 +183,11 @@ namespace Karachi.Gameplay
                 _yaw += touchLook.x * 0.16f * mouseSensitivity;
                 float touchPitch = touchLook.y * 0.16f * mouseSensitivity * (invertY ? 1f : -1f);
                 _pitch = Mathf.Clamp(_pitch + touchPitch, -5f, 55f);
+                _lastLookTime = Time.time;
             }
+
+            if (Time.time - _lastLookTime > recenterDelay)
+                _yaw = Mathf.LerpAngle(_yaw, target.eulerAngles.y, 1f - Mathf.Exp(-recenterSpeed * dt));
 
             (float dist, float height, float lookUp) = preset switch
             {
@@ -189,7 +201,8 @@ namespace Karachi.Gameplay
             Vector3 pivot = target.position + Vector3.up * lookUp;
             Vector3 desiredPosition = preset == CameraPreset.Hood
                 ? target.position + target.forward * 0.65f + Vector3.up * height
-                : pivot - (orbitRotation * Vector3.forward * dist) + Vector3.up * (height * 0.3f);
+                : pivot - (orbitRotation * Vector3.forward * dist) + Vector3.up * (height * 0.3f)
+                    + orbitRotation * shoulderOffset;
 
             transform.position = Vector3.SmoothDamp(
                 transform.position,
