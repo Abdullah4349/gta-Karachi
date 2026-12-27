@@ -42,6 +42,7 @@ namespace Karachi.Editor
             Run("Building layer collides with Player and Vehicles", TestPhysicsLayerMatrix, totals);
             Run("Far LOD preserves the concave OSM footprint", TestLowLodFootprint, totals);
             Run("Facade floor/window dimensions respect world scale", TestFacadeScale, totals);
+            Run("Facade frames, awnings and rooftop equipment", TestFacadeDetailGeometry, totals);
             Run("Streamer lifecycle hooks", TestStreamerContract, totals);
 
             string summary = "Building geometry validation complete.\n\nPassed: " + totals.Passed +
@@ -386,6 +387,48 @@ namespace Karachi.Editor
                 return elevations.Count >= 4 && facade.bounds.max.y <= geometry.Height + 0.001f;
             }
             finally { Dispose(facade); }
+        }
+
+        private static bool TestFacadeDetailGeometry()
+        {
+            var commercial = Create("facade_detail_commercial",
+                new Vector2(0,0), new Vector2(0,12), new Vector2(20,12), new Vector2(20,0));
+            commercial.Height = 6f;
+            commercial.Category = BuildingCategory.Commercial;
+            var detailedProfile = BuildingStyleProfile.CreateDefault(BuildingCategory.Commercial);
+            detailedProfile.enableWindowFrames = true;
+            detailedProfile.enableShopfrontAwnings = true;
+
+            var plainProfile = BuildingStyleProfile.CreateDefault(BuildingCategory.Commercial);
+            plainProfile.enableWindowFrames = false;
+            plainProfile.enableShopfrontAwnings = false;
+            Mesh detailed = null;
+            Mesh plain = null;
+            Mesh rooftop = null;
+            try
+            {
+                detailed = BuildingFacadeBuilder.Build(commercial, detailedProfile, "fixture_facade_detailed");
+                plain = BuildingFacadeBuilder.Build(commercial, plainProfile, "fixture_facade_plain");
+                if (!Valid(detailed, true) || !Valid(plain, true) ||
+                    detailed.vertexCount <= plain.vertexCount)
+                    return false;
+
+                var residential = Create("facade_detail_roof",
+                    new Vector2(0,0), new Vector2(0,20), new Vector2(20,20), new Vector2(20,0));
+                residential.Height = 6f;
+                residential.Category = BuildingCategory.Residential;
+                var roofProfile = BuildingStyleProfile.CreateDefault(BuildingCategory.Residential);
+                roofProfile.enableRooftopEquipment = true;
+                roofProfile.rooftopEquipmentChance = 1f;
+                rooftop = BuildingFacadeBuilder.Build(residential, roofProfile, "fixture_rooftop_equipment");
+                return Valid(rooftop, true) && rooftop.bounds.max.y > residential.Height;
+            }
+            finally
+            {
+                Dispose(detailed);
+                Dispose(plain);
+                Dispose(rooftop);
+            }
         }
 
         private static bool TestStreamerContract()
