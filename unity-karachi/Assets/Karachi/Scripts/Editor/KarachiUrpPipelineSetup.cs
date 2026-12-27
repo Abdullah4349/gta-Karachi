@@ -138,28 +138,29 @@ namespace Karachi.Editor
                 throw new ArgumentNullException(nameof(asset));
 
             var serializedAsset = new SerializedObject(asset);
-            SerializedProperty rendererList =
-                serializedAsset.FindProperty("m_RendererDataList");
-            SerializedProperty defaultRendererIndex =
-                serializedAsset.FindProperty("m_DefaultRendererIndex");
+            serializedAsset.Update();
+            SerializedProperty rendererList = serializedAsset.FindProperty("m_RendererDataList");
+            SerializedProperty defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
             if (rendererList == null)
                 throw new InvalidOperationException(
                     "The URP asset does not expose the expected m_RendererDataList property.");
 
-            ScriptableRendererData rendererData = null;
-            for (int i = 0; i < rendererList.arraySize; i++)
-            {
-                rendererData = rendererList.GetArrayElementAtIndex(i)
-                    .objectReferenceValue as ScriptableRendererData;
-                if (rendererData != null) break;
-            }
+            int selectedIndex = defaultRendererIndex != null ? defaultRendererIndex.intValue : 0;
+            bool selectedIndexValid = selectedIndex >= 0 && selectedIndex < rendererList.arraySize;
+            ScriptableRendererData selectedRenderer = selectedIndexValid
+                ? rendererList.GetArrayElementAtIndex(selectedIndex).objectReferenceValue as ScriptableRendererData
+                : null;
 
+            // Do not call LoadBuiltinRendererData first: Unity logs "Default Renderer is missing"
+            // for an asset whose renderer slot is empty, even when a valid project renderer asset
+            // is already available. Reuse the project/package renderer asset before using the
+            // URP built-in fallback.
+            if (selectedRenderer != null)
+                return false;
+
+            ScriptableRendererData rendererData = FindProjectOrPackageRendererData();
             if (rendererData == null)
-            {
                 rendererData = asset.LoadBuiltinRendererData(RendererType.UniversalRenderer);
-                if (rendererData == null)
-                    rendererData = FindProjectOrPackageRendererData();
-            }
 
             if (rendererData == null)
                 throw new InvalidOperationException(
@@ -171,42 +172,38 @@ namespace Karachi.Editor
 
             serializedAsset.Update();
             rendererList = serializedAsset.FindProperty("m_RendererDataList");
+            defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
             if (rendererList == null)
                 throw new InvalidOperationException("Could not reacquire m_RendererDataList after loading Renderer Data.");
-            if (rendererList.arraySize == 0)
-                rendererList.arraySize = 1;
 
-            SerializedProperty firstRenderer = rendererList.GetArrayElementAtIndex(0);
-            defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
-            bool changed = firstRenderer.objectReferenceValue != rendererData;
-            firstRenderer.objectReferenceValue = rendererData;
-            if (defaultRendererIndex != null)
+            int targetIndex = selectedIndex >= 0 && selectedIndex < rendererList.arraySize
+                ? selectedIndex : 0;
+            if (rendererList.arraySize <= targetIndex)
+                rendererList.arraySize = targetIndex + 1;
+
+            SerializedProperty targetRenderer = rendererList.GetArrayElementAtIndex(targetIndex);
+            bool changed = targetRenderer.objectReferenceValue != rendererData;
+            targetRenderer.objectReferenceValue = rendererData;
+
+            if (defaultRendererIndex != null && defaultRendererIndex.intValue != targetIndex)
             {
-                int selectedIndex = defaultRendererIndex.intValue;
-                bool selectedIndexValid = selectedIndex >= 0 &&
-                    selectedIndex < rendererList.arraySize &&
-                    rendererList.GetArrayElementAtIndex(selectedIndex).objectReferenceValue != null;
-                if (!selectedIndexValid)
-                {
-                    defaultRendererIndex.intValue = 0;
-                    changed = true;
-                }
+                defaultRendererIndex.intValue = targetIndex;
+                changed = true;
             }
 
-            serializedAsset.ApplyModifiedPropertiesWithoutUndo();
-            if (changed)
-            {
+            serializedAsset.ApplyModifiedProperties();
+            EditorUtility.SetDirty(asset);
+            if (string.IsNullOrEmpty(rendererPath))
                 EditorUtility.SetDirty(rendererData);
-                EditorUtility.SetDirty(asset);
-            }
 
+            // Verify the serialized selected slot, not merely the in-memory candidate.
             serializedAsset.Update();
             rendererList = serializedAsset.FindProperty("m_RendererDataList");
             defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
-            int verifiedDefaultIndex = defaultRendererIndex != null ? defaultRendererIndex.intValue : 0;
-            if (rendererList == null || verifiedDefaultIndex < 0 ||
-                verifiedDefaultIndex >= rendererList.arraySize ||
-                !(rendererList.GetArrayElementAtIndex(verifiedDefaultIndex).objectReferenceValue is ScriptableRendererData))
+            int verifiedIndex = defaultRendererIndex != null ? defaultRendererIndex.intValue : 0;
+            if (rendererList == null || verifiedIndex < 0 ||
+                verifiedIndex >= rendererList.arraySize ||
+                !(rendererList.GetArrayElementAtIndex(verifiedIndex).objectReferenceValue is ScriptableRendererData))
                 throw new InvalidOperationException(
                     "The URP asset's selected default renderer does not reference a valid Renderer Data asset.");
 
