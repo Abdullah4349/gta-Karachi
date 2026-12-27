@@ -656,6 +656,7 @@ namespace Karachi.AI
         private float _densityTimer;
         private float _spawnRetryTimer;
         private bool _warnedNoNavMesh;
+        private Coroutine _spawnRoutine;
 
         public int ActiveCount
         {
@@ -700,9 +701,14 @@ namespace Karachi.AI
 
         public void SpawnPoolIfNeeded()
         {
-            if (playerTransform == null || pedestrianPrefabs == null || pedestrianPrefabs.Count == 0)
+            if (playerTransform == null || pedestrianPrefabs == null ||
+                pedestrianPrefabs.Count == 0 || _spawnRoutine != null)
                 return;
+            _spawnRoutine = StartCoroutine(SpawnPoolIncrementally());
+        }
 
+        private IEnumerator SpawnPoolIncrementally()
+        {
             int budget = profile != null ? profile.GetPedestrianBudget() : maxPedestrians;
             budget = Mathf.Max(0, Mathf.Min(budget, maxPedestrians));
             while (_peds.Count < budget)
@@ -726,6 +732,23 @@ namespace Karachi.AI
                 agent.personality = (NpcPersonality)(_peds.Count % 4);
                 _peds.Add(agent);
                 instance.SetActive(false);
+
+                // Spread prefab instantiation and NavMesh registration across frames.
+                yield return null;
+            }
+
+            _spawnRoutine = null;
+            float time = skyController != null ? skyController.timeOfDay : 12f;
+            bool raining = skyController != null && skyController.IsRaining;
+            RefreshDensity(time, raining);
+        }
+
+        private void OnDisable()
+        {
+            if (_spawnRoutine != null)
+            {
+                StopCoroutine(_spawnRoutine);
+                _spawnRoutine = null;
             }
         }
 
