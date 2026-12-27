@@ -373,6 +373,14 @@ namespace Karachi.Editor
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
 
+            // If the HUD was generated first, move its pause button above the touch look surface.
+            GameObject runtimeCanvasObject = GameObject.Find("KarachiRuntimeCanvas");
+            Transform existingPauseButton = runtimeCanvasObject != null
+                ? runtimeCanvasObject.transform.Find("KarachiPauseButton")
+                : null;
+            if (existingPauseButton != null)
+                existingPauseButton.SetParent(canvasObject.transform, false);
+
             MobileTouchControls controls = canvasObject.AddComponent<MobileTouchControls>();
             controls.player = player;
             controls.onFootControlsRoot = CreateTouchGroup(canvasObject.transform, "OnFootControls");
