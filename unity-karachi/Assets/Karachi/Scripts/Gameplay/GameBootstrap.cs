@@ -114,8 +114,14 @@ if (Application.isEditor || Debug.isDebugBuild)
 
         private void Update()
         {
-            if (!GameStateService.IsGameplayActive || audioManager == null || playerController == null)
+            if (audioManager == null || playerController == null)
                 return;
+            if (!GameStateService.IsGameplayActive)
+            {
+                audioManager.UpdateEngineTelemetry(default, false);
+                _hornWasHeld = false;
+                return;
+            }
 
             bool inCar = playerController.CurrentVehicle != null;
             bool inBoat = playerController.CurrentBoat != null;
