@@ -65,14 +65,19 @@ Inspect the generated meshes, silhouettes, scale, materials, colliders and anima
 ## Stage 4 — player, controls and UI
 
 1. Tools > Karachi > Stage 4 > Generate and Assign Player Movement Profile
-2. Tools > Karachi > Stage 1 > Generate Controls Rebinding UI
-3. Tools > Karachi > Stage 4 > Generate Mobile Touch Controls
-4. Tools > Karachi > Stage 4 > Generate Title Screen
-5. Tools > Karachi > Stage 4 > Generate HUD and Mobile Pause Button
+2. Tools > Karachi > Stage 3–7 > Install Advanced Player Systems
+3. Tools > Karachi > Stage 1 > Generate Controls Rebinding UI
+4. Tools > Karachi > Stage 4 > Generate Mobile Touch Controls
+5. Tools > Karachi > Stage 4 > Generate Title Screen
+6. Tools > Karachi > Stage 4 > Generate HUD and Mobile Pause Button
 
 The title screen and HUD share the dedicated KarachiRuntimeCanvas. Generate the controls panel before the title screen so its Controls/Rebinding button can open it. The mobile controls generator preserves an existing pause button if the touch Canvas is regenerated.
 
+The advanced-player installer creates the advanced movement profile, traversal/vitality/ragdoll components, transform-rig Animator Controller and locomotion Blend Tree, foot/head pose assist, and camera collision/FOV support. It requires the generated KarachiPlayerAvatar child and a PlayerController in the open Karachi_Main scene. The advanced avatar remains a transform rig, not a retargetable skinned Humanoid model.
+
 Test the title start/controls/exit buttons, pause/resume, rebinding, keyboard, gamepad and touch. The pause/settings controls are still owned by KarachiCameraRig; the generated mobile pause button opens that existing pause flow.
+
+Test player walk/jog/sprint transitions, stamina depletion/recovery, jump height, vault landing clearance, kerb step offset, stair traversal, steep-slope sliding, foot alignment, head look, fall damage, armour absorption, ragdoll/get-up recovery, car door/seat sequence, low-speed exit, high-speed jump-out and camera target continuity.
 
 ## Stage 5 — city life
 
@@ -101,6 +106,13 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Start Free Roam enters Playing; traffic/pedestrians begin only then.
 - [ ] Keyboard and gamepad movement, camera, interaction, pause and rebinding work.
 - [ ] Mobile touch movement, camera-look, vehicle controls and pause button work on an Android device.
+- [ ] Player locomotion matches the 4.6 m/s walk, 7.4 m/s sprint and 1.35 m jump profile; stamina drains and recovers.
+- [ ] Player traverses kerbs, stairs, vaultable low walls and steep slopes without jitter or getting stuck.
+- [ ] Animator blend tree covers idle/walk/jog/sprint and start/stop/turn/jump/fall/land/get-up transitions.
+- [ ] Foot alignment, head look and avatar pose remain stable on uneven terrain.
+- [ ] Fall damage, armour absorption, knockout ragdoll and timed recovery/get-up work without joint explosions.
+- [ ] Vehicle boarding approaches the door, opens/closes a named door pivot when available, and exits safely; high-speed exits apply an impulse.
+- [ ] Camera shoulder framing, recentering, collision correction and speed-based FOV behave in narrow streets and while driving.
 - [ ] Vehicle exits choose clear ground positions; blocked exits keep the camera on the vehicle.
 - [ ] Boat boarding works; offshore disembarkation is blocked; dry-shore disembarkation works.
 - [ ] The Stage 1 traversal fixture tests ramps, kerbs, stairs, walls and slopes.
@@ -119,4 +131,6 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - The URP migration menu is committed but has not been run. The project remains on its current render pipeline until the menu is executed.
 - The final company/developer display name and Android package identifier require the project owner's choice.
 - The boat is a procedural test model and requires visual/physics review.
+- The player Animator uses generated transform-pivot clips, not a skinned Humanoid Avatar; upgrade the art rig for retargeted animation and higher-fidelity foot IK.
+- Player ragdoll colliders/joints and optional vehicle door-pivot animation require local Play Mode review and tuning.
 - No FPS, build success or full-city audit result is claimed until measured locally.
