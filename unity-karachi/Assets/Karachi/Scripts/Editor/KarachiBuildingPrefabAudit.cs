@@ -12,6 +12,7 @@ namespace Karachi.Editor
     {
         private const string SectorPrefabFolder = "Assets/Karachi/Prefabs/Sectors";
         private const float BoundsTolerance = 0.05f;
+        private const float SurfaceAreaRelativeTolerance = 0.015f;
 
         [MenuItem("Tools/Karachi/Stage 2/Audit All Baked Building Colliders")]
         public static void AuditAllSectors()
@@ -22,6 +23,7 @@ namespace Karachi.Editor
             int errors = 0;
             int totalRenderMeshes = 0;
             int totalCollisionMeshes = 0;
+            int surfaceAreaMismatches = 0;
 
             for (int i = 0; i < guids.Length; i++)
             {
@@ -49,6 +51,7 @@ namespace Karachi.Editor
                     Bounds renderBounds = new Bounds();
                     bool hasRenderBounds = false;
                     int renderMeshes = 0;
+                    double renderSurfaceArea = 0d;
                     MeshFilter[] filters = buildingsRoot.GetComponentsInChildren<MeshFilter>(true);
                     for (int f = 0; f < filters.Length; f++)
                     {
@@ -73,6 +76,7 @@ namespace Karachi.Editor
                             hasRenderBounds = true;
                         }
                         else renderBounds.Encapsulate(renderer.bounds);
+                        renderSurfaceArea += MeshSurfaceArea(filter.sharedMesh, filter.transform.localToWorldMatrix);
                         renderMeshes++;
                     }
 
@@ -80,6 +84,7 @@ namespace Karachi.Editor
                     Bounds collisionBounds = new Bounds();
                     bool hasCollisionBounds = false;
                     int collisionMeshes = 0;
+                    double collisionSurfaceArea = 0d;
                     for (int m = 0; m < colliders.Length; m++)
                     {
                         MeshCollider collider = colliders[m];
@@ -108,6 +113,7 @@ namespace Karachi.Editor
                             hasCollisionBounds = true;
                         }
                         else collisionBounds.Encapsulate(collider.bounds);
+                        collisionSurfaceArea += MeshSurfaceArea(collider.sharedMesh, collider.transform.localToWorldMatrix);
                         collisionMeshes++;
                     }
 
@@ -132,6 +138,21 @@ namespace Karachi.Editor
                         else
                         {
                             passed++;
+                        }
+
+                        double largestArea = Math.Max(renderSurfaceArea, collisionSurfaceArea);
+                        double relativeAreaDelta = largestArea > 0.0001d
+                            ? Math.Abs(renderSurfaceArea - collisionSurfaceArea) / largestArea
+                            : 0d;
+                        if (relativeAreaDelta > SurfaceAreaRelativeTolerance)
+                        {
+                            errors++;
+                            surfaceAreaMismatches++;
+                            Debug.LogError("[Karachi Building Prefab Audit] Render/collision surface-area mismatch in " +
+                                path + ". Render: " + renderSurfaceArea.ToString("0.00") +
+                                " m², collision: " + collisionSurfaceArea.ToString("0.00") +
+                                " m², relative delta: " + (relativeAreaDelta * 100d).ToString("0.00") +
+                                "%. This can indicate incomplete wall/roof collision or extra invisible collision faces.");
                         }
                     }
                     else
@@ -175,13 +196,31 @@ namespace Karachi.Editor
                 "\nErrors: " + errors +
                 "\nLOD0 render meshes: " + totalRenderMeshes +
                 "\nBuilding collision meshes: " + totalCollisionMeshes +
+                "\nSurface-area mismatches: " + surfaceAreaMismatches +
                 "\n\nBounds tolerance: " + BoundsTolerance.ToString("0.00") + " Unity units." +
+                "\nSurface-area tolerance: " + (SurfaceAreaRelativeTolerance * 100f).ToString("0.0") + "%." +
                 "\nThis is an asset-structure/bounds audit, not a Play Mode collision test.";
             if (errors == 0)
                 Debug.Log("[Karachi Building Prefab Audit] " + summary);
             else
                 Debug.LogError("[Karachi Building Prefab Audit] " + summary);
             EditorUtility.DisplayDialog("Karachi Building Prefab Audit", summary, "OK");
+        }
+
+        private static double MeshSurfaceArea(Mesh mesh, Matrix4x4 localToWorld)
+        {
+            if (mesh == null) return 0d;
+            Vector3[] vertices = mesh.vertices;
+            int[] triangles = mesh.triangles;
+            double area = 0d;
+            for (int i = 0; i + 2 < triangles.Length; i += 3)
+            {
+                Vector3 a = localToWorld.MultiplyPoint3x4(vertices[triangles[i]]);
+                Vector3 b = localToWorld.MultiplyPoint3x4(vertices[triangles[i + 1]]);
+                Vector3 c = localToWorld.MultiplyPoint3x4(vertices[triangles[i + 2]]);
+                area += Vector3.Cross(b - a, c - a).magnitude * 0.5d;
+            }
+            return area;
         }
 
         private static float MaxBoundsDifference(Bounds a, Bounds b)
