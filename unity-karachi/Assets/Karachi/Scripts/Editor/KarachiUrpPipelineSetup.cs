@@ -100,6 +100,11 @@ namespace Karachi.Editor
                 {
                     rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
                     rendererData.name = "URP_" + preset.name + "_Renderer";
+                    PostProcessData defaultPostProcess = FindDefaultPostProcessData();
+                    if (defaultPostProcess != null)
+                        rendererData.postProcessData = defaultPostProcess;
+                    else
+                        Debug.LogWarning("[Karachi URP] The package PostProcessData asset was not found. The renderer will be created without a project post-process resource reference.");
                     AssetDatabase.CreateAsset(rendererData, rendererPath);
                 }
 
@@ -118,6 +123,21 @@ namespace Karachi.Editor
 
             EditorUtility.SetDirty(asset);
             return asset;
+        }
+
+        private static PostProcessData FindDefaultPostProcessData()
+        {
+            string[] guids = AssetDatabase.FindAssets(
+                "t:PostProcessData",
+                new[] { "Packages/com.unity.render-pipelines.universal" });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                PostProcessData data = AssetDatabase.LoadAssetAtPath<PostProcessData>(path);
+                if (data != null)
+                    return data;
+            }
+            return null;
         }
 
         private static void ConfigureAsset(UniversalRenderPipelineAsset asset, PipelinePreset preset)
