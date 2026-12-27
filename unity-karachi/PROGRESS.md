@@ -20,7 +20,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 3 — Environment art and original assets | In progress — facade detail pass, seven-prefab street prop kit, three original animated pedestrian prefab generators and four original ambient traffic vehicle prefab generators implemented; generated assets/visual review and vehicle assets pending | Original procedural pedestrian models use NavMeshAgent and limb animation; player/traffic vehicle art remains. |
 | Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
 | Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian pools, runtime NavMesh streaming and scene setup implemented; audio clips, scale-safe traffic activation and local validation pending | Pedestrian factory and NavMesh updater are committed; run their Editor menus before enabling the population. |
-| Stage 6 — Performance, platform QA and release hardening | In progress — Android road-data packaging and streaming/collision/quality budgets implemented; builds and profiling pending | Must run Windows and Android Development builds, verify streaming data, profile representative devices, and complete release checks. |
+| Stage 6 — Performance, platform QA and release hardening | In progress — runtime road packaging, streaming/collision/quality budgets, release audit and Development Build menus implemented; builds/profiling pending | Run the local release audit, build Windows/Android, verify generated StreamingAssets and profile representative devices. |
 
 ## All-stage implementation authorization
 
@@ -793,3 +793,22 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Audio limitation:** these are deliberately restrained synthesized sound beds, not final recorded engine, horn, traffic, pedestrian, radio-performance or NPC voice assets. They establish working sound routing without copyrighted material; final mix, loudness, variation and mobile speaker testing remain.
+
+
+### Phase 31 — Stage 6 local release audit and Development Build entry points
+
+- Added a release audit menu that opens Karachi_Main and checks scene composition (single bootstrap/player/world streamer), serialized references, physics timestep, required layers, four quality levels, five input maps, OSM manifest, profile assets, build scene order and generated content folders.
+- Audit output distinguishes errors from warnings and explicitly states that configuration checks do not replace Play Mode/build/device validation.
+- Added Windows x64 Development Build and Android Development Build menu entries. They use enabled Build Settings scenes, require Karachi_Main first, create output directories under Builds/Karachi, and invoke the existing build pipeline so the OSM StreamingAssets preprocessor runs automatically.
+- No build was run remotely. The new menus are local Unity Editor workflows for the user to execute after pulling.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs
+- Modified: PROGRESS.md.
+
+**New menus:**
+- Tools > Karachi > Stage 6 > Run Project Release Audit
+- Tools > Karachi > Stage 6 > Build Windows Development
+- Tools > Karachi > Stage 6 > Build Android Development
+
+**Validation boundary:** these menu scripts are source-level additions only. They have not been compiled or run in Unity 6.7. The Windows and Android builds remain unverified; the Android SDK/NDK and Windows build modules must be installed locally.
