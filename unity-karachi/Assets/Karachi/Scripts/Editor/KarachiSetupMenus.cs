@@ -1,4 +1,6 @@
 using System.IO;
+using Karachi.AI;
+using Karachi.Audio;
 using Karachi.Core;
 using Karachi.Gameplay;
 using Karachi.UI;
@@ -8,6 +10,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using Karachi.WorldStreaming;
 
 namespace Karachi.Editor
 {
@@ -119,6 +122,134 @@ namespace Karachi.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, and KarachiCityDatabase assets.");
+        }
+
+        [MenuItem("Tools/Karachi/Stage 5/Setup City Life Systems")]
+        public static void SetupCityLifeSystems()
+        {
+            const string scenePath = "Assets/Scenes/Karachi_Main.unity";
+            const string profileFolder = "Assets/Karachi/ScriptableObjects/CityLife";
+            const string profilePath = profileFolder + "/KarachiCityLifeProfile.asset";
+
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            GameBootstrap bootstrap = UnityEngine.Object.FindAnyObjectByType<GameBootstrap>();
+            if (bootstrap == null)
+            {
+                Debug.LogError("[KarachiSetup] GameBootstrap was not found in Karachi_Main. No city-life systems were added.");
+                return;
+            }
+
+            if (!AssetDatabase.IsValidFolder(profileFolder))
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/Karachi/ScriptableObjects"))
+                    AssetDatabase.CreateFolder("Assets/Karachi", "ScriptableObjects");
+                AssetDatabase.CreateFolder("Assets/Karachi/ScriptableObjects", "CityLife");
+            }
+
+            CityLifeProfileSO profile = AssetDatabase.LoadAssetAtPath<CityLifeProfileSO>(profilePath);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<CityLifeProfileSO>();
+                AssetDatabase.CreateAsset(profile, profilePath);
+            }
+
+            Undo.RecordObject(bootstrap, "Setup Karachi City Life Systems");
+            if (bootstrap.trafficManager == null)
+                bootstrap.trafficManager = bootstrap.GetComponent<TrafficManager>();
+            if (bootstrap.trafficManager == null)
+                bootstrap.trafficManager = Undo.AddComponent<TrafficManager>(bootstrap.gameObject);
+
+            if (bootstrap.pedestrianManager == null)
+                bootstrap.pedestrianManager = bootstrap.GetComponent<PedestrianManager>();
+            if (bootstrap.pedestrianManager == null)
+                bootstrap.pedestrianManager = Undo.AddComponent<PedestrianManager>(bootstrap.gameObject);
+
+            if (bootstrap.skyController == null)
+                bootstrap.skyController = bootstrap.GetComponent<KarachiSkyController>();
+            if (bootstrap.skyController == null)
+                bootstrap.skyController = Undo.AddComponent<KarachiSkyController>(bootstrap.gameObject);
+
+            if (bootstrap.audioManager == null)
+                bootstrap.audioManager = bootstrap.GetComponent<KarachiAudioManager>();
+            if (bootstrap.audioManager == null)
+                bootstrap.audioManager = Undo.AddComponent<KarachiAudioManager>(bootstrap.gameObject);
+
+            Light sun = GameObject.Find("Directional Light") != null
+                ? GameObject.Find("Directional Light").GetComponent<Light>()
+                : null;
+            bootstrap.skyController.sunLight = sun;
+
+            Transform moonTransform = bootstrap.transform.Find("KarachiMoonLight");
+            if (moonTransform == null)
+            {
+                GameObject moonObject = new GameObject("KarachiMoonLight");
+                Undo.RegisterCreatedObjectUndo(moonObject, "Create Karachi Moon Light");
+                moonObject.transform.SetParent(bootstrap.transform, false);
+                moonTransform = moonObject.transform;
+            }
+            Light moon = moonTransform.GetComponent<Light>();
+            if (moon == null) moon = Undo.AddComponent<Light>(moonTransform.gameObject);
+            moon.type = LightType.Directional;
+            moon.color = new Color(0.55f, 0.68f, 0.95f);
+            moon.intensity = 0.32f;
+            bootstrap.skyController.moonLight = moon;
+            bootstrap.skyController.autoCycle = true;
+
+            bootstrap.trafficManager.profile = profile;
+            bootstrap.trafficManager.worldStreamer = bootstrap.worldStreamer;
+            bootstrap.trafficManager.playerTransform = bootstrap.playerController != null
+                ? bootstrap.playerController.transform : null;
+            bootstrap.trafficManager.skyController = bootstrap.skyController;
+
+            bootstrap.pedestrianManager.profile = profile;
+            bootstrap.pedestrianManager.playerTransform = bootstrap.playerController != null
+                ? bootstrap.playerController.transform : null;
+            bootstrap.pedestrianManager.skyController = bootstrap.skyController;
+
+            bootstrap.audioManager.engineSource = EnsureAudioSource(bootstrap.transform, "KarachiEngineAudio", true);
+            bootstrap.audioManager.sfxSource = EnsureAudioSource(bootstrap.transform, "KarachiSfxAudio", false);
+            bootstrap.audioManager.radioSource = EnsureAudioSource(bootstrap.transform, "KarachiRadioAudio", true);
+            bootstrap.audioManager.engineSource.spatialBlend = 0f;
+            bootstrap.audioManager.sfxSource.spatialBlend = 0f;
+            bootstrap.audioManager.radioSource.spatialBlend = 0f;
+
+            EditorUtility.SetDirty(profile);
+            EditorUtility.SetDirty(bootstrap);
+            EditorUtility.SetDirty(bootstrap.trafficManager);
+            EditorUtility.SetDirty(bootstrap.pedestrianManager);
+            EditorUtility.SetDirty(bootstrap.skyController);
+            EditorUtility.SetDirty(bootstrap.audioManager);
+            EditorSceneManager.MarkSceneDirty(bootstrap.gameObject.scene);
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.SaveScene(bootstrap.gameObject.scene);
+            Selection.activeGameObject = bootstrap.gameObject;
+            Debug.Log("[KarachiSetup] City-life profile, traffic/pedestrian managers, day/night sky and audio source routing are configured. Assign original traffic/pedestrian prefabs and audio clips before expecting ambient agents or sound.");
+        }
+
+        private static AudioSource EnsureAudioSource(Transform parent, string childName, bool loop)
+        {
+            Transform child = parent.Find(childName);
+            GameObject target;
+            if (child == null)
+            {
+                target = new GameObject(childName);
+                Undo.RegisterCreatedObjectUndo(target, "Create Karachi Audio Source");
+                target.transform.SetParent(parent, false);
+            }
+            else
+            {
+                target = child.gameObject;
+            }
+
+            AudioSource source = target.GetComponent<AudioSource>();
+            if (source == null) source = Undo.AddComponent<AudioSource>(target);
+            source.playOnAwake = false;
+            source.loop = loop;
+            source.spatialBlend = 0f;
+            return source;
         }
 
         [MenuItem("Tools/Karachi/Stage 4/Generate Mobile Touch Controls")]
