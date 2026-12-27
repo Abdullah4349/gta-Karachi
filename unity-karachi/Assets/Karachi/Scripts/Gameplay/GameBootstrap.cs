@@ -76,6 +76,9 @@ if (Application.isEditor || Debug.isDebugBuild)
                 skyController.SetWeather(CurrentSave.weather);
             }
 
+            if (policeDirector != null && playerController != null)
+                policeDirector.playerTransform = playerController.transform;
+
             if (lifeStateManager != null)
             {
                 lifeStateManager.cityDatabase = cityDatabase;
