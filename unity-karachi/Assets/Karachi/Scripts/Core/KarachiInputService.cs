@@ -115,7 +115,7 @@ namespace Karachi.Core
             return true;
         }
 
-        public static bool PausePressedThisFrame => !IsDeveloperConsoleOpen && WasPressed(_ui, "Pause");
+        public static bool PausePressedThisFrame => !IsDeveloperConsoleOpen && !IsRebinding && WasPressed(_ui, "Pause");
         public static bool CameraCyclePressedThisFrame => WasPressed(_camera, "CameraCycle");
         public static bool ControlsTogglePressedThisFrame => WasPressed(_ui, "ControlsToggle");
         public static bool HandbrakeHeld => IsPressed(ActiveMovementMap, "Handbrake");
