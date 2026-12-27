@@ -23,9 +23,19 @@ namespace Karachi.Buildings
         [Min(0f)] public float balconyRailHeight = 0.85f;
         [Min(0f)] public int balconyEveryFloors = 3;
         [Min(0f)] public float parapetHeight = 0.22f;
+        [Min(0.01f)] public float windowFrameThickness = 0.08f;
+        [Min(0f)] public float shopfrontAwningProjection = 0.65f;
+        [Min(0f)] public float shopfrontAwningHeight = 0.12f;
+        [Min(0f)] public float rooftopTankRadius = 0.55f;
+        [Min(0f)] public float rooftopTankHeight = 1.25f;
+        [Range(0f, 1f)] public float rooftopEquipmentChance = 0.45f;
         public bool enableWindows = true;
+        public bool enableWindowFrames = true;
         public bool enableBalconies = true;
         public bool enableShopfronts = true;
+        public bool enableShopfrontAwnings = true;
+        public bool enableFacadeAcUnits = true;
+        public bool enableRooftopEquipment = true;
         public bool enableParapets = true;
 
         public Material GetBaseMaterial(int variant)
@@ -53,6 +63,7 @@ namespace Karachi.Buildings
                     profile.windowSpacing = 3.25f;
                     profile.balconyEveryFloors = 2;
                     profile.parapetHeight = 0.25f;
+                    profile.rooftopEquipmentChance = 0.62f;
                     break;
                 case BuildingCategory.Commercial:
                     profile.floorHeight = 3.8f;
@@ -62,6 +73,8 @@ namespace Karachi.Buildings
                     profile.shopfrontHeight = 2.75f;
                     profile.balconyEveryFloors = 0;
                     profile.parapetHeight = 0.32f;
+                    profile.enableFacadeAcUnits = false;
+                    profile.rooftopEquipmentChance = 0.38f;
                     break;
                 case BuildingCategory.Industrial:
                     profile.floorHeight = 4.2f;
@@ -70,7 +83,9 @@ namespace Karachi.Buildings
                     profile.windowSpacing = 5.5f;
                     profile.enableBalconies = false;
                     profile.enableShopfronts = false;
-                    profile.parapetHeight = 0.12f;
+                    profile.enableShopfrontAwnings = false;
+                    profile.enableFacadeAcUnits = false;
+                    profile.rooftopEquipmentChance = 0.8f;
                     break;
                 case BuildingCategory.Landmarks:
                     profile.floorHeight = 4.0f;
@@ -78,6 +93,8 @@ namespace Karachi.Buildings
                     profile.windowHeight = 1.8f;
                     profile.windowSpacing = 4.6f;
                     profile.balconyEveryFloors = 0;
+                    profile.enableFacadeAcUnits = false;
+                    profile.enableRooftopEquipment = false;
                     profile.parapetHeight = 0.4f;
                     break;
             }
