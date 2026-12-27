@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Karachi.AI;
+using Karachi.Core;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.AI;
