@@ -1129,3 +1129,12 @@ No Stage 2 or later work was started.
 - KarachiSkyController can drive an optional scene WindZone with weather-dependent wind/turbulence and publishes a weather-wind shader global for compatible environment materials. Coastal dawn/evening haze now modulates fog density.
 - Additions are optional or use existing components; no scene objects, serialized assets, sector files or GUIDs were changed. Assigning a WindZone is optional and remains a local scene setup task.
 - Validation pending: pedestrian approach/flee/recovery on the generated NavMesh, damage response at multiple impact levels, WindZone transitions, rain/wet grip and Android CPU/GC profiling. No Unity compile or runtime test was executed remotely.
+
+
+### Phase 57 — Stage 5 ambient population and coastal response
+
+- Pedestrian pool creation is now incremental: at most one pedestrian prefab is instantiated per frame, with NavMesh sampling and registration spread across frames to reduce startup spikes on mobile hardware.
+- The pedestrian pool applies its time/weather density after incremental creation completes, while preserving the existing platform-specific population budgets and dormant behavior when no NavMesh exists.
+- KarachiSkyController exposes a shared weather wave-chop value. Boat buoyancy now uses clear, haze and rain chop levels rather than switching only between clear and rain, making coastal water respond to the selected weather mode.
+- No road graph, 657-sector data, prefab assets, scenes or generated identifiers were modified. The water shader remains authored independently; its wave parameters still need to be kept visually aligned with OceanWaveSampler.
+- Validation pending: verify incremental pedestrian activation and cancellation on scene disable, confirm no duplicate pool routines, test population density on desktop/mobile, and compare boat motion in clear/haze/rain. No Unity compile or runtime test was run remotely.
