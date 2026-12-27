@@ -15,6 +15,9 @@ namespace Karachi.Gameplay
         private CharacterController _controller;
         private KarachiPlayerVitality _vitality;
         private bool _built;
+        private Transform[] _parts;
+        private Vector3[] _initialPositions;
+        private Quaternion[] _initialRotations;
 
         private void Awake()
         {
@@ -46,6 +49,19 @@ namespace Karachi.Gameplay
             Connect(AddLimbBody(avatarRoot.Find("RightArm"), 0.072f, 0.48f), torsoBody);
             Connect(AddLimbBody(avatarRoot.Find("LeftLeg"), 0.09f, 0.69f), torsoBody);
             Connect(AddLimbBody(avatarRoot.Find("RightLeg"), 0.09f, 0.69f), torsoBody);
+            _parts = new[]
+            {
+                torso, avatarRoot.Find("Head"), avatarRoot.Find("LeftArm"),
+                avatarRoot.Find("RightArm"), avatarRoot.Find("LeftLeg"), avatarRoot.Find("RightLeg")
+            };
+            _initialPositions = new Vector3[_parts.Length];
+            _initialRotations = new Quaternion[_parts.Length];
+            for (int i = 0; i < _parts.Length; i++)
+            {
+                if (_parts[i] == null) continue;
+                _initialPositions[i] = _parts[i].localPosition;
+                _initialRotations[i] = _parts[i].localRotation;
+            }
             _built = true;
             SetRagdoll(false);
         }
@@ -115,6 +131,15 @@ namespace Karachi.Gameplay
         private void SetRagdoll(bool enabled)
         {
             if (!_built && avatarRoot != null) BuildBodies();
+            if (!enabled && _parts != null)
+            {
+                for (int i = 0; i < _parts.Length; i++)
+                {
+                    if (_parts[i] == null) continue;
+                    _parts[i].localPosition = _initialPositions[i];
+                    _parts[i].localRotation = _initialRotations[i];
+                }
+            }
             if (_animator != null) _animator.enabled = !enabled;
             for (int i = 0; i < _colliders.Count; i++)
                 if (_colliders[i] != null) _colliders[i].enabled = enabled;
