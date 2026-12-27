@@ -5,6 +5,7 @@ using Karachi.Core;
 using Karachi.Vehicles;
 using UnityEngine;
 using UnityEngine.Networking;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.Audio
 {
@@ -151,7 +152,8 @@ namespace Karachi.Audio
     }
 
     /// <summary>Original synthesized sound beds used when no recorded project audio clips are assigned.</summary>
-    internal static class KarachiProceduralAudioLibrary
+    [AutoStaticsCleanup]
+    internal static partial class KarachiProceduralAudioLibrary
     {
         private const int SampleRate = 22050;
         private static AudioClip _engine;
