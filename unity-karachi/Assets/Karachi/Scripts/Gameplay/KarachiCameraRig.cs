@@ -37,7 +37,7 @@ namespace Karachi.Gameplay
         private Vector3 _positionVelocity;
         private Transform _lastTarget;
         private bool _showControls;
-        private bool _paused;
+        private bool IsPaused => GameStateService.CurrentMode == GameMode.Paused;
         private PausePage _pausePage;
         private float _masterVolume = 1f;
         private bool _fullscreen;
@@ -89,7 +89,7 @@ namespace Karachi.Gameplay
         {
             if (Input.GetKeyDown(pauseKey))
             {
-                if (!_paused)
+                if (!IsPaused)
                 {
                     PauseGame();
                 }
@@ -104,7 +104,7 @@ namespace Karachi.Gameplay
                 }
             }
 
-            if (_paused) return;
+            if (IsPaused) return;
 
             if (Input.GetKeyDown(controlsToggleKey))
             {
@@ -188,16 +188,14 @@ namespace Karachi.Gameplay
 
         private void PauseGame()
         {
-            _paused = true;
+            if (!GameStateService.Pause()) return;
             _pausePage = PausePage.Main;
-            Time.timeScale = 0f;
             UnlockMenuCursor();
         }
 
         private void ResumeGame()
         {
-            _paused = false;
-            Time.timeScale = 1f;
+            if (!GameStateService.Resume()) return;
             LockGameplayCursor();
         }
 
@@ -215,7 +213,7 @@ namespace Karachi.Gameplay
 
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (hasFocus && !_paused)
+            if (hasFocus && !IsPaused)
             {
                 LockGameplayCursor();
             }
@@ -223,10 +221,9 @@ namespace Karachi.Gameplay
 
         private void OnDisable()
         {
-            if (_paused)
+            if (IsPaused)
             {
-                Time.timeScale = 1f;
-                _paused = false;
+                GameStateService.Resume();
             }
 
             UnlockMenuCursor();
@@ -243,7 +240,7 @@ namespace Karachi.Gameplay
 
         private void OnGUI()
         {
-            if (_paused)
+            if (IsPaused)
             {
                 DrawPauseMenu();
                 return;
@@ -403,7 +400,7 @@ namespace Karachi.Gameplay
         private void QuitGame()
         {
             SaveMenuSettings();
-            Time.timeScale = 1f;
+            GameStateService.ReturnToTitle();
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             Application.Quit();

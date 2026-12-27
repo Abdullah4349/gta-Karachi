@@ -37,7 +37,7 @@ namespace Karachi.Gameplay
 
         public bool StartReload()
         {
-            if (weaponId != WeaponId.Pistol || IsReloading || ammoInMag >= magSize || reserveAmmo <= 0) return false;
+            if (!GameStateService.IsGameplayActive || weaponId != WeaponId.Pistol || IsReloading || ammoInMag >= magSize || reserveAmmo <= 0) return false;
             IsReloading = true;
             _reloadTimer = reloadDuration;
             return true;
@@ -45,7 +45,7 @@ namespace Karachi.Gameplay
 
         public bool TryFire(Ray aimRay)
         {
-            if (weaponId != WeaponId.Pistol || IsReloading || _fireCooldown > 0f) return false;
+            if (!GameStateService.IsGameplayActive || weaponId != WeaponId.Pistol || IsReloading || _fireCooldown > 0f) return false;
             if (ammoInMag <= 0) { StartReload(); return false; }
 
             ammoInMag--;
@@ -86,6 +86,8 @@ namespace Karachi.Gameplay
 
         private void Update()
         {
+            if (!GameStateService.IsGameplayActive) return;
+
             if (_fireCooldown > 0f) _fireCooldown -= Time.deltaTime;
             if (HitMarker > 0f) HitMarker = Mathf.Max(0f, HitMarker - Time.deltaTime * 4.5f);
 

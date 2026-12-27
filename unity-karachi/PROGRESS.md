@@ -296,3 +296,28 @@ The user confirms that the ScriptableObject reference verification and `Karachi_
 **Verification boundary:** this is a user-reported local Unity Editor result. It clears the Phase 8 Editor validation gate, but does not establish Windows or Android standalone build success, device compatibility, sustained-session stability or measured performance. No additional code or asset changes are implied by this validation report.
 
 **Next Stage 1 work:** review and implement the next approved foundation task only after tracing current runtime dependencies. Preserve the validated scene, building geometry and 657-sector streaming setup.
+
+
+### Phase 9 — Centralized runtime session state (implemented; end-of-stage validation deferred)
+
+**Implementation:**
+- Added `GameStateService` as the single source of truth for Booting, Loading, Title, Playing and Paused states. The existing enum numeric values for Title, Playing and Paused are preserved.
+- Centralized all global `Time.timeScale` changes in the state service. It resets cleanly for a new Play session, including when Unity domain reload is disabled.
+- Reworked `GameBootstrap` into the scene composition root: it loads the save, applies graphics settings, wires the serialized world/player references, refreshes the streamer, and then enters Playing. It exposes state-change events and saves on application pause/quit and teardown.
+- Added the bootstrap component to the existing Main Camera GameObject in `Karachi_Main.unity`, with explicit references to the existing City Database asset, WorldStreamer, PlayerController and Camera. No new scene root, sector reference, prefab, building asset or transform was introduced.
+- Updated `KarachiCameraRig` so pause, resume, menu visibility, cursor focus and quit flow delegate to the central state service rather than writing `Time.timeScale` locally.
+- Gated on-foot movement, vehicle input, weapon firing and reload/timers while the session is not Playing.
+
+**Files changed:**
+- `Assets/Karachi/Scripts/Core/KarachiTypes.cs`
+- `Assets/Karachi/Scripts/Core/GameStateService.cs` and its metadata
+- `Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs`
+- `Assets/Karachi/Scripts/Gameplay/KarachiCameraRig.cs`
+- `Assets/Karachi/Scripts/Gameplay/PlayerController.cs`
+- `Assets/Karachi/Scripts/Vehicles/VehicleInputAndTelemetry.cs`
+- `Assets/Karachi/Scripts/Gameplay/WeaponSystem.cs`
+- `Assets/Scenes/Karachi_Main.unity`
+
+**Validation policy:** per the user's instruction, Unity compilation, scene/Play Mode checks and platform builds are deferred until the end of the planned Stage 1 implementation pass. No Unity Editor or player build was run during this remote code change.
+
+**Next:** continue the remaining Stage 1 foundation tasks after another source/dependency review; keep the validated OSM sectors, building geometry and map data unchanged.

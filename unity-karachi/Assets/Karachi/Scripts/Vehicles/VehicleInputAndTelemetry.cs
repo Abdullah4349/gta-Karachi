@@ -41,6 +41,18 @@ namespace Karachi.Vehicles
 
         private void Update()
         {
+            if (!GameStateService.IsGameplayActive)
+            {
+                Throttle = 0f;
+                Brake = 0f;
+                Steer = 0f;
+                Handbrake = false;
+                Boost = false;
+                Horn = false;
+                FlipRecoverPressed = false;
+                return;
+            }
+
             if (UseVirtualTouch)
             {
                 Throttle = VirtualInput.throttleAmount > 0f ? VirtualInput.throttleAmount : (VirtualInput.throttle ? 1f : Mathf.Max(0f, VirtualInput.moveY));

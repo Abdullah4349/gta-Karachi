@@ -90,7 +90,7 @@ namespace Karachi.Gameplay
 
         private void Update()
         {
-            if (InVehicle || !_cc.enabled) return;
+            if (!GameStateService.IsGameplayActive || InVehicle || !_cc.enabled) return;
 
             float moveX = _virtualActive ? _virtualInput.moveX : Input.GetAxisRaw("Horizontal");
             float moveZ = _virtualActive ? _virtualInput.moveY : Input.GetAxisRaw("Vertical");

@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Karachi.Core
 {
-    public enum GameMode { Title, Playing, Paused }
+    public enum GameMode { Title, Playing, Paused, Booting, Loading }
 
     public enum DistrictId
     {

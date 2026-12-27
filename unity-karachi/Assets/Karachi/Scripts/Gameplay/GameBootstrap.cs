@@ -1,3 +1,4 @@
+using System;
 using Karachi.AI;
 using Karachi.Core;
 using Karachi.WorldStreaming;
@@ -6,8 +7,8 @@ using UnityEngine;
 namespace Karachi.Gameplay
 {
     /// <summary>
-    /// Top-level scene coordinator wiring save data, scalability, streaming, sky, AI, and player.
-    /// Attach one instance to a root object in your KarachiOpenWorld.unity scene.
+    /// Scene-level composition root. Loads persistent state, applies settings, wires
+    /// the player/world systems and starts the free-roam session.
     /// </summary>
     public sealed class GameBootstrap : MonoBehaviour
     {
@@ -21,13 +22,33 @@ namespace Karachi.Gameplay
         public PedestrianManager pedestrianManager;
         public Camera mainCamera;
 
-        public GameMode CurrentMode { get; private set; } = GameMode.Title;
+        public static GameBootstrap Instance { get; private set; }
+        public GameMode CurrentMode => GameStateService.CurrentMode;
         public SaveData CurrentSave { get; private set; }
+
+        public event Action<GameMode, GameMode> GameModeChanged;
 
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Debug.LogError("[GameBootstrap] More than one GameBootstrap exists in the loaded scene.", this);
+                enabled = false;
+                return;
+            }
+
+            Instance = this;
+            GameStateService.StateChanged += RelayGameModeChanged;
+            GameStateService.BeginLoading();
+
+            if (playerController == null && worldStreamer != null && worldStreamer.playerTransform != null)
+                playerController = worldStreamer.playerTransform.GetComponent<PlayerController>();
+
             CurrentSave = SaveSystem.Load();
-            ScalabilityManager.ApplyToUnity(CurrentSave.graphicsQuality, CurrentSave.graphicsSettings, mainCamera);
+            ScalabilityManager.ApplyToUnity(
+                CurrentSave.graphicsQuality,
+                CurrentSave.graphicsSettings,
+                mainCamera);
 
             if (skyController != null)
             {
@@ -35,6 +56,7 @@ namespace Karachi.Gameplay
                 skyController.SetTimePreset(CurrentSave.timePreset);
                 skyController.SetWeather(CurrentSave.weather);
             }
+
             if (lifeStateManager != null)
             {
                 lifeStateManager.cityDatabase = cityDatabase;
@@ -51,20 +73,48 @@ namespace Karachi.Gameplay
                 worldStreamer.cityDatabase = cityDatabase;
                 worldStreamer.ForceRefresh();
             }
+
+            // Karachi_Main is the free-roam entry scene. It enters Playing only
+            // after its serialized scene references have been wired.
+            GameStateService.BeginPlay();
         }
 
-        public void BeginPlay()
+        private void OnApplicationPause(bool paused)
         {
-            CurrentMode = GameMode.Playing;
-            Time.timeScale = 1f;
+            if (paused) SaveProgress();
         }
+
+        private void OnApplicationQuit()
+        {
+            SaveProgress();
+        }
+
+        private void OnDestroy()
+        {
+            GameStateService.StateChanged -= RelayGameModeChanged;
+            if (Instance == this)
+            {
+                SaveProgress();
+                Instance = null;
+            }
+        }
+
+        private void RelayGameModeChanged(GameMode previous, GameMode next)
+        {
+            GameModeChanged?.Invoke(previous, next);
+        }
+
+        public void BeginPlay() => GameStateService.BeginPlay();
 
         public void SetPaused(bool paused)
         {
-            CurrentMode = paused ? GameMode.Paused : GameMode.Playing;
-            Time.timeScale = paused ? 0f : 1f;
+            if (paused) GameStateService.Pause();
+            else GameStateService.Resume();
         }
 
-        public void SaveProgress() => SaveSystem.Save(CurrentSave);
+        public void SaveProgress()
+        {
+            if (CurrentSave != null) SaveSystem.Save(CurrentSave);
+        }
     }
 }

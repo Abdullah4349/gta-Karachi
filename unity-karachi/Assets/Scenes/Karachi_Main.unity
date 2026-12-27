@@ -131,6 +131,7 @@ GameObject:
   - component: {fileID: 138035494}
   - component: {fileID: 138035493}
   - component: {fileID: 138035496}
+  - component: {fileID: 138035497}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -1859,6 +1860,27 @@ CharacterController:
   m_SkinWidth: 0.08
   m_MinMoveDistance: 0.001
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!114 &138035497
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 138035492}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c3d0d855e418568438ace9bb361050f8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Karachi.Gameplay::Karachi.Gameplay.GameBootstrap
+  cityDatabase: {fileID: 11400000, guid: 90ffec3e798119c4cb514c04c9d30e9a, type: 2}
+  worldStreamer: {fileID: 908370783}
+  skyController: {fileID: 0}
+  policeDirector: {fileID: 0}
+  lifeStateManager: {fileID: 0}
+  playerController: {fileID: 1279846950}
+  trafficManager: {fileID: 0}
+  pedestrianManager: {fileID: 0}
+  mainCamera: {fileID: 138035494}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
