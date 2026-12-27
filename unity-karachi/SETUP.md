@@ -31,7 +31,7 @@ Resolve any missing profile references or sector coverage errors before moving o
 1. Tools > Karachi > Stage 1 > Finalize Legacy Content Cleanup
 2. Tools > Karachi > Stage 1 > Verify Physics and Quality Configuration
 3. Tools > Karachi > Stage 1 > Create World Scale Validation Scene
-4. The world-scale validation scene generator also creates the traversal course. Inspect the ground, ramp, kerb, stairs, walls and slopes in the Hierarchy.
+4. The world-scale validation scene generator also creates the traversal course. Inspect the ground, ramp, kerb, stairs, walls and slopes in the Hierarchy. It opens a separate test scene; reopen Assets/Scenes/Karachi_Main.unity after testing.
 5. After committing, run Tools > Karachi > Stage 1 > Generate URP Quality Assets and Convert Materials.
 6. Inspect the Scene and Game views immediately after URP migration. Check buildings, roads, water, sky, vehicles, shadows, UI and materials. If any asset is pink or incorrectly transparent, stop and fix it before building.
 
