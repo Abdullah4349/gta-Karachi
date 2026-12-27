@@ -12,6 +12,9 @@ namespace Karachi.Gameplay
         private readonly List<Rigidbody> _bodies = new List<Rigidbody>();
         private readonly List<Collider> _colliders = new List<Collider>();
         private Animator _animator;
+        private KarachiPlayerAvatarAnimation _proceduralAnimation;
+        private KarachiPlayerAnimatorDriver _animatorDriver;
+        private KarachiPlayerPoseAssist _poseAssist;
         private CharacterController _controller;
         private KarachiPlayerVitality _vitality;
         private bool _built;
@@ -42,6 +45,9 @@ namespace Karachi.Gameplay
         {
             if (_built || avatarRoot == null) return;
             _animator = avatarRoot.GetComponent<Animator>();
+            _proceduralAnimation = avatarRoot.GetComponent<KarachiPlayerAvatarAnimation>();
+            _animatorDriver = avatarRoot.GetComponent<KarachiPlayerAnimatorDriver>();
+            _poseAssist = avatarRoot.GetComponent<KarachiPlayerPoseAssist>();
             Transform torso = avatarRoot.Find("Torso");
             Rigidbody torsoBody = AddBoxBody(torso, new Vector3(0.48f, 0.64f, 0.28f));
             Connect(AddSphereBody(avatarRoot.Find("Head"), 0.16f), torsoBody);
@@ -119,6 +125,7 @@ namespace Karachi.Gameplay
             CharacterJoint joint = limb.GetComponent<CharacterJoint>();
             if (joint == null) joint = limb.gameObject.AddComponent<CharacterJoint>();
             joint.connectedBody = torso;
+            joint.enableCollision = false;
             joint.enablePreprocessing = true;
             joint.swing1Limit = new SoftJointLimit { limit = 35f };
             joint.swing2Limit = new SoftJointLimit { limit = 35f };
@@ -136,6 +143,9 @@ namespace Karachi.Gameplay
         private void SetRagdoll(bool enabled)
         {
             if (!_built && avatarRoot != null) BuildBodies();
+            if (!enabled)
+                for (int i = 0; i < _bodies.Count; i++)
+                    if (_bodies[i] != null) _bodies[i].isKinematic = true;
             if (!enabled && _parts != null)
             {
                 for (int i = 0; i < _parts.Length; i++)
@@ -145,9 +155,10 @@ namespace Karachi.Gameplay
                     _parts[i].localRotation = _initialRotations[i];
                 }
             }
-            for (int i = 0; i < _bodies.Count; i++)
-                if (_bodies[i] != null && !enabled) _bodies[i].isKinematic = true;
             if (_animator != null) _animator.enabled = !enabled;
+            if (_proceduralAnimation != null) _proceduralAnimation.enabled = !enabled;
+            if (_animatorDriver != null) _animatorDriver.enabled = !enabled;
+            if (_poseAssist != null) _poseAssist.enabled = !enabled;
             for (int i = 0; i < _colliders.Count; i++)
                 if (_colliders[i] != null) _colliders[i].enabled = enabled;
             for (int i = 0; i < _bodies.Count; i++)
