@@ -3,6 +3,7 @@ using Karachi.AI;
 using Karachi.Audio;
 using Karachi.Core;
 using Karachi.WorldStreaming;
+using Karachi.UI;
 using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
@@ -26,6 +27,7 @@ namespace Karachi.Gameplay
         public KarachiAudioManager audioManager;
         public KarachiNavMeshStreamer navMeshStreamer;
         public Camera mainCamera;
+        public KarachiTitleScreenController titleScreenController;
 
         public static GameBootstrap Instance { get; private set; }
         public GameMode CurrentMode => GameStateService.CurrentMode;
@@ -111,9 +113,12 @@ if (Application.isEditor || Debug.isDebugBuild)
                 }
             }
 
-            // Karachi_Main is the free-roam entry scene. It enters Playing only
-            // after its serialized scene references have been wired.
-            GameStateService.BeginPlay();
+            // If the optional title UI is generated and assigned, wait for player input.
+            // Keep the previous immediate free-roam behavior when the title UI is absent.
+            if (titleScreenController != null)
+                GameStateService.ReturnToTitle();
+            else
+                GameStateService.BeginPlay();
         }
 
         private void Update()
