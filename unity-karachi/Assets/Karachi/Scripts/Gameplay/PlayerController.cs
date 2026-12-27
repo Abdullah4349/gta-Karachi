@@ -27,6 +27,7 @@ namespace Karachi.Gameplay
 
         private CharacterController _cc;
         private KarachiPlayerTraversal _traversal;
+        private KarachiPlayerVitality _vitality;
         private float _verticalVel;
         private Vector3 _horizontalVelocity;
         private bool _virtualActive;
@@ -38,6 +39,7 @@ namespace Karachi.Gameplay
         {
             _cc = GetComponent<CharacterController>();
             _traversal = GetComponent<KarachiPlayerTraversal>();
+            _vitality = GetComponent<KarachiPlayerVitality>();
         }
 
         public void SetVirtualInput(VirtualInputState state, bool active)
@@ -281,6 +283,13 @@ namespace Karachi.Gameplay
 
         public void ApplyDamage(float amount)
         {
+            if (_vitality != null)
+            {
+                _vitality.ApplyDamage(amount);
+                health = _vitality.Health;
+                armor = _vitality.Armour;
+                return;
+            }
             if (armor > 0f)
             {
                 float absorbed = Mathf.Min(armor, amount * 0.65f);
