@@ -207,3 +207,12 @@ The user reports that the Unity Console currently shows **no errors**. This clea
 **Verification boundary:** this is not an independently captured Console log and does not establish that the main scene has been opened successfully, that Play Mode is error-free over time, or that Windows/Android builds run. Those remain separate verification steps.
 
 **Code/settings changes:** none. This entry records the user's validation report only.
+
+
+### Phase 7 — User-confirmed main-scene Play Mode check (2026-12-27)
+
+The user confirms that `Karachi_Main` opens and enters Play Mode successfully without errors.
+
+**Verification boundary:** recorded as a user-reported Editor check. No video, Console export, automated test result or standalone build log was supplied. This does not verify Windows player build, Android player build, long-duration runtime stability or measured performance.
+
+**Implementation gate:** the immediate scene-open/Play Mode smoke-check gate is cleared by user report. Continue Stage 1 by inspecting all existing systems and dependencies before modifying source. Preserve the approved building geometry and sector streaming work. No gameplay code or project settings were changed in this phase.
