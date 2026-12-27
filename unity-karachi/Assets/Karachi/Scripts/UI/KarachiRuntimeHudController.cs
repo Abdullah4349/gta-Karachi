@@ -18,16 +18,19 @@ namespace Karachi.UI
         private GameBootstrap _bootstrap;
         private PlayerController _player;
         private float _refreshTimer;
-        private bool _pauseListenerWired;
+        private Button _wiredPauseButton;
 
         public void Initialize()
         {
             if (_bootstrap == null) _bootstrap = GameBootstrap.Instance;
             if (_player == null && _bootstrap != null) _player = _bootstrap.playerController;
-            if (!_pauseListenerWired && pauseButton != null)
+            if (_wiredPauseButton != pauseButton)
             {
-                pauseButton.onClick.AddListener(TogglePause);
-                _pauseListenerWired = true;
+                if (_wiredPauseButton != null)
+                    _wiredPauseButton.onClick.RemoveListener(TogglePause);
+                _wiredPauseButton = pauseButton;
+                if (_wiredPauseButton != null)
+                    _wiredPauseButton.onClick.AddListener(TogglePause);
             }
             if (_bootstrap != null)
                 HandleGameModeChanged(_bootstrap.CurrentMode, _bootstrap.CurrentMode);
@@ -44,8 +47,8 @@ namespace Karachi.UI
         {
             if (_bootstrap != null)
                 _bootstrap.GameModeChanged -= HandleGameModeChanged;
-            if (_pauseListenerWired && pauseButton != null)
-                pauseButton.onClick.RemoveListener(TogglePause);
+            if (_wiredPauseButton != null)
+                _wiredPauseButton.onClick.RemoveListener(TogglePause);
         }
 
         public void TogglePause()
