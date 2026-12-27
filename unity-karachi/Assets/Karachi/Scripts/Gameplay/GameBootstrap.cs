@@ -1,5 +1,6 @@
 using System;
 using Karachi.AI;
+using Karachi.Audio;
 using Karachi.Core;
 using Karachi.WorldStreaming;
 using Unity.Scripting.LifecycleManagement;
@@ -22,6 +23,7 @@ namespace Karachi.Gameplay
         public PlayerController playerController;
         public TrafficManager trafficManager;
         public PedestrianManager pedestrianManager;
+        public KarachiAudioManager audioManager;
         public Camera mainCamera;
 
         public static GameBootstrap Instance { get; private set; }
@@ -29,6 +31,8 @@ namespace Karachi.Gameplay
         public SaveData CurrentSave { get; private set; }
 
         public event Action<GameMode, GameMode> GameModeChanged;
+
+        private bool _hornWasHeld;
 
         private void Awake()
         {
@@ -40,6 +44,9 @@ namespace Karachi.Gameplay
             }
 
             Instance = this;
+            if (trafficManager == null) trafficManager = GetComponent<TrafficManager>();
+            if (pedestrianManager == null) pedestrianManager = GetComponent<PedestrianManager>();
+            if (audioManager == null) audioManager = GetComponent<KarachiAudioManager>();
             GameStateService.StateChanged += RelayGameModeChanged;
             GameStateService.BeginLoading();
             KarachiInputService.Initialize();
@@ -83,9 +90,38 @@ if (Application.isEditor || Debug.isDebugBuild)
                 worldStreamer.ForceRefresh();
             }
 
+            if (trafficManager != null)
+                trafficManager.Configure(worldStreamer, playerController != null ? playerController.transform : null, skyController);
+            if (pedestrianManager != null)
+                pedestrianManager.Configure(playerController != null ? playerController.transform : null, skyController);
+
             // Karachi_Main is the free-roam entry scene. It enters Playing only
             // after its serialized scene references have been wired.
             GameStateService.BeginPlay();
+        }
+
+        private void Update()
+        {
+            if (!GameStateService.IsGameplayActive || audioManager == null || playerController == null)
+                return;
+
+            bool inCar = playerController.CurrentVehicle != null;
+            if (inCar)
+                audioManager.UpdateEngineTelemetry(playerController.CurrentVehicle.Telemetry, true);
+            else
+                audioManager.UpdateEngineTelemetry(default, false);
+
+            bool hornHeld = false;
+            if (playerController.CurrentVehicle != null &&
+                playerController.CurrentVehicle.inputAdapter != null)
+                hornHeld = playerController.CurrentVehicle.inputAdapter.Horn;
+            else if (playerController.CurrentBoat != null &&
+                playerController.CurrentBoat.inputAdapter != null)
+                hornHeld = playerController.CurrentBoat.inputAdapter.Horn;
+
+            if (hornHeld && !_hornWasHeld)
+                audioManager.PlayHorn();
+            _hornWasHeld = hornHeld;
         }
 
         private void OnApplicationPause(bool paused)
