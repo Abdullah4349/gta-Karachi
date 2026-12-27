@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using Karachi.AI;
 using Karachi.Gameplay;
+using Karachi.WorldStreaming;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Karachi.Editor
 {
@@ -48,7 +50,7 @@ namespace Karachi.Editor
                 return;
             }
 
-            if (EditorSceneManager.GetActiveScene().path != MainScenePath)
+            if (SceneManager.GetActiveScene().path != MainScenePath)
                 EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
 
             PlayerController player = UnityEngine.Object.FindAnyObjectByType<PlayerController>();
@@ -170,6 +172,8 @@ namespace Karachi.Editor
             traffic.skyController = bootstrap.skyController;
             traffic.profile = cityLifeProfile;
             traffic.maxVehicles = Mathf.Max(traffic.maxVehicles, cityLifeProfile.desktopTrafficAgents);
+            if (traffic.trafficPrefabs == null)
+                traffic.trafficPrefabs = new List<GameObject>();
             AddPrefabs(traffic.trafficPrefabs, TrafficFolder);
 
             pedestrians.playerTransform = player.transform;
@@ -177,6 +181,8 @@ namespace Karachi.Editor
             pedestrians.profile = cityLifeProfile;
             pedestrians.maxPedestrians = Mathf.Max(
                 pedestrians.maxPedestrians, cityLifeProfile.desktopPedestrians);
+            if (pedestrians.pedestrianPrefabs == null)
+                pedestrians.pedestrianPrefabs = new List<GameObject>();
             AddPrefabs(pedestrians.pedestrianPrefabs, PedestrianFolder);
 
             bootstrap.playerController = player;
@@ -196,7 +202,16 @@ namespace Karachi.Editor
             Debug.Log("[Karachi Release Preparation] Completed. Generated/repaired setup groups: " +
                 generated + "; existing prefab groups reused: " + reused +
                 ". Existing scene avatar and manager components were preserved where present.");
-            Debug.Log("[Karachi Release Preparation] Next run Tools/Karachi/Stage 6/Repair Assigned URP Renderer Data, then rerun Run Project Release Audit.");
+            try
+            {
+                KarachiUrpPipelineSetup.RepairAssignedRendererData();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError("[Karachi Release Preparation] URP renderer repair could not complete: " + exception);
+            }
+
+            KarachiReleaseAudit.RunProjectReleaseAudit();
         }
 
         private static void AddPrefabs(List<GameObject> target, string folder)
