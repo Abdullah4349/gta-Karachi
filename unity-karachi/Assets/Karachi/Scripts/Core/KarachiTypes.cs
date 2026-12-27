@@ -162,6 +162,7 @@ namespace Karachi.Core
         public bool handbrake;
         public bool sprint;
         public bool jump;
+        public bool interact;
         public bool horn;
         public bool boost;
         public bool attack;
