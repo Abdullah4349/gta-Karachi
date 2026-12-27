@@ -501,7 +501,14 @@ namespace Karachi.Core
             if (_asset != null)
             {
                 foreach (InputActionMap map in AllMaps()) map.Disable();
-                UnityEngine.Object.Destroy(_asset);
+
+                // The input asset is created dynamically by Initialize(), not loaded from disk.
+                // DestroyImmediate is required when an Editor validation tool shuts it down
+                // outside Play Mode; normal runtime shutdown keeps Unity's deferred Destroy.
+                if (Application.isPlaying)
+                    UnityEngine.Object.Destroy(_asset);
+                else
+                    UnityEngine.Object.DestroyImmediate(_asset);
             }
 
             _asset = null;
