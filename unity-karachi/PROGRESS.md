@@ -280,3 +280,10 @@ The user confirms that `Karachi_Main` opens and enters Play Mode successfully wi
 5. Confirm there are no missing-script warnings, mission UI references or Mission ScriptableObject assets.
 
 **Remaining Stage 1 work (not implemented in this phase):** centralized boot/loading/title/playing/paused state and events; remove scattered runtime `FindObject` lookups; Input System action maps and rebinding; explicit physics collision matrix; URP Low/Medium/High/Ultra quality assets; world-scale test-street comparison; Editor-generated physics test scene; development-only console; Windows and Android device builds. No later stage has been started.
+
+
+### Phase 8 local validation update — 2026-12-27
+
+The user reports **zero Unity Console compile errors** after pulling the Stage 1 legacy content cleanup changes.
+
+**Verification boundary:** compile errors are clear according to the user's local Editor check. The one-time city database reserialization menu, ScriptableObject reference verification, missing-script check, and `Karachi_Main` Play Mode regression test are still pending. Do not mark Phase 8 fully validated until those checks are reported.
