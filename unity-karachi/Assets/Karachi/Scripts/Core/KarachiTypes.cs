@@ -52,7 +52,6 @@ namespace Karachi.Core
     public enum RadioStationId { Off, Synthwave, Qawwali, RetroFm, Lofi }
     public enum LifeState { Alive, Wasted, Busted }
     public enum WeaponId { Unarmed, Pistol }
-    public enum MissionCategory { Story, Delivery, Challenge }
 
     public enum NpcPersonality { Calm, Timid, Tough, Vendor, Police }
     public enum DriverPersonality { Cautious, Normal, KarachiFast }
@@ -129,17 +128,6 @@ namespace Karachi.Core
         public float headingRad;
         public Color shirtColor;
         public string[] lines;
-        public string missionId;
-    }
-
-    [Serializable]
-    public struct CashPickupDef
-    {
-        public string id;
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public int amount;
     }
 
     [Serializable]
@@ -152,30 +140,6 @@ namespace Karachi.Core
     }
 
     [Serializable]
-    public struct StuntJumpDef
-    {
-        public string id;
-        public string name;
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public float headingRad;
-        public int reward;
-    }
-
-    [Serializable]
-    public struct SpeedTrapDef
-    {
-        public string id;
-        public string name;
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public float targetKmh;
-        public int reward;
-    }
-
-    [Serializable]
     public struct RespawnPointDef
     {
         public string id;
@@ -184,16 +148,6 @@ namespace Karachi.Core
         public double lng;
         public Vector3 unityPosition;
         public float headingRad;
-    }
-
-    [Serializable]
-    public struct MissionCheckpointDef
-    {
-        public double lat;
-        public double lng;
-        public Vector3 unityPosition;
-        public string label;
-        public float radius;
     }
 
     [Serializable]
