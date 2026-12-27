@@ -275,6 +275,9 @@ if (KarachiInputService.IsDeveloperConsoleOpen) return;
                 return;
             }
 
+            if (!GameStateService.IsGameplayActive)
+                return;
+
             if (_showControls)
             {
                 DrawControlsPanel();
