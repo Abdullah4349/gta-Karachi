@@ -509,6 +509,10 @@ namespace Karachi.AI
 
         private NavMeshAgent _agent;
         private CityLifeProfileSO _profile;
+        private Transform _playerThreat;
+        private Vector3 _lastThreatPosition;
+        private float _threatSampleTimer;
+        private float _panicTimer;
         private float _repathTimer;
 
         private void Awake()
@@ -516,14 +520,18 @@ namespace Karachi.AI
             _agent = GetComponent<NavMeshAgent>();
         }
 
-        public void Configure(CityLifeProfileSO profile)
+        public void Configure(CityLifeProfileSO profile, Transform playerThreat = null)
         {
             _profile = profile;
+            _playerThreat = playerThreat;
+            if (_playerThreat != null) _lastThreatPosition = _playerThreat.position;
             if (_agent == null) _agent = GetComponent<NavMeshAgent>();
             if (_profile != null)
             {
                 wanderRadius = _profile.pedestrianWanderRadius;
                 _agent.speed = _profile.pedestrianWalkSpeed;
+                _agent.obstacleAvoidanceType = ObstacleAvoidanceType.MedQualityObstacleAvoidance;
+                _agent.autoBraking = true;
             }
         }
 
@@ -541,8 +549,12 @@ namespace Karachi.AI
         {
             if (_agent == null || !_agent.isOnNavMesh) return;
             state = NpcAiState.Fleeing;
+            _panicTimer = _profile != null ? _profile.pedestrianPanicSeconds : 5.5f;
             Vector3 away = (transform.position - threatPos).normalized;
-            Vector3 destination = transform.position + away * 28f;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.01f) away = -transform.forward;
+            Vector3 destination = transform.position + away.normalized *
+                (_profile != null ? _profile.pedestrianFleeDistance : 26f);
             if (NavMesh.SamplePosition(destination, out NavMeshHit hit, 12f, NavMesh.AllAreas))
             {
                 _agent.speed = _profile != null ? _profile.pedestrianFleeSpeed : 4.4f;
@@ -579,6 +591,37 @@ namespace Karachi.AI
             if (!GameStateService.IsGameplayActive || state == NpcAiState.Knockdown ||
                 _agent == null || !_agent.isOnNavMesh)
                 return;
+
+            if (_playerThreat != null)
+            {
+                _threatSampleTimer -= Time.deltaTime;
+                if (_threatSampleTimer <= 0f)
+                {
+                    float sampleStep = _profile != null ? _profile.pedestrianThreatSampleSeconds : 0.35f;
+                    _threatSampleTimer = Mathf.Max(0.1f, sampleStep);
+                    Vector3 currentThreatPosition = _playerThreat.position;
+                    Vector3 threatVelocity = (currentThreatPosition - _lastThreatPosition) /
+                        Mathf.Max(0.1f, sampleStep);
+                    _lastThreatPosition = currentThreatPosition;
+                    Vector3 toThreat = currentThreatPosition - transform.position;
+                    toThreat.y = 0f;
+                    float radius = _profile != null ? _profile.pedestrianThreatRadius : 13f;
+                    float approachSpeed = Vector3.Dot(threatVelocity, -toThreat.normalized);
+                    if (toThreat.sqrMagnitude < radius * radius && approachSpeed > 2.8f &&
+                        state == NpcAiState.Walking)
+                        SetPanic(currentThreatPosition);
+                }
+            }
+
+            if (state == NpcAiState.Fleeing)
+            {
+                _panicTimer -= Time.deltaTime;
+                if (_panicTimer <= 0f)
+                {
+                    state = NpcAiState.Walking;
+                    _repathTimer = 0f;
+                }
+            }
 
             _repathTimer -= Time.deltaTime;
             if (_repathTimer > 0f && _agent.remainingDistance > 1.5f) return;
@@ -679,7 +722,7 @@ namespace Karachi.AI
                 GameObject instance = Instantiate(prefab, position, Quaternion.identity, transform);
                 PedestrianAgent agent = instance.GetComponent<PedestrianAgent>();
                 if (agent == null) agent = instance.AddComponent<PedestrianAgent>();
-                agent.Configure(profile);
+                agent.Configure(profile, playerTransform);
                 agent.personality = (NpcPersonality)(_peds.Count % 4);
                 _peds.Add(agent);
                 instance.SetActive(false);
