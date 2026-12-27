@@ -150,3 +150,11 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Vehicle collision damage progressively reduces acceleration and steering response without making the vehicle uncontrollable; repair restores full output.
 - [ ] Assign an optional WindZone to KarachiSkyController and verify clear, haze and rain transitions; confirm the game remains functional when no WindZone is assigned.
 - [ ] Verify compatible environment shaders respond to the weather-wind global and fog remains readable at dawn, noon, sunset and night.
+
+
+### Additional performance and coastal validation
+
+- [ ] Confirm pedestrian pool creation adds no more than one instance per frame and activates the completed pool using the current time/weather density.
+- [ ] Disable/re-enable the PedestrianManager during pool creation and confirm no orphan coroutine or duplicate agents remain.
+- [ ] Profile first-entry and sector-crossing frame times with desktop and mobile population budgets.
+- [ ] Test the boat in clear, haze and rain; verify buoyancy and coastal shader waves remain visually synchronized.
