@@ -279,7 +279,7 @@ namespace Karachi.Core
         {
             if (mode == GameMode.Playing)
                 return map == ActiveMovementMap || map == _camera || map == _ui;
-            return mode == GameMode.Paused && map == _ui;
+            return (mode == GameMode.Paused || mode == GameMode.Title) && map == _ui;
         }
 
         private static void ApplyEnabledMaps(GameMode mode)
