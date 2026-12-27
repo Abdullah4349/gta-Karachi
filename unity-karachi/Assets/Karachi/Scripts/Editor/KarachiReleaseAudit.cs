@@ -40,6 +40,16 @@ namespace Karachi.Editor
             int errors = 0;
             int warnings = 0;
 
+            Warn(PlayerSettings.productName == "Karachi Streets",
+                "Player product name is set to Karachi Streets.", ref warnings);
+            Warn(!string.IsNullOrWhiteSpace(PlayerSettings.companyName) &&
+                PlayerSettings.companyName != "DefaultCompany",
+                "Player company/developer name is configured.", ref warnings);
+            string androidIdentifier = PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.Android);
+            Warn(!string.IsNullOrWhiteSpace(androidIdentifier) &&
+                !androidIdentifier.StartsWith("com.DefaultCompany", System.StringComparison.OrdinalIgnoreCase),
+                "Android application identifier is configured and no longer uses the Unity default.", ref warnings);
+
             Warn(GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset,
                 "URP default render pipeline asset is assigned.", ref warnings);
             string[] qualityNames = QualitySettings.names;
