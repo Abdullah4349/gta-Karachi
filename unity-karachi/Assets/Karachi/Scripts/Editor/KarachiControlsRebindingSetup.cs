@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace Karachi.Editor
@@ -63,7 +64,17 @@ namespace Karachi.Editor
                 return;
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
 
-            Canvas canvas = Object.FindAnyObjectByType<Canvas>();
+            Canvas canvas = null;
+            Canvas[] existingCanvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+            for (int i = 0; i < existingCanvases.Length; i++)
+            {
+                Canvas candidate = existingCanvases[i];
+                if (candidate == null || candidate.name == "KarachiMobileControlsCanvas")
+                    continue;
+                canvas = candidate;
+                break;
+            }
+
             if (canvas == null)
             {
                 var canvasObject = new GameObject("KarachiRuntimeCanvas",
@@ -77,11 +88,20 @@ namespace Karachi.Editor
                 scaler.matchWidthOrHeight = 0.5f;
             }
 
-            if (Object.FindAnyObjectByType<EventSystem>() == null)
+            EventSystem eventSystem = Object.FindAnyObjectByType<EventSystem>();
+            if (eventSystem == null)
             {
-                var eventSystem = new GameObject("EventSystem",
-                    typeof(EventSystem), typeof(StandaloneInputModule));
-                Undo.RegisterCreatedObjectUndo(eventSystem, "Create Karachi EventSystem");
+                var eventSystemObject = new GameObject("KarachiEventSystem",
+                    typeof(EventSystem), typeof(InputSystemUIInputModule));
+                Undo.RegisterCreatedObjectUndo(eventSystemObject, "Create Karachi EventSystem");
+            }
+            else
+            {
+                StandaloneInputModule legacyModule = eventSystem.GetComponent<StandaloneInputModule>();
+                if (legacyModule != null)
+                    Undo.DestroyObjectImmediate(legacyModule);
+                if (eventSystem.GetComponent<InputSystemUIInputModule>() == null)
+                    Undo.AddComponent<InputSystemUIInputModule>(eventSystem.gameObject);
             }
 
             Transform oldPanel = canvas.transform.Find("KarachiControlsRebindPanel");
