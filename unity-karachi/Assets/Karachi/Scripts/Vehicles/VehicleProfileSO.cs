@@ -95,6 +95,43 @@ namespace Karachi.Vehicles
         public float bikeLeanMaxRad = 0f;
         public WheelMountSpec[] wheels;
 
+        private void OnValidate()
+        {
+            massKg = Mathf.Max(50f, massKg);
+            enginePeakTorqueNm = Mathf.Max(1f, enginePeakTorqueNm);
+            idleRpm = Mathf.Max(100f, idleRpm);
+            redlineRpm = Mathf.Max(idleRpm + 500f, redlineRpm);
+            finalDrive = Mathf.Max(0.1f, finalDrive);
+            reverseRatio = Mathf.Max(0.1f, reverseRatio);
+            maxBrakeForce = Mathf.Max(1f, maxBrakeForce);
+            handbrakeForce = Mathf.Max(1f, handbrakeForce);
+            maxSteerAngleDeg = Mathf.Clamp(maxSteerAngleDeg, 1f, 65f);
+            suspensionStiffness = Mathf.Max(0.1f, suspensionStiffness);
+            suspensionCompression = Mathf.Max(0.1f, suspensionCompression);
+            suspensionRelaxation = Mathf.Max(0.1f, suspensionRelaxation);
+            frictionSlip = Mathf.Max(0.1f, frictionSlip);
+            sideFrictionStiffness = Mathf.Max(0.1f, sideFrictionStiffness);
+            maxSpeedMs = Mathf.Max(1f, maxSpeedMs);
+            steeringResponse = Mathf.Max(0.1f, steeringResponse);
+            antiRollStiffness = Mathf.Max(1f, antiRollStiffness);
+            brakeTorqueMultiplier = Mathf.Max(1f, brakeTorqueMultiplier);
+            handbrakeTorqueMultiplier = Mathf.Max(1f, handbrakeTorqueMultiplier);
+            boostForceMultiplier = Mathf.Max(1f, boostForceMultiplier);
+            engineTorqueDelivery = Mathf.Max(0.05f, engineTorqueDelivery);
+            if (gearRatios == null || gearRatios.Length == 0)
+                gearRatios = new[] { 3.65f, 2.04f, 1.35f, 0.94f };
+            for (int i = 0; i < gearRatios.Length; i++)
+                gearRatios[i] = Mathf.Max(0.1f, gearRatios[i]);
+            if (wheels != null)
+            {
+                for (int i = 0; i < wheels.Length; i++)
+                {
+                    wheels[i].radius = Mathf.Max(0.05f, wheels[i].radius);
+                    wheels[i].suspensionDistance = Mathf.Max(0.01f, wheels[i].suspensionDistance);
+                }
+            }
+        }
+
         /// <summary>Bell-shaped engine torque curve (0.48 .. 1.0 .. 0.62) ported from vehiclePhysicsConfig.ts.</summary>
         public static float SampleTorqueCurve(float rpmRatio)
         {
