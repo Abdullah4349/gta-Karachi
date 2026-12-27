@@ -66,9 +66,9 @@ namespace Karachi.Editor
             if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset)
                 CheckBuiltInMaterialsUnderUrp(ref warnings);
 
-            GameBootstrap[] bootstraps = Object.FindObjectsByType<GameBootstrap>(FindObjectsSortMode.None);
-            PlayerController[] players = Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
-            WorldStreamer[] streamers = Object.FindObjectsByType<WorldStreamer>(FindObjectsSortMode.None);
+            GameBootstrap[] bootstraps = Object.FindObjectsByType<GameBootstrap>();
+            PlayerController[] players = Object.FindObjectsByType<PlayerController>();
+            WorldStreamer[] streamers = Object.FindObjectsByType<WorldStreamer>();
 
             Check(bootstraps.Length == 1, "Exactly one GameBootstrap exists in Karachi_Main.", ref errors);
             Check(players.Length == 1, "Exactly one PlayerController exists in Karachi_Main.", ref errors);
@@ -106,7 +106,6 @@ namespace Karachi.Editor
             Warn(LayerMask.NameToLayer("Traffic") >= 0, "Traffic physics layer exists.", ref warnings);
             Warn(LayerMask.NameToLayer("NPC") >= 0, "NPC physics layer exists.", ref warnings);
 
-            string[] qualityNames = QualitySettings.names;
             foreach (string expected in new[] { "Low", "Medium", "High", "Ultra" })
                 Check(qualityNames.Contains(expected), "Quality level '" + expected + "' exists.", ref errors);
 
