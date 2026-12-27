@@ -29,6 +29,11 @@ namespace Karachi.AI
         [Min(0.1f)] public float pedestrianRepathMinSeconds = 4f;
         [Min(0.1f)] public float pedestrianRepathMaxSeconds = 9f;
 
+        [Header("Streaming NavMesh")]
+        public Vector3 desktopNavMeshVolume = new Vector3(280f, 70f, 280f);
+        public Vector3 mobileNavMeshVolume = new Vector3(160f, 45f, 160f);
+        [Min(0.1f)] public float navMeshRefreshDelaySeconds = 1.5f;
+
         [Header("City Schedule")]
         [Min(1f)] public float densityRefreshSeconds = 12f;
 
@@ -38,6 +43,13 @@ namespace Karachi.AI
             trafficDespawnRadius = Mathf.Max(trafficSpawnRadius + 10f, trafficDespawnRadius);
             pedestrianDespawnRadius = Mathf.Max(pedestrianSpawnRadius + 10f, pedestrianDespawnRadius);
             pedestrianRepathMaxSeconds = Mathf.Max(pedestrianRepathMinSeconds, pedestrianRepathMaxSeconds);
+            desktopNavMeshVolume.x = Mathf.Max(40f, desktopNavMeshVolume.x);
+            desktopNavMeshVolume.y = Mathf.Max(20f, desktopNavMeshVolume.y);
+            desktopNavMeshVolume.z = Mathf.Max(40f, desktopNavMeshVolume.z);
+            mobileNavMeshVolume.x = Mathf.Max(40f, mobileNavMeshVolume.x);
+            mobileNavMeshVolume.y = Mathf.Max(20f, mobileNavMeshVolume.y);
+            mobileNavMeshVolume.z = Mathf.Max(40f, mobileNavMeshVolume.z);
+            navMeshRefreshDelaySeconds = Mathf.Max(0.1f, navMeshRefreshDelaySeconds);
             densityRefreshSeconds = Mathf.Max(1f, densityRefreshSeconds);
         }
 
