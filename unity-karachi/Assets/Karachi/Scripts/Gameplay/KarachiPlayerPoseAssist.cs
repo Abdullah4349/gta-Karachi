@@ -37,23 +37,24 @@ namespace Karachi.Gameplay
         {
             if (!_captured) CaptureBasePose();
             float blend = 1f - Mathf.Exp(-poseResponse * Time.deltaTime);
-            SolveFoot(leftFoot, _leftBase, blend);
-            SolveFoot(rightFoot, _rightBase, blend);
+            SolveFoot(leftFoot, blend);
+            SolveFoot(rightFoot, blend);
             SolveHead(blend);
         }
 
-        private void SolveFoot(Transform foot, Quaternion baseRotation, float blend)
+        private void SolveFoot(Transform foot, float blend)
         {
             if (foot == null) return;
             Vector3 origin = foot.position + Vector3.up * footRayHeight;
-            Quaternion desired = baseRotation;
+            Quaternion animatedRotation = foot.localRotation;
+            Quaternion desired = animatedRotation;
             if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, footRayHeight + footRayLength,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 Vector3 normal = Vector3.RotateTowards(Vector3.up, hit.normal,
                     maximumFootTilt * Mathf.Deg2Rad, 0f);
-                Quaternion worldCorrection = Quaternion.FromToRotation(Vector3.up, normal);
-                desired = Quaternion.Inverse(transform.rotation) * worldCorrection * transform.rotation * baseRotation;
+                Quaternion worldCorrection = Quaternion.FromToRotation(transform.up, normal);
+                desired = Quaternion.Inverse(transform.rotation) * worldCorrection * transform.rotation * animatedRotation;
             }
             foot.localRotation = Quaternion.Slerp(foot.localRotation, desired, blend * footBlend);
         }
