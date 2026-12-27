@@ -52,7 +52,12 @@ namespace Karachi.Gameplay
                     ApplyDamage((drop - safeFallHeight) * fallDamagePerMetre);
             }
             _wasGrounded = grounded;
-
+            PlayerController player = GetComponent<PlayerController>();
+            if (player != null)
+            {
+                player.health = Health;
+                player.armor = Armour;
+            }
         }
 
         public void SetArmour(float value)
