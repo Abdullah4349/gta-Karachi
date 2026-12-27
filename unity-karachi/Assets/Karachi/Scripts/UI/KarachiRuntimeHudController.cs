@@ -77,7 +77,7 @@ namespace Karachi.UI
 
             SaveData save = _bootstrap.CurrentSave;
             if (moneyText != null && save != null)
-                moneyText.text = "CASH  PKR " + save.money.ToString("N0)";
+                moneyText.text = "CASH  PKR " + save.money.ToString("N0");
 
             if (environmentText != null && save != null)
                 environmentText.text = "KARACHI  |  " + save.timePreset.ToString().ToUpperInvariant() +
