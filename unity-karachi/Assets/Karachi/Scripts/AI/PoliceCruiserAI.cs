@@ -1,3 +1,4 @@
+using Karachi.Gameplay;
 using UnityEngine;
 
 namespace Karachi.AI
@@ -37,14 +38,22 @@ namespace Karachi.AI
             }
 
             SetSiren(true);
+            PlayerController player = director.playerController;
+            bool inVehicle = player != null && player.InVehicle;
+            float playerSpeed = 0f;
+            if (player != null && player.CurrentVehicle != null && player.CurrentVehicle.Body != null)
+                playerSpeed = player.CurrentVehicle.ForwardSpeedMs;
+            else if (player != null && player.CurrentBoat != null && player.CurrentBoat.Body != null)
+                playerSpeed = Vector3.Dot(player.CurrentBoat.Body.linearVelocity, player.CurrentBoat.transform.forward);
+
             var tier = PoliceDirector.GetTierConfig(director.wantedStars);
             var target = PoliceDirector.ComputePursuitTarget(
                 unitIndex,
                 transform.position,
                 director.playerTransform.position,
                 director.playerTransform.forward,
-                0f,
-                true,
+                playerSpeed,
+                inVehicle,
                 director.lastKnownPlayerPos,
                 tier.searchRadius,
                 director.suspectSpotted,
