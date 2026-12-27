@@ -101,6 +101,11 @@ if (Application.isEditor || Debug.isDebugBuild)
                     playerController != null ? playerController.transform : null,
                     worldStreamer,
                     pedestrianManager != null ? pedestrianManager.profile : null);
+            if (audioManager != null && CurrentSave != null)
+            {
+                audioManager.SetMuted(CurrentSave.muted);
+                audioManager.SetRadioStation(CurrentSave.radioStation);
+            }
 
             // Karachi_Main is the free-roam entry scene. It enters Playing only
             // after its serialized scene references have been wired.
