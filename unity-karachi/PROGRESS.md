@@ -1103,6 +1103,7 @@ No Stage 2 or later work was started.
 ### Phase 54 — Stage 8 integration and validation documentation
 
 - Added Tools > Karachi > Stage 3–7 > Install Advanced Player Systems. It creates the advanced profile asset, attaches traversal/vitality/ragdoll/profile components to the PlayerController, generates the Animator Controller and clips, assigns pose-assist references, and installs camera collision/FOV support.
+- Added Tools > Karachi > Stage 3–7 > Audit Advanced Player Systems, a read-only check for the PlayerController, profile, traversal, vitality, ragdoll, avatar Animator/driver, pose references and camera collision component.
 - Updated SETUP.md with the exact generation/install order and traversal, health, ragdoll, vehicle and camera validation checklist.
 - Source was committed remotely. No Unity Editor compilation, Play Mode traversal test, generated prefab/Animator execution, vehicle test, Windows/Android build or device profiling has been run remotely.
 - Remaining validation includes C# compilation, vault landing/capsule clearance, stairs and steep slopes, foot pose and blend-tree transitions, ragdoll joint stability/recovery, car door/seat pivots, high-speed exits, camera collision in narrow lanes, and target-device performance.
