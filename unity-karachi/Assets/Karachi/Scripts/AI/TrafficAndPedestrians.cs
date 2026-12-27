@@ -27,6 +27,7 @@ namespace Karachi.AI
         public float obstacleRadius = 0.85f;
 
         private Rigidbody _body;
+        private TrafficWheelAnimator _wheelAnimator;
         private RoadGraphEdge _currentEdge;
         private int _laneIndex;
         private float _speed;
@@ -35,6 +36,7 @@ namespace Karachi.AI
         private void Awake()
         {
             _body = GetComponent<Rigidbody>();
+            _wheelAnimator = GetComponent<TrafficWheelAnimator>();
             _body.isKinematic = true;
             _body.interpolation = RigidbodyInterpolation.Interpolate;
             _body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
@@ -114,6 +116,8 @@ namespace Karachi.AI
             _body.MoveRotation(nextRotation);
             _body.MovePosition(_body.position + (nextRotation * Vector3.forward) *
                 (_speed * Time.fixedDeltaTime));
+            if (_wheelAnimator != null)
+                _wheelAnimator.Advance(_speed, Time.fixedDeltaTime);
         }
 
         private void AssignNextEdge()
