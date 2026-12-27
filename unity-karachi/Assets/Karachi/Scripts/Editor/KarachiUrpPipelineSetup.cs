@@ -180,10 +180,17 @@ namespace Karachi.Editor
             defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
             bool changed = firstRenderer.objectReferenceValue != rendererData;
             firstRenderer.objectReferenceValue = rendererData;
-            if (defaultRendererIndex != null && defaultRendererIndex.intValue != 0)
+            if (defaultRendererIndex != null)
             {
-                defaultRendererIndex.intValue = 0;
-                changed = true;
+                int selectedIndex = defaultRendererIndex.intValue;
+                bool selectedIndexValid = selectedIndex >= 0 &&
+                    selectedIndex < rendererList.arraySize &&
+                    rendererList.GetArrayElementAtIndex(selectedIndex).objectReferenceValue != null;
+                if (!selectedIndexValid)
+                {
+                    defaultRendererIndex.intValue = 0;
+                    changed = true;
+                }
             }
 
             serializedAsset.ApplyModifiedPropertiesWithoutUndo();
