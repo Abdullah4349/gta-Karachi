@@ -26,6 +26,7 @@ namespace Karachi.Gameplay
         private CharacterController _cc;
         private float _verticalVel;
         private bool _virtualActive;
+        private bool _virtualInteractPressed;
         private VirtualInputState _virtualInput;
 
         private void Awake()
@@ -35,8 +36,18 @@ namespace Karachi.Gameplay
 
         public void SetVirtualInput(VirtualInputState state, bool active)
         {
+            if (active && state.interact && !_virtualInput.interact)
+                _virtualInteractPressed = true;
+
             _virtualInput = state;
             _virtualActive = active;
+        }
+
+        public bool ConsumeVirtualInteractPressed()
+        {
+            bool pressed = _virtualInteractPressed;
+            _virtualInteractPressed = false;
+            return pressed;
         }
 
         public void EnterVehicle(KarachiVehicleController v)
