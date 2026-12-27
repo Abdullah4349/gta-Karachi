@@ -87,7 +87,26 @@ namespace Karachi.Buildings
                             }
 
                             if (bottom + windowHeight > facadeTop - 0.08f * scale) continue;
-                            AddWindow(data, center, tangent, outward, facadeWindowWidth, windowHeight, bottom);
+                            AddWindow(data, center, tangent, outward, facadeWindowWidth, windowHeight, bottom,
+                                profile.enableWindowFrames, profile.windowFrameThickness * scale);
+
+                            if (shopfront && profile.enableShopfrontAwnings &&
+                                ((windowSeed + floor * 19) & 3) != 0)
+                            {
+                                AddShopfrontAwning(data, center, tangent, outward, facadeWindowWidth,
+                                    bottom + windowHeight, profile.shopfrontAwningProjection * scale,
+                                    profile.shopfrontAwningHeight * scale);
+                            }
+
+                            if (profile.enableFacadeAcUnits && geometry.Category == BuildingCategory.Residential &&
+                                floor > 0 && ((windowSeed + floor * 23) & 15) == 0)
+                            {
+                                Vector2 acCenter = center + tangent * (facadeWindowWidth * 0.72f) +
+                                    outward * (0.12f * scale);
+                                AddOrientedBox(data, acCenter, tangent, outward,
+                                    bottom + windowHeight * 0.48f, 0.22f * scale, 0.18f * scale,
+                                    0.18f * scale);
+                            }
 
                             if (!shopfront && profile.enableBalconies && profile.balconyEveryFloors > 0 &&
                                 floor > 0 && floor % profile.balconyEveryFloors == 0 &&
@@ -107,6 +126,25 @@ namespace Karachi.Buildings
                             parapetHeight);
                     }
                 }
+
+                if (profile.enableRooftopEquipment && geometry.RoofType == BuildingRoofType.Flat &&
+                    geometry.RoofHeight <= 0.05f * scale &&
+                    ((uint)(stable + p * 97) % 1000u) < profile.rooftopEquipmentChance * 1000f &&
+                    TryGetInteriorPoint(outer, out Vector2 roofCenter) &&
+                    !IsInsideAnyHole(roofCenter, geometry.Parts[p].Holes))
+                {
+                    float roofY = geometry.BaseY + geometry.Height;
+                    float tankWidth = profile.rooftopTankRadius * 1.55f * scale;
+                    float tankHeight = profile.rooftopTankHeight * scale;
+                    AddOrientedBox(data, roofCenter, Vector2.right, Vector2.up,
+                        roofY + tankHeight * 0.5f, tankWidth * 0.5f, tankWidth * 0.5f,
+                        tankHeight * 0.5f);
+                    // A narrow raised lid and two horizontal bands make the tank read as
+                    // a rooftop water tank rather than an unadorned block.
+                    AddOrientedBox(data, roofCenter + Vector2.up * (tankWidth * 0.05f),
+                        Vector2.right, Vector2.up, roofY + tankHeight + 0.035f * scale,
+                        tankWidth * 0.28f, tankWidth * 0.28f, 0.035f * scale);
+                }
             }
 
             if (data.vertices.Count == 0) return mesh;
@@ -120,15 +158,145 @@ namespace Karachi.Buildings
         }
 
         private static void AddWindow(MeshData data, Vector2 center, Vector2 tangent, Vector2 outward,
-            float width, float height, float bottomY)
+            float width, float height, float bottomY, bool addFrame, float frameThickness)
         {
-            Vector2 left = center - tangent * (width * 0.5f);
-            Vector2 right = center + tangent * (width * 0.5f);
+            Vector2 frontCenter = center + outward * frameThickness * 0.45f;
+            float frame = addFrame
+                ? Mathf.Clamp(frameThickness, 0.004f, Mathf.Min(width, height) * 0.18f)
+                : 0f;
+            float halfWidth = width * 0.5f;
+            Vector2 left = frontCenter - tangent * halfWidth;
+            Vector2 right = frontCenter + tangent * halfWidth;
+            Vector3 bottomLeft = new Vector3(left.x, bottomY, left.y);
+            Vector3 bottomRight = new Vector3(right.x, bottomY, right.y);
+            Vector3 topRight = new Vector3(right.x, bottomY + height, right.y);
+            Vector3 topLeft = new Vector3(left.x, bottomY + height, left.y);
+
+            if (frame <= 0.001f)
+            {
+                AddQuad(data, bottomLeft, bottomRight, topRight, topLeft);
+                return;
+            }
+
+            Vector2 innerLeft = frontCenter - tangent * (halfWidth - frame);
+            Vector2 innerRight = frontCenter + tangent * (halfWidth - frame);
+            float innerBottom = bottomY + frame;
+            float innerTop = bottomY + height - frame;
+            Vector3 innerBottomLeft = new Vector3(innerLeft.x, innerBottom, innerLeft.y);
+            Vector3 innerBottomRight = new Vector3(innerRight.x, innerBottom, innerRight.y);
+            Vector3 innerTopRight = new Vector3(innerRight.x, innerTop, innerRight.y);
+            Vector3 innerTopLeft = new Vector3(innerLeft.x, innerTop, innerLeft.y);
+
+            AddQuad(data, bottomLeft, bottomRight, innerBottomRight, innerBottomLeft);
+            AddQuad(data, topLeft, innerTopLeft, innerTopRight, topRight);
+            AddQuad(data, bottomLeft, innerBottomLeft, innerTopLeft, topLeft);
+            AddQuad(data, innerBottomRight, bottomRight, topRight, innerTopRight);
+            AddQuad(data, innerBottomLeft, innerBottomRight, innerTopRight, innerTopLeft);
+            // A central mullion adds a visible frame rhythm without adding another renderer.
+            if (height > frame * 5f)
+            {
+                Vector2 mullionBottom = frontCenter + outward * (frameThickness * 0.1f);
+                float mullionWidth = frame * 0.45f;
+                Vector2 mLeft = mullionBottom - tangent * (mullionWidth * 0.5f);
+                Vector2 mRight = mullionBottom + tangent * (mullionWidth * 0.5f);
+                AddQuad(data,
+                    new Vector3(mLeft.x, innerBottom, mLeft.y),
+                    new Vector3(mRight.x, innerBottom, mRight.y),
+                    new Vector3(mRight.x, innerTop, mRight.y),
+                    new Vector3(mLeft.x, innerTop, mLeft.y));
+            }
+        }
+
+        private static void AddShopfrontAwning(
+            MeshData data, Vector2 center, Vector2 tangent, Vector2 outward,
+            float width, float y, float projection, float thickness)
+        {
+            if (projection <= 0.001f || thickness <= 0.001f) return;
+            Vector2 front = center + outward * (0.05f * GeoProjection.WorldGeoScale);
+            Vector2 backLeft = front - tangent * (width * 0.5f);
+            Vector2 backRight = front + tangent * (width * 0.5f);
+            Vector2 outerLeft = backLeft + outward * projection;
+            Vector2 outerRight = backRight + outward * projection;
+            float frontY = y + thickness * 0.25f;
+            float outerY = y - thickness * 0.35f;
+
             AddQuad(data,
-                new Vector3(left.x, bottomY, left.y),
-                new Vector3(right.x, bottomY, right.y),
-                new Vector3(right.x, bottomY + height, right.y),
-                new Vector3(left.x, bottomY + height, left.y));
+                new Vector3(backLeft.x, frontY, backLeft.y),
+                new Vector3(backRight.x, frontY, backRight.y),
+                new Vector3(outerRight.x, outerY, outerRight.y),
+                new Vector3(outerLeft.x, outerY, outerLeft.y));
+            AddQuad(data,
+                new Vector3(outerLeft.x, outerY, outerLeft.y),
+                new Vector3(outerRight.x, outerY, outerRight.y),
+                new Vector3(outerRight.x, outerY - thickness, outerRight.y),
+                new Vector3(outerLeft.x, outerY - thickness, outerLeft.y));
+        }
+
+        private static void AddOrientedBox(
+            MeshData data, Vector2 center, Vector2 tangent, Vector2 outward,
+            float centerY, float halfWidth, float halfDepth, float halfHeight)
+        {
+            Vector2 a = center - tangent * halfWidth - outward * halfDepth;
+            Vector2 b = center + tangent * halfWidth - outward * halfDepth;
+            Vector2 c = center + tangent * halfWidth + outward * halfDepth;
+            Vector2 d = center - tangent * halfWidth + outward * halfDepth;
+            Vector3 a0 = new Vector3(a.x, centerY - halfHeight, a.y);
+            Vector3 b0 = new Vector3(b.x, centerY - halfHeight, b.y);
+            Vector3 c0 = new Vector3(c.x, centerY - halfHeight, c.y);
+            Vector3 d0 = new Vector3(d.x, centerY - halfHeight, d.y);
+            Vector3 a1 = new Vector3(a.x, centerY + halfHeight, a.y);
+            Vector3 b1 = new Vector3(b.x, centerY + halfHeight, b.y);
+            Vector3 c1 = new Vector3(c.x, centerY + halfHeight, c.y);
+            Vector3 d1 = new Vector3(d.x, centerY + halfHeight, d.y);
+
+            AddQuad(data, a0, b0, c0, d0);
+            AddQuad(data, d1, c1, b1, a1);
+            AddQuad(data, a0, d0, d1, a1);
+            AddQuad(data, b0, b1, c1, c0);
+            AddQuad(data, a0, a1, b1, b0);
+            AddQuad(data, d0, c0, c1, d1);
+        }
+
+        private static bool TryGetInteriorPoint(IList<Vector2> ring, out Vector2 point)
+        {
+            point = Vector2.zero;
+            if (ring == null || ring.Count < 3) return false;
+            float areaTwice = 0f;
+            Vector2 weighted = Vector2.zero;
+            for (int i = 0; i < ring.Count; i++)
+            {
+                Vector2 a = ring[i];
+                Vector2 b = ring[(i + 1) % ring.Count];
+                float cross = a.x * b.y - b.x * a.y;
+                areaTwice += cross;
+                weighted += (a + b) * cross;
+            }
+            if (Mathf.Abs(areaTwice) < 0.0001f) return false;
+            point = weighted / (3f * areaTwice);
+            return PointInRing(point, ring);
+        }
+
+        private static bool IsInsideAnyHole(Vector2 point, IList<List<Vector2>> holes)
+        {
+            if (holes == null) return false;
+            for (int i = 0; i < holes.Count; i++)
+                if (PointInRing(point, holes[i])) return true;
+            return false;
+        }
+
+        private static bool PointInRing(Vector2 point, IList<Vector2> ring)
+        {
+            bool inside = false;
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+            {
+                Vector2 a = ring[i];
+                Vector2 b = ring[j];
+                bool crosses = ((a.y > point.y) != (b.y > point.y)) &&
+                    point.x < (b.x - a.x) * (point.y - a.y) /
+                    ((b.y - a.y) == 0f ? 0.000001f : b.y - a.y) + a.x;
+                if (crosses) inside = !inside;
+            }
+            return inside;
         }
 
         private static void AddBalcony(MeshData data, Vector2 center, Vector2 tangent, Vector2 outward,
