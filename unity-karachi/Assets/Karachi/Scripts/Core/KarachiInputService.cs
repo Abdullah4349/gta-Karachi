@@ -42,6 +42,7 @@ namespace Karachi.Core
         private static KarachiInputContext _context = KarachiInputContext.OnFoot;
         private static InputActionRebindingExtensions.RebindingOperation _rebindOperation;
         private static Vector2 _mobileLookDelta;
+        private static int _lastInteractConsumedFrame = -1;
 
         public static bool IsInitialized => _asset != null;
         public static bool IsDeveloperConsoleOpen { get; private set; }
@@ -105,6 +106,15 @@ namespace Karachi.Core
         public static bool JumpPressedThisFrame => WasPressed(_onFoot, "Jump");
         public static bool SprintHeld => IsPressed(_onFoot, "Sprint");
         public static bool InteractPressedThisFrame => WasPressed(ActiveMovementMap, "Interact");
+
+        public static bool ConsumeInteractPressedThisFrame()
+        {
+            if (_lastInteractConsumedFrame == Time.frameCount || !InteractPressedThisFrame)
+                return false;
+            _lastInteractConsumedFrame = Time.frameCount;
+            return true;
+        }
+
         public static bool PausePressedThisFrame => !IsDeveloperConsoleOpen && WasPressed(_ui, "Pause");
         public static bool CameraCyclePressedThisFrame => WasPressed(_camera, "CameraCycle");
         public static bool ControlsTogglePressedThisFrame => WasPressed(_ui, "ControlsToggle");
@@ -487,6 +497,7 @@ namespace Karachi.Core
             IsRebinding = false;
             IsDeveloperConsoleOpen = false;
             _mobileLookDelta = Vector2.zero;
+            _lastInteractConsumedFrame = -1;
             if (_asset != null)
             {
                 foreach (InputActionMap map in AllMaps()) map.Disable();
