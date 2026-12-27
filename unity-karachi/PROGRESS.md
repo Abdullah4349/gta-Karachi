@@ -1119,3 +1119,13 @@ No Stage 2 or later work was started.
 - PoliceDirector now resolves its PlayerController from GameBootstrap and derives the player Transform reference when it is not assigned.
 - No new scene objects, prefabs, materials, sector data or serialized GUIDs were changed.
 - Validation remains pending: Unity compile, traffic self-hit/following tests, junction route distribution, car/boat police pursuits, and Android CPU/GC profiling have not been run remotely.
+
+
+### Phase 56 — Stage 5 pedestrian, vehicle and weather behavior pass
+
+- Pedestrians sample the player approach vector on a bounded interval and can flee from a fast-approaching player instead of remaining unaware until a direct collision. Panic has a timed recovery to ordinary wandering.
+- Pedestrian NavMesh avoidance quality and auto-braking are configured through the existing agent setup; threat radius, flee distance, panic duration and sample cadence are tuned in CityLifeProfileSO.
+- Vehicle collision damage now progressively reduces engine torque and steering response. Severe impacts also produce a brief RPM drop without permanently disabling the vehicle or its controls.
+- KarachiSkyController can drive an optional scene WindZone with weather-dependent wind/turbulence and publishes a weather-wind shader global for compatible environment materials. Coastal dawn/evening haze now modulates fog density.
+- Additions are optional or use existing components; no scene objects, serialized assets, sector files or GUIDs were changed. Assigning a WindZone is optional and remains a local scene setup task.
+- Validation pending: pedestrian approach/flee/recovery on the generated NavMesh, damage response at multiple impact levels, WindZone transitions, rain/wet grip and Android CPU/GC profiling. No Unity compile or runtime test was executed remotely.
