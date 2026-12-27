@@ -10,6 +10,7 @@ using Karachi.Vehicles;
 using Karachi.WorldStreaming;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -45,7 +46,7 @@ namespace Karachi.Editor
             Warn(!string.IsNullOrWhiteSpace(PlayerSettings.companyName) &&
                 PlayerSettings.companyName != "DefaultCompany",
                 "Player company/developer name is configured.", ref warnings);
-            string androidIdentifier = PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.Android);
+            string androidIdentifier = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
             Warn(!string.IsNullOrWhiteSpace(androidIdentifier) &&
                 !androidIdentifier.StartsWith("com.DefaultCompany", System.StringComparison.OrdinalIgnoreCase),
                 "Android application identifier is configured and no longer uses the Unity default.", ref warnings);
