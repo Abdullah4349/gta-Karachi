@@ -1,4 +1,5 @@
 using System;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace Karachi.Core
@@ -7,6 +8,7 @@ namespace Karachi.Core
     /// Single source of truth for the active game session state and global time scale.
     /// Scene systems observe this service instead of independently pausing the game.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class GameStateService
     {
         private static GameMode _currentMode = GameMode.Booting;

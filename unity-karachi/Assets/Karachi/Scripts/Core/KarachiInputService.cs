@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -11,6 +12,7 @@ namespace Karachi.Core
     /// The map is created in code and binding overrides persist by action name and
     /// binding index, so regenerated runtime action IDs do not break user remaps.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class KarachiInputService
     {
         private const string BindingOverridesKey = "Karachi.Input.BindingOverrides";

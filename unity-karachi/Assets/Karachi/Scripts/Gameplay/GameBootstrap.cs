@@ -2,6 +2,7 @@ using System;
 using Karachi.AI;
 using Karachi.Core;
 using Karachi.WorldStreaming;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace Karachi.Gameplay
@@ -10,6 +11,7 @@ namespace Karachi.Gameplay
     /// Scene-level composition root. Loads persistent state, applies settings, wires
     /// the player/world systems and starts the free-roam session.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public sealed class GameBootstrap : MonoBehaviour
     {
         public CityDatabaseSO cityDatabase;

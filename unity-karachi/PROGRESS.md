@@ -343,3 +343,11 @@ The user confirms that the ScriptableObject reference verification and `Karachi_
 - Bootstrap initializes the shared action map and saves/disposes it on application pause, quit and scene teardown. The existing Legacy Input Manager settings and `activeInputHandler: Both` are deliberately retained as a compatibility fallback during the final validation pass.
 - Unity documents code-created `InputActionAsset` / `InputActionMap` objects and action bindings: https://docs.unity.cn/Packages/com.unity.inputsystem%401.11/api/UnityEngine.InputSystem.InputActionAsset.html and https://docs.unity.cn/Packages/com.unity.inputsystem%401.11/manual/Actions.html
 - Unity compilation, keyboard/gamepad checks, mouse-look feel, binding persistence, and Android touch/device checks are deferred until the end of Stage 1, as requested.
+
+
+### Phase 12 — Unity 6.7 static-lifecycle warnings cleanup
+
+- Added the project's existing `NoAutoStaticsCleanup` lifecycle annotation to `GameStateService`, `KarachiInputService` and `GameBootstrap`. These services already implement explicit reset, shutdown or instance release paths, so Unity's automatic static cleanup must not register a second lifecycle policy.
+- Removed the duplicate `using Karachi.Core;` directive from `KarachiVehicleTestInteraction.cs`.
+- The reported UAL0010/UAL0013 and CS0105 warnings are addressed in source. They still need a local recompile to confirm the Console is clean.
+- The Unity AI Toolkit message stating its Account API was not accessible within 30 seconds is an Editor service/network warning, not a C# compiler warning. It was not changed by this code patch.
