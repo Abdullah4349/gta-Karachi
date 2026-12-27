@@ -158,3 +158,11 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Disable/re-enable the PedestrianManager during pool creation and confirm no orphan coroutine or duplicate agents remain.
 - [ ] Profile first-entry and sector-crossing frame times with desktop and mobile population budgets.
 - [ ] Test the boat in clear, haze and rain; verify buoyancy and coastal shader waves remain visually synchronized.
+
+
+### Multi-lane traffic validation
+
+- [ ] Verify one-way OSM lane counts and road widths are valid before enabling automated passing.
+- [ ] Confirm lane 0 remains the left-side travel lane and lane 1 is the right-side passing lane on one-way roads.
+- [ ] Confirm an agent only changes right when its passing-lane SphereCast is clear, respects cooldown, and returns left after passing.
+- [ ] Confirm two-way roads never use the passing-lane behavior and all traffic remains within the road corridor.
