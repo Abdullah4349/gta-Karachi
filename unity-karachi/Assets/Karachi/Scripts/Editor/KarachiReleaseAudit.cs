@@ -89,8 +89,14 @@ namespace Karachi.Editor
                 Check(bootstrap.mainCamera != null, "GameBootstrap has a main camera assigned.", ref errors);
                 Warn(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
                 Warn(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
-                TrafficManager traffic = bootstrap.trafficManager;
-                Warn(traffic != null, "Traffic manager component is assigned.", ref warnings);
+                // Match GameBootstrap.Awake(): when a serialized reference is empty,
+                // the composition root resolves a manager attached to the same GameObject.
+                TrafficManager traffic = bootstrap.trafficManager != null
+                    ? bootstrap.trafficManager
+                    : bootstrap.GetComponent<TrafficManager>();
+                Warn(traffic != null,
+                    "Traffic manager is assigned or attached to GameBootstrap for runtime auto-wiring.",
+                    ref warnings);
                 if (traffic != null)
                 {
                     Warn(traffic.profile != null, "Traffic manager city-life profile is assigned.", ref warnings);
@@ -102,8 +108,13 @@ namespace Karachi.Editor
                         "Traffic manager references the scene WorldStreamer.", ref warnings);
                 }
 
-                PedestrianManager pedestrians = bootstrap.pedestrianManager;
-                Warn(pedestrians != null, "Pedestrian manager component is assigned.", ref warnings);
+                // Match GameBootstrap.Awake() for the pedestrian manager as well.
+                PedestrianManager pedestrians = bootstrap.pedestrianManager != null
+                    ? bootstrap.pedestrianManager
+                    : bootstrap.GetComponent<PedestrianManager>();
+                Warn(pedestrians != null,
+                    "Pedestrian manager is assigned or attached to GameBootstrap for runtime auto-wiring.",
+                    ref warnings);
                 if (pedestrians != null)
                 {
                     Warn(pedestrians.profile != null, "Pedestrian manager city-life profile is assigned.", ref warnings);
