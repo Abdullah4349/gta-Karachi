@@ -207,12 +207,15 @@ namespace Karachi.Editor
             Button reset = CreateButton(footer.transform, "ResetControlsButton", "Reset Defaults", 180f);
             Button close = CreateButton(footer.transform, "CloseControlsButton", "Close", 120f);
 
-            KarachiControlRebindingPanel controller = panel.AddComponent<KarachiControlRebindingPanel>();
+            KarachiControlRebindingPanel controller = canvas.GetComponent<KarachiControlRebindingPanel>();
+            if (controller == null)
+                controller = Undo.AddComponent<KarachiControlRebindingPanel>(canvas.gameObject);
             controller.panelRoot = panel;
             controller.statusText = status;
             controller.closeButton = close;
             controller.resetAllButton = reset;
             controller.rows = rows;
+            controller.Initialize();
 
             GameObject openButtonObject = CreateRect("KarachiControlsOpenButton", canvas.transform);
             RectTransform openRect = openButtonObject.GetComponent<RectTransform>();
