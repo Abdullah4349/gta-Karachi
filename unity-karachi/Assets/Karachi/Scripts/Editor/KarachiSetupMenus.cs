@@ -207,15 +207,21 @@ namespace Karachi.Editor
             }
 
             Undo.RecordObject(bootstrap, "Setup Karachi City Life Systems");
-            if (bootstrap.trafficManager == null)
-                bootstrap.trafficManager = bootstrap.GetComponent<TrafficManager>();
-            if (bootstrap.trafficManager == null)
-                bootstrap.trafficManager = Undo.AddComponent<TrafficManager>(bootstrap.gameObject);
 
-            if (bootstrap.pedestrianManager == null)
-                bootstrap.pedestrianManager = bootstrap.GetComponent<PedestrianManager>();
-            if (bootstrap.pedestrianManager == null)
-                bootstrap.pedestrianManager = Undo.AddComponent<PedestrianManager>(bootstrap.gameObject);
+            // Prefer a component already attached to the composition root. This makes the
+            // setup idempotent even when a prior run added the component but did not persist
+            // the GameBootstrap field reference.
+            TrafficManager trafficManager = bootstrap.GetComponent<TrafficManager>();
+            if (trafficManager == null) trafficManager = bootstrap.trafficManager;
+            if (trafficManager == null)
+                trafficManager = Undo.AddComponent<TrafficManager>(bootstrap.gameObject);
+            bootstrap.trafficManager = trafficManager;
+
+            PedestrianManager pedestrianManager = bootstrap.GetComponent<PedestrianManager>();
+            if (pedestrianManager == null) pedestrianManager = bootstrap.pedestrianManager;
+            if (pedestrianManager == null)
+                pedestrianManager = Undo.AddComponent<PedestrianManager>(bootstrap.gameObject);
+            bootstrap.pedestrianManager = pedestrianManager;
 
             if (bootstrap.skyController == null)
                 bootstrap.skyController = bootstrap.GetComponent<KarachiSkyController>();
@@ -301,6 +307,18 @@ namespace Karachi.Editor
             bootstrap.audioManager.radioSource.spatialBlend = 0f;
             bootstrap.audioManager.cityAmbienceSource.spatialBlend = 0f;
 
+            // Persist the two composition-root references explicitly through Unity serialization.
+            var serializedBootstrap = new SerializedObject(bootstrap);
+            serializedBootstrap.Update();
+            SerializedProperty trafficManagerProperty = serializedBootstrap.FindProperty("trafficManager");
+            SerializedProperty pedestrianManagerProperty = serializedBootstrap.FindProperty("pedestrianManager");
+            if (trafficManagerProperty == null || pedestrianManagerProperty == null)
+                throw new InvalidOperationException(
+                    "GameBootstrap does not expose the trafficManager and pedestrianManager serialized fields.");
+            trafficManagerProperty.objectReferenceValue = bootstrap.trafficManager;
+            pedestrianManagerProperty.objectReferenceValue = bootstrap.pedestrianManager;
+            serializedBootstrap.ApplyModifiedPropertiesWithoutUndo();
+
             EditorUtility.SetDirty(profile);
             EditorUtility.SetDirty(bootstrap);
             EditorUtility.SetDirty(bootstrap.trafficManager);
@@ -308,11 +326,26 @@ namespace Karachi.Editor
             EditorUtility.SetDirty(bootstrap.skyController);
             EditorUtility.SetDirty(bootstrap.audioManager);
             EditorUtility.SetDirty(bootstrap.navMeshStreamer);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(bootstrap);
             EditorSceneManager.MarkSceneDirty(bootstrap.gameObject.scene);
             AssetDatabase.SaveAssets();
-            EditorSceneManager.SaveScene(bootstrap.gameObject.scene);
+            bool sceneSaved = EditorSceneManager.SaveScene(bootstrap.gameObject.scene);
+
+            bool managerReferencesValid =
+                bootstrap.trafficManager != null &&
+                bootstrap.pedestrianManager != null &&
+                bootstrap.GetComponent<TrafficManager>() == bootstrap.trafficManager &&
+                bootstrap.GetComponent<PedestrianManager>() == bootstrap.pedestrianManager;
+            if (!sceneSaved || !managerReferencesValid)
+            {
+                Debug.LogError("[KarachiSetup] City-life setup could not verify persistent manager references. " +
+                    "Scene saved: " + sceneSaved + "; manager references valid: " + managerReferencesValid + ".",
+                    bootstrap);
+                return;
+            }
+
             Selection.activeGameObject = bootstrap.gameObject;
-            Debug.Log("[KarachiSetup] City-life profile, traffic/pedestrian managers, day/night sky and audio source routing are configured. Assign original traffic/pedestrian prefabs and audio clips before expecting ambient agents or sound.");
+            Debug.Log("[KarachiSetup] City-life profile, traffic/pedestrian managers, day/night sky and audio source routing are configured and manager references are verified in Karachi_Main. Assign original traffic/pedestrian prefabs and audio clips before expecting ambient agents or sound.");
         }
 
         private static AudioSource EnsureAudioSource(Transform parent, string childName, bool loop)
