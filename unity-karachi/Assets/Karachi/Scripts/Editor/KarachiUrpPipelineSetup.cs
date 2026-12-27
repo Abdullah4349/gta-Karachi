@@ -236,6 +236,7 @@ namespace Karachi.Editor
                     shaderName.IndexOf("Cutout", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool transparent = mode >= 1.5f ||
                     (shaderName.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0 && !cutout);
+                float blendMode = transparent && mode >= 2.5f ? 1f : 0f;
                 bool emissionEnabled = emissionMap != null || emissionColor.maxColorComponent > 0.001f;
 
                 material.shader = urpLit;
@@ -258,9 +259,10 @@ namespace Karachi.Editor
                 SetIfSupported(material, "_Cutoff", cutoff);
                 SetIfSupported(material, "_Cull", cull);
                 SetIfSupported(material, "_Surface", transparent ? 1f : 0f);
-                SetIfSupported(material, "_Blend", 0f);
+                SetIfSupported(material, "_Blend", blendMode);
                 SetIfSupported(material, "_AlphaClip", cutout ? 1f : 0f);
-                SetIfSupported(material, "_SrcBlend", transparent ? (float)BlendMode.SrcAlpha : (float)BlendMode.One);
+                SetIfSupported(material, "_SrcBlend", transparent && blendMode < 0.5f
+                    ? (float)BlendMode.SrcAlpha : (float)BlendMode.One);
                 SetIfSupported(material, "_DstBlend", transparent ? (float)BlendMode.OneMinusSrcAlpha : (float)BlendMode.Zero);
                 SetIfSupported(material, "_ZWrite", transparent ? 0f : 1f);
 
@@ -275,6 +277,7 @@ namespace Karachi.Editor
 
                 if (cutout) material.EnableKeyword("_ALPHATEST_ON");
                 if (transparent) material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                if (transparent && blendMode >= 0.5f) material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
                 if (emissionEnabled) material.EnableKeyword("_EMISSION");
                 if (metallicMap != null) material.EnableKeyword("_METALLICSPECGLOSSMAP");
                 if (normalMap != null) material.EnableKeyword("_NORMALMAP");
