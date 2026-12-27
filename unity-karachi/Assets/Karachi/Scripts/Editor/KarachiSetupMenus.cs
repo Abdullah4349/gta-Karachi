@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Karachi.AI;
 using Karachi.Audio;
