@@ -37,7 +37,11 @@ namespace Karachi.GeoOsm
             var dir = Direction;
             var left = new Vector3(-dir.z, 0f, dir.x); // Left of travel in Unity (+Y up)
             float laneWidth = Mathf.Clamp(width / Mathf.Max(2, lanes), 2.8f, 4.0f);
-            float baseOffset = oneway ? 0f : laneWidth * (0.5f + laneIndex);
+            // On one-way multi-lane roads, lane 0 is the left-hand travel lane and
+            // higher indices move progressively to the right for safe overtaking.
+            float baseOffset = oneway
+                ? ((Mathf.Max(1, lanes) - 1) * 0.5f - Mathf.Clamp(laneIndex, 0, Mathf.Max(0, lanes - 1))) * laneWidth
+                : laneWidth * (0.5f + laneIndex);
             return left * baseOffset;
         }
     }
