@@ -10,7 +10,8 @@ namespace Karachi.Buildings
     /// </summary>
     public static class BuildingPolygonSanitizer
     {
-        private const float DuplicateEpsilonSq = 0.0001f;
+        // Keep sub-5cm geographic edges when they carry real topology; WorldGeoScale is 0.20.
+        private const float DuplicateEpsilonSq = 0.000001f;
         private const float AreaEpsilon = 0.02f;
         private const float CollinearEpsilon = 0.001f;
 
