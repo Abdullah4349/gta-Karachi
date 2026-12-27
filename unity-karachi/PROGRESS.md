@@ -321,3 +321,12 @@ The user confirms that the ScriptableObject reference verification and `Karachi_
 **Validation policy:** per the user's instruction, Unity compilation, scene/Play Mode checks and platform builds are deferred until the end of the planned Stage 1 implementation pass. No Unity Editor or player build was run during this remote code change.
 
 **Next:** continue the remaining Stage 1 foundation tasks after another source/dependency review; keep the validated OSM sectors, building geometry and map data unchanged.
+
+
+### Phase 10 — Remove scene-wide runtime lookup (implemented)
+
+- Replaced the vehicle interaction component's repeated `FindAnyObjectByType` searches for the player and camera with references resolved through `GameBootstrap.Instance` and the bootstrap's serialized camera/player links.
+- Cached the references on the interaction component; it no longer searches the scene every frame or after entering/exiting a vehicle.
+- Vehicle entry prompts and interaction are disabled unless the central state service reports Playing.
+- Other runtime C# scripts inspected during this pass had no additional `FindObjectOfType`, `FindObjectsOfType`, `FindFirstObjectByType`, `FindAnyObjectByType` or `GameObject.Find` calls identified. Editor-only scene tooling is outside this runtime lookup cleanup.
+- Unity validation remains deferred until the end of Stage 1, as requested.

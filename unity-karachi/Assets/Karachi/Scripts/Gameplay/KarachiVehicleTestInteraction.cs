@@ -1,3 +1,4 @@
+using Karachi.Core;
 using Karachi.Vehicles;
 using UnityEngine;
 
@@ -17,9 +18,11 @@ namespace Karachi.Gameplay
 
         public bool showPrompt = true;
 
+        [Header("Scene References")]
+        [SerializeField] private PlayerController _player;
+        [SerializeField] private KarachiCameraRig _cameraRig;
+
         private KarachiVehicleController _vehicle;
-        private PlayerController _player;
-        private KarachiCameraRig _cameraRig;
 
         private void Awake()
         {
@@ -28,21 +31,12 @@ namespace Karachi.Gameplay
 
         private void Update()
         {
-            if (_vehicle == null)
-            {
+            if (!GameStateService.IsGameplayActive || _vehicle == null)
                 return;
-            }
 
-            // Keep the reference after entering: PlayerController disables its own GameObject.
+            ResolveSceneReferences();
             if (_player == null)
-            {
-                _player = FindAnyObjectByType<PlayerController>();
-            }
-
-            if (_player == null)
-            {
                 return;
-            }
 
             bool playerIsDrivingThisVehicle = _player.CurrentVehicle == _vehicle;
 
@@ -52,11 +46,7 @@ namespace Karachi.Gameplay
                 {
                     _player.ExitVehicle();
 
-                    if (_cameraRig == null)
-                    {
-                        _cameraRig = FindAnyObjectByType<KarachiCameraRig>();
-                    }
-
+                    ResolveSceneReferences();
                     if (_cameraRig != null)
                     {
                         _cameraRig.SetTarget(_player.transform);
@@ -77,11 +67,6 @@ namespace Karachi.Gameplay
                 return;
             }
 
-            if (_cameraRig == null)
-            {
-                _cameraRig = FindAnyObjectByType<KarachiCameraRig>();
-            }
-
             _player.EnterVehicle(_vehicle);
 
             if (_cameraRig != null)
@@ -90,9 +75,25 @@ namespace Karachi.Gameplay
             }
         }
 
+        private void ResolveSceneReferences()
+        {
+            if (_player != null && _cameraRig != null)
+                return;
+
+            GameBootstrap bootstrap = GameBootstrap.Instance;
+            if (bootstrap == null)
+                return;
+
+            if (_player == null)
+                _player = bootstrap.playerController;
+
+            if (_cameraRig == null && bootstrap.mainCamera != null)
+                _cameraRig = bootstrap.mainCamera.GetComponent<KarachiCameraRig>();
+        }
+
         private void OnGUI()
         {
-            if (!showPrompt || _player == null)
+            if (!GameStateService.IsGameplayActive || !showPrompt || _player == null)
             {
                 return;
             }
