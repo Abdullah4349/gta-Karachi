@@ -24,6 +24,7 @@ namespace Karachi.Gameplay
         public TrafficManager trafficManager;
         public PedestrianManager pedestrianManager;
         public KarachiAudioManager audioManager;
+        public KarachiNavMeshStreamer navMeshStreamer;
         public Camera mainCamera;
 
         public static GameBootstrap Instance { get; private set; }
@@ -47,6 +48,7 @@ namespace Karachi.Gameplay
             if (trafficManager == null) trafficManager = GetComponent<TrafficManager>();
             if (pedestrianManager == null) pedestrianManager = GetComponent<PedestrianManager>();
             if (audioManager == null) audioManager = GetComponent<KarachiAudioManager>();
+            if (navMeshStreamer == null) navMeshStreamer = GetComponent<KarachiNavMeshStreamer>();
             GameStateService.StateChanged += RelayGameModeChanged;
             GameStateService.BeginLoading();
             KarachiInputService.Initialize();
@@ -94,6 +96,11 @@ if (Application.isEditor || Debug.isDebugBuild)
                 trafficManager.Configure(worldStreamer, playerController != null ? playerController.transform : null, skyController);
             if (pedestrianManager != null)
                 pedestrianManager.Configure(playerController != null ? playerController.transform : null, skyController);
+            if (navMeshStreamer != null)
+                navMeshStreamer.Configure(
+                    playerController != null ? playerController.transform : null,
+                    worldStreamer,
+                    pedestrianManager != null ? pedestrianManager.profile : null);
 
             // Karachi_Main is the free-roam entry scene. It enters Playing only
             // after its serialized scene references have been wired.
