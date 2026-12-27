@@ -9,7 +9,7 @@ namespace Karachi.Gameplay
     /// </summary>
     public sealed class KarachiCameraRig : MonoBehaviour
     {
-        private enum PausePage { Main, Settings, Credits }
+        private enum PausePage { Main, Settings, Controls, Credits }
 
         [Header("Target")]
         public Transform target;
@@ -41,6 +41,7 @@ namespace Karachi.Gameplay
         private PausePage _pausePage;
         private float _masterVolume = 1f;
         private bool _fullscreen;
+        private Vector2 _controlsScroll;
 
         private const string SensitivityPref = "Karachi.CameraSensitivity";
         private const string InvertYPref = "Karachi.InvertMouseY";
@@ -87,7 +88,7 @@ namespace Karachi.Gameplay
 
         private void LateUpdate()
         {
-            if (Input.GetKeyDown(pauseKey))
+            if (!KarachiInputService.IsRebinding && KarachiInputService.PausePressedThisFrame)
             {
                 if (!IsPaused)
                 {
@@ -106,12 +107,12 @@ namespace Karachi.Gameplay
 
             if (IsPaused) return;
 
-            if (Input.GetKeyDown(controlsToggleKey))
+            if (KarachiInputService.ControlsTogglePressedThisFrame)
             {
                 _showControls = !_showControls;
             }
 
-            if (Input.GetKeyDown(cameraCycleKey))
+            if (KarachiInputService.CameraCyclePressedThisFrame)
             {
                 CyclePreset();
             }
@@ -138,8 +139,9 @@ namespace Karachi.Gameplay
             // When the application temporarily loses focus, smoothly return to the target heading.
             if (Cursor.lockState == CursorLockMode.Locked)
             {
-                _yaw += Input.GetAxisRaw("Mouse X") * 3.2f * mouseSensitivity;
-                float dy = Input.GetAxisRaw("Mouse Y") * 2.4f * mouseSensitivity * (invertY ? 1f : -1f);
+                Vector2 mouseDelta = KarachiInputService.MouseLook;
+                _yaw += mouseDelta.x * 0.32f * mouseSensitivity;
+                float dy = mouseDelta.y * 0.32f * mouseSensitivity * (invertY ? 1f : -1f);
                 _pitch = Mathf.Clamp(_pitch + dy, -5f, 55f);
             }
             else
@@ -151,6 +153,14 @@ namespace Karachi.Gameplay
                     Mathf.Max(0.02f, yawSmoothTime),
                     Mathf.Infinity,
                     dt);
+            }
+
+            Vector2 stickLook = KarachiInputService.GamepadLook;
+            if (stickLook.sqrMagnitude > 0.0001f)
+            {
+                _yaw += stickLook.x * 120f * mouseSensitivity * dt;
+                float stickPitch = stickLook.y * 120f * mouseSensitivity * dt * (invertY ? 1f : -1f);
+                _pitch = Mathf.Clamp(_pitch + stickPitch, -5f, 55f);
             }
 
             (float dist, float height, float lookUp) = preset switch
@@ -320,6 +330,9 @@ namespace Karachi.Gameplay
                 if (GUI.Button(new Rect(65f * scale, y, contentWidth - 130f * scale, 48f * scale), "SETTINGS", button))
                     _pausePage = PausePage.Settings;
                 y += 62f * scale;
+                if (GUI.Button(new Rect(65f * scale, y, contentWidth - 130f * scale, 48f * scale), "CONTROLS / REBIND", button))
+                    _pausePage = PausePage.Controls;
+                y += 62f * scale;
                 if (GUI.Button(new Rect(65f * scale, y, contentWidth - 130f * scale, 48f * scale), "CREDITS", button))
                     _pausePage = PausePage.Credits;
                 y += 62f * scale;
@@ -373,6 +386,45 @@ namespace Karachi.Gameplay
                     _pausePage = PausePage.Main;
                 }
             }
+            else if (_pausePage == PausePage.Controls)
+            {
+                GUI.Label(new Rect(0f, 48f * scale, contentWidth, 26f * scale), "CONTROLS / REBIND", subtitle);
+
+                float scrollWidth = contentWidth - 36f * scale;
+                Rect scrollRect = new Rect(18f * scale, 82f * scale, scrollWidth, 296f * scale);
+                Rect contentRect = new Rect(0f, 0f, scrollWidth - 22f * scale, 520f * scale);
+                _controlsScroll = GUI.BeginScrollView(scrollRect, _controlsScroll, contentRect);
+
+                float rowY = 0f;
+                DrawRebindRow("Move forward", "MoveUp", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Move backward", "MoveDown", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Move left", "MoveLeft", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Move right", "MoveRight", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Jump", "Jump", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Sprint", "Sprint", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Enter / exit vehicle", "Interact", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Pause", "Pause", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Change camera", "CameraCycle", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Handbrake", "Handbrake", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Boost", "Boost", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Horn", "Horn", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Recover vehicle", "FlipRecover", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Fire", "Fire", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Reload", "Reload", 0, label, button, scale, contentRect.width, ref rowY);
+
+                GUI.EndScrollView();
+
+                string rebindStatus = KarachiInputService.IsRebinding
+                    ? "Waiting for input. Press Escape to cancel."
+                    : KarachiInputService.LastRebindMessage;
+                GUI.Label(new Rect(18f * scale, 384f * scale, contentWidth - 36f * scale, 24f * scale), rebindStatus, subtitle);
+
+                if (GUI.Button(new Rect(65f * scale, 414f * scale, contentWidth - 130f * scale, 38f * scale), "BACK", button))
+                {
+                    _controlsScroll = Vector2.zero;
+                    _pausePage = PausePage.Main;
+                }
+            }
             else
             {
                 GUI.Label(new Rect(0f, 48f * scale, contentWidth, 26f * scale), "CREDITS", subtitle);
@@ -395,6 +447,43 @@ namespace Karachi.Gameplay
 
             GUI.EndGroup();
             GUI.color = previous;
+        }
+
+        private static void DrawRebindRow(
+            string labelText,
+            string actionName,
+            int bindingIndex,
+            GUIStyle labelStyle,
+            GUIStyle buttonStyle,
+            float scale,
+            float contentWidth,
+            ref float y)
+        {
+            float labelWidth = contentWidth * 0.42f;
+            float rowHeight = 28f * scale;
+            GUI.Label(new Rect(0f, y, labelWidth - 6f * scale, rowHeight), labelText, labelStyle);
+
+            bool previousEnabled = GUI.enabled;
+            GUI.enabled = previousEnabled && !KarachiInputService.IsRebinding;
+            string display = KarachiInputService.GetBindingDisplayString(actionName, bindingIndex);
+            float resetWidth = 52f * scale;
+            float rebindWidth = contentWidth - labelWidth - resetWidth - 4f * scale;
+            if (GUI.Button(
+                new Rect(labelWidth, y, rebindWidth, rowHeight),
+                display + "  /  REBIND",
+                buttonStyle))
+            {
+                KarachiInputService.BeginRebinding(actionName, bindingIndex);
+            }
+            if (GUI.Button(
+                new Rect(labelWidth + rebindWidth + 4f * scale, y, resetWidth, rowHeight),
+                "RESET",
+                buttonStyle))
+            {
+                KarachiInputService.ResetBinding(actionName, bindingIndex);
+            }
+            GUI.enabled = previousEnabled;
+            y += 32f * scale;
         }
 
         private void QuitGame()
@@ -447,9 +536,9 @@ namespace Karachi.Gameplay
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "ON FOOT", section);
             y += lineHeight;
             DrawControlLine(line, scale, ref y, "W A S D / Arrows", "Move");
-            DrawControlLine(line, scale, ref y, "Left Shift", "Sprint");
-            DrawControlLine(line, scale, ref y, "Space", "Jump");
-            DrawControlLine(line, scale, ref y, "E", "Enter / exit nearby vehicle");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Sprint"), "Sprint");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Jump"), "Jump");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Interact"), "Enter / exit nearby vehicle");
 
             y += 4f * scale;
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "DRIVING", section);

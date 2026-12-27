@@ -92,10 +92,11 @@ namespace Karachi.Gameplay
         {
             if (!GameStateService.IsGameplayActive || InVehicle || !_cc.enabled) return;
 
-            float moveX = _virtualActive ? _virtualInput.moveX : Input.GetAxisRaw("Horizontal");
-            float moveZ = _virtualActive ? _virtualInput.moveY : Input.GetAxisRaw("Vertical");
-            bool sprint = _virtualActive ? _virtualInput.sprint : Input.GetKey(KeyCode.LeftShift);
-            bool jump = _virtualActive ? _virtualInput.jump : Input.GetKeyDown(KeyCode.Space);
+            Vector2 keyboardAndGamepadMove = KarachiInputService.Move;
+            float moveX = _virtualActive ? _virtualInput.moveX : keyboardAndGamepadMove.x;
+            float moveZ = _virtualActive ? _virtualInput.moveY : keyboardAndGamepadMove.y;
+            bool sprint = _virtualActive ? _virtualInput.sprint : KarachiInputService.SprintHeld;
+            bool jump = _virtualActive ? _virtualInput.jump : KarachiInputService.JumpPressedThisFrame;
 
             Vector3 camFwd = cameraTransform != null ? cameraTransform.forward : Vector3.forward;
             camFwd.y = 0f;

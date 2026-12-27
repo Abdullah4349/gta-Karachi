@@ -1,4 +1,5 @@
 using Karachi.Core;
+using Karachi.Core;
 using Karachi.Vehicles;
 using UnityEngine;
 
@@ -42,7 +43,7 @@ namespace Karachi.Gameplay
 
             if (playerIsDrivingThisVehicle)
             {
-                if (Input.GetKeyDown(KeyCode.E))
+                if (KarachiInputService.InteractPressedThisFrame)
                 {
                     _player.ExitVehicle();
 
@@ -62,7 +63,7 @@ namespace Karachi.Gameplay
             }
 
             float distance = Vector3.Distance(_player.transform.position, transform.position);
-            if (distance > interactionDistance || !Input.GetKeyDown(KeyCode.E))
+            if (distance > interactionDistance || !KarachiInputService.InteractPressedThisFrame)
             {
                 return;
             }

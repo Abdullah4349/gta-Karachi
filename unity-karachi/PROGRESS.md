@@ -330,3 +330,16 @@ The user confirms that the ScriptableObject reference verification and `Karachi_
 - Vehicle entry prompts and interaction are disabled unless the central state service reports Playing.
 - Other runtime C# scripts inspected during this pass had no additional `FindObjectOfType`, `FindObjectsOfType`, `FindFirstObjectByType`, `FindAnyObjectByType` or `GameObject.Find` calls identified. Editor-only scene tooling is outside this runtime lookup cleanup.
 - Unity validation remains deferred until the end of Stage 1, as requested.
+
+
+### Phase 11 — Gameplay Input System action map and rebinding (implemented; end-of-stage validation deferred)
+
+- Added a runtime-created `Gameplay` Input Action Map for keyboard, mouse and gamepad movement, looking, jumping, sprinting, interaction, pause, camera switching and vehicle controls.
+- Added interactive rebinding for primary bindings, Escape cancellation, a visible per-binding RESET control, and persistence by stable action name and binding index. This avoids relying on transient GUIDs generated when the runtime action asset is reconstructed.
+- Connected Fire and Reload actions to `WeaponSystem` when an aim Camera is assigned. Touch/UI callers can continue using the existing `TryFire(Ray)` and `StartReload()` methods.
+- Migrated the camera rig, on-foot player controller, vehicle input adapter and vehicle enter/exit interaction away from legacy `Input.GetKey` / `Input.GetAxis` polling.
+- Added a scrollable **Controls / Rebind** page to the pause menu. It displays current primary bindings and allows them to be changed.
+- Kept mobile virtual-touch controls unchanged. They continue to provide `VirtualInputState` to the player and vehicle adapter.
+- Bootstrap initializes the shared action map and saves/disposes it on application pause, quit and scene teardown. The existing Legacy Input Manager settings and `activeInputHandler: Both` are deliberately retained as a compatibility fallback during the final validation pass.
+- Unity documents code-created `InputActionAsset` / `InputActionMap` objects and action bindings: https://docs.unity.cn/Packages/com.unity.inputsystem%401.11/api/UnityEngine.InputSystem.InputActionAsset.html and https://docs.unity.cn/Packages/com.unity.inputsystem%401.11/manual/Actions.html
+- Unity compilation, keyboard/gamepad checks, mouse-look feel, binding persistence, and Android touch/device checks are deferred until the end of Stage 1, as requested.

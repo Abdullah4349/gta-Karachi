@@ -40,6 +40,7 @@ namespace Karachi.Gameplay
             Instance = this;
             GameStateService.StateChanged += RelayGameModeChanged;
             GameStateService.BeginLoading();
+            KarachiInputService.Initialize();
 
             if (playerController == null && worldStreamer != null && worldStreamer.playerTransform != null)
                 playerController = worldStreamer.playerTransform.GetComponent<PlayerController>();
@@ -81,12 +82,15 @@ namespace Karachi.Gameplay
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) SaveProgress();
+            if (!paused) return;
+            SaveProgress();
+            KarachiInputService.SaveBindingOverrides();
         }
 
         private void OnApplicationQuit()
         {
             SaveProgress();
+            KarachiInputService.SaveBindingOverrides();
         }
 
         private void OnDestroy()
@@ -95,6 +99,7 @@ namespace Karachi.Gameplay
             if (Instance == this)
             {
                 SaveProgress();
+                KarachiInputService.Shutdown();
                 Instance = null;
             }
         }
