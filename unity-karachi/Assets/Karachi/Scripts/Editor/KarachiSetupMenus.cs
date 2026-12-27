@@ -616,7 +616,11 @@ namespace Karachi.Editor
             Directory.CreateDirectory(sectorsOutput);
 
             foreach (string oldFile in Directory.GetFiles(sectorsOutput, "*.json"))
+            {
                 File.Delete(oldFile);
+                if (File.Exists(oldFile + ".meta"))
+                    File.Delete(oldFile + ".meta");
+            }
 
             File.Copy(manifestPath, Path.Combine(RuntimeFolder, "manifest.json"), true);
             int written = 0;
