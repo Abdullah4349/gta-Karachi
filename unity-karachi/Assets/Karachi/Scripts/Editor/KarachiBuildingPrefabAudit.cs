@@ -128,16 +128,14 @@ namespace Karachi.Editor
                     }
                     else if (hasRenderBounds)
                     {
+                        bool prefabPassed = true;
                         float mismatch = MaxBoundsDifference(renderBounds, collisionBounds);
                         if (mismatch > BoundsTolerance)
                         {
                             errors++;
+                            prefabPassed = false;
                             Debug.LogError("[Karachi Building Prefab Audit] Possible invisible-wall or missing-collision mismatch in " +
                                 path + ". Max bounds delta: " + mismatch.ToString("0.000") + " units.");
-                        }
-                        else
-                        {
-                            passed++;
                         }
 
                         double largestArea = Math.Max(renderSurfaceArea, collisionSurfaceArea);
@@ -147,6 +145,7 @@ namespace Karachi.Editor
                         if (relativeAreaDelta > SurfaceAreaRelativeTolerance)
                         {
                             errors++;
+                            prefabPassed = false;
                             surfaceAreaMismatches++;
                             Debug.LogError("[Karachi Building Prefab Audit] Render/collision surface-area mismatch in " +
                                 path + ". Render: " + renderSurfaceArea.ToString("0.00") +
@@ -154,6 +153,7 @@ namespace Karachi.Editor
                                 " m², relative delta: " + (relativeAreaDelta * 100d).ToString("0.00") +
                                 "%. This can indicate incomplete wall/roof collision or extra invisible collision faces.");
                         }
+                        if (prefabPassed) passed++;
                     }
                     else
                     {
