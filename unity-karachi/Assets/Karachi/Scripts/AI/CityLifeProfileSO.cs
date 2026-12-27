@@ -17,6 +17,10 @@ namespace Karachi.AI
         [Min(0.1f)] public float trafficBraking = 14f;
         [Min(0.1f)] public float trafficTurnRate = 130f;
         [Min(0.1f)] public float trafficObstacleRadius = 0.85f;
+        [Range(0.1f, 2f)] public float trafficFollowingTimeSeconds = 0.85f;
+        [Min(1f)] public float trafficMinimumFollowingGap = 3.2f;
+        [Range(0.1f, 2f)] public float trafficLookAheadSpeedFactor = 0.55f;
+        [Range(0f, 1f)] public float trafficStraightRouteBias = 0.72f;
 
         [Header("Pedestrian Budgets")]
         [Min(0)] public int desktopPedestrians = 36;
@@ -40,6 +44,10 @@ namespace Karachi.AI
         private void OnValidate()
         {
             trafficRoadSectorRadius = Mathf.Clamp(trafficRoadSectorRadius, 0, 3);
+            trafficFollowingTimeSeconds = Mathf.Clamp(trafficFollowingTimeSeconds, 0.1f, 2f);
+            trafficMinimumFollowingGap = Mathf.Max(1f, trafficMinimumFollowingGap);
+            trafficLookAheadSpeedFactor = Mathf.Clamp(trafficLookAheadSpeedFactor, 0.1f, 2f);
+            trafficStraightRouteBias = Mathf.Clamp01(trafficStraightRouteBias);
             trafficDespawnRadius = Mathf.Max(trafficSpawnRadius + 10f, trafficDespawnRadius);
             pedestrianDespawnRadius = Mathf.Max(pedestrianSpawnRadius + 10f, pedestrianDespawnRadius);
             pedestrianRepathMaxSeconds = Mathf.Max(pedestrianRepathMinSeconds, pedestrianRepathMaxSeconds);
