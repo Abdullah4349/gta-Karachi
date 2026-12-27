@@ -11,10 +11,11 @@ namespace Karachi.Gameplay
     public sealed class PlayerController : MonoBehaviour
     {
         public Transform cameraTransform;
-        public float walkSpeed = 4.6f;
-        public float sprintSpeed = 7.4f;
-        public float jumpHeight = 1.35f;
-        public float gravity = -19.6f;
+        public PlayerMovementProfileSO movementProfile;
+        [HideInInspector] public float walkSpeed = 4.6f;
+        [HideInInspector] public float sprintSpeed = 7.4f;
+        [HideInInspector] public float jumpHeight = 1.35f;
+        [HideInInspector] public float gravity = -19.6f;
         public float health = 100f;
         public float armor = 0f;
         public float stamina = 100f;
@@ -25,8 +26,10 @@ namespace Karachi.Gameplay
 
         private CharacterController _cc;
         private float _verticalVel;
+        private Vector3 _horizontalVelocity;
         private bool _virtualActive;
         private bool _virtualInteractPressed;
+        private bool _virtualJumpPressed;
         private VirtualInputState _virtualInput;
 
         private void Awake()
@@ -36,8 +39,13 @@ namespace Karachi.Gameplay
 
         public void SetVirtualInput(VirtualInputState state, bool active)
         {
-            if (active && GameStateService.IsGameplayActive && state.interact && !_virtualInput.interact)
-                _virtualInteractPressed = true;
+            if (active && GameStateService.IsGameplayActive)
+            {
+                if (state.interact && !_virtualInput.interact)
+                    _virtualInteractPressed = true;
+                if (state.jump && !_virtualInput.jump)
+                    _virtualJumpPressed = true;
+            }
 
             _virtualInput = state;
             _virtualActive = active;
@@ -50,6 +58,13 @@ namespace Karachi.Gameplay
             return pressed;
         }
 
+        private bool ConsumeVirtualJumpPressed()
+        {
+            bool pressed = _virtualJumpPressed;
+            _virtualJumpPressed = false;
+            return pressed;
+        }
+
         public void EnterVehicle(KarachiVehicleController v)
         {
             if (v == null) return;
@@ -57,6 +72,8 @@ namespace Karachi.Gameplay
             CurrentBoat = null;
             KarachiInputService.SetContext(KarachiInputContext.Driving);
             v.isPlayerDriven = true;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVel = 0f;
             _cc.enabled = false;
             transform.SetParent(v.transform);
             transform.localPosition = new Vector3(0f, 0.7f, 0f);
@@ -70,6 +87,8 @@ namespace Karachi.Gameplay
             CurrentVehicle = null;
             KarachiInputService.SetContext(KarachiInputContext.Boat);
             boat.isPlayerDriven = true;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVel = 0f;
             _cc.enabled = false;
             transform.SetParent(boat.transform);
             transform.localPosition = new Vector3(0f, 0.72f, 0f);
@@ -89,6 +108,8 @@ namespace Karachi.Gameplay
             if (src != null) transform.position = src.position - src.right * 2.1f + Vector3.up * 0.5f;
             gameObject.SetActive(true);
             _cc.enabled = true;
+            _horizontalVelocity = Vector3.zero;
+            _verticalVel = 0f;
         }
 
         public void ApplyDamage(float amount)
@@ -110,36 +131,66 @@ namespace Karachi.Gameplay
             float moveX = _virtualActive ? _virtualInput.moveX : keyboardAndGamepadMove.x;
             float moveZ = _virtualActive ? _virtualInput.moveY : keyboardAndGamepadMove.y;
             bool sprint = _virtualActive ? _virtualInput.sprint : KarachiInputService.SprintHeld;
-            bool jump = _virtualActive ? _virtualInput.jump : KarachiInputService.JumpPressedThisFrame;
+            bool jumpPressed = _virtualActive
+                ? ConsumeVirtualJumpPressed()
+                : KarachiInputService.JumpPressedThisFrame;
 
             Vector3 camFwd = cameraTransform != null ? cameraTransform.forward : Vector3.forward;
             camFwd.y = 0f;
+            if (camFwd.sqrMagnitude < 0.001f) camFwd = Vector3.forward;
             camFwd.Normalize();
             Vector3 camRight = new Vector3(camFwd.z, 0f, -camFwd.x);
-            Vector3 wishDir = (camFwd * moveZ + camRight * moveX);
+            Vector3 wishDir = camFwd * moveZ + camRight * moveX;
             if (wishDir.sqrMagnitude > 1f) wishDir.Normalize();
 
-            bool canSprint = sprint && wishDir.sqrMagnitude > 0.1f && stamina > 5f;
-            float speed = canSprint ? sprintSpeed : walkSpeed;
-            stamina = Mathf.Clamp(stamina + (canSprint ? -22f : 16f) * Time.deltaTime, 0f, 100f);
+            float configuredWalkSpeed = movementProfile != null ? movementProfile.walkSpeed : walkSpeed;
+            float configuredSprintSpeed = movementProfile != null ? movementProfile.sprintSpeed : sprintSpeed;
+            float configuredJumpHeight = movementProfile != null ? movementProfile.jumpHeight : jumpHeight;
+            float configuredGravity = movementProfile != null ? movementProfile.gravity : gravity;
+            float acceleration = movementProfile != null ? movementProfile.groundAcceleration : 22f;
+            float deceleration = movementProfile != null ? movementProfile.groundDeceleration : 28f;
+            float airControl = movementProfile != null ? movementProfile.airControl : 0.28f;
+            float rotationSpeed = movementProfile != null ? movementProfile.rotationDegreesPerSecond : 540f;
+            float staminaDrain = movementProfile != null ? movementProfile.sprintDrainPerSecond : 22f;
+            float staminaRecovery = movementProfile != null ? movementProfile.recoveryPerSecond : 16f;
+            float minimumStamina = movementProfile != null ? movementProfile.minimumSprintStamina : 5f;
+            float groundedStickForce = movementProfile != null ? movementProfile.groundedStickForce : 2f;
+
+            bool canSprint = sprint && wishDir.sqrMagnitude > 0.1f && stamina > minimumStamina;
+            float targetSpeed = canSprint ? configuredSprintSpeed : configuredWalkSpeed;
+            Vector3 targetHorizontalVelocity = wishDir * targetSpeed;
+            bool grounded = _cc.isGrounded;
+            float controlScale = grounded ? 1f : airControl;
+            float response = wishDir.sqrMagnitude > 0.02f ? acceleration : deceleration;
+            _horizontalVelocity = Vector3.MoveTowards(
+                _horizontalVelocity,
+                targetHorizontalVelocity,
+                response * controlScale * Time.deltaTime);
+
+            stamina = Mathf.Clamp(
+                stamina + (canSprint ? -staminaDrain : staminaRecovery) * Time.deltaTime,
+                0f, 100f);
 
             if (wishDir.sqrMagnitude > 0.02f)
             {
                 Quaternion targetRot = Quaternion.LookRotation(wishDir, Vector3.up);
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, 540f * Time.deltaTime);
+                transform.rotation = Quaternion.RotateTowards(
+                    transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
             }
 
-            if (_cc.isGrounded)
+            if (grounded)
             {
-                _verticalVel = jump ? Mathf.Sqrt(jumpHeight * -2f * gravity) : -2f;
+                _verticalVel = jumpPressed
+                    ? Mathf.Sqrt(configuredJumpHeight * -2f * configuredGravity)
+                    : -groundedStickForce;
             }
             else
             {
-                _verticalVel += gravity * Time.deltaTime;
+                _verticalVel += configuredGravity * Time.deltaTime;
             }
 
-            Vector3 vel = wishDir * speed + Vector3.up * _verticalVel;
-            _cc.Move(vel * Time.deltaTime);
+            Vector3 velocity = _horizontalVelocity + Vector3.up * _verticalVel;
+            _cc.Move(velocity * Time.deltaTime);
         }
     }
 }
