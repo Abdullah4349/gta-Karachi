@@ -1,5 +1,6 @@
 using Karachi.Core;
 using Karachi.Gameplay;
+using Karachi.GeoOsm;
 using Karachi.Vehicles;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -37,12 +38,20 @@ namespace Karachi.Editor
             }
 
             PlayerController player = Object.FindAnyObjectByType<PlayerController>();
-            Vector3 spawnPosition = player != null
-                ? player.transform.position + player.transform.forward * 7f + Vector3.up * 0.6f
-                : new Vector3(0f, 0.6f, 0f);
-            Quaternion spawnRotation = player != null
-                ? Quaternion.LookRotation(player.transform.forward, Vector3.up)
-                : Quaternion.identity;
+            Vector3 spawnPosition;
+            Quaternion spawnRotation;
+            if (player != null && KarachiCoastalData.IsPointInCoastalWater(
+                player.transform.position.x, player.transform.position.z, 2f))
+            {
+                spawnPosition = player.transform.position + player.transform.forward * 7f + Vector3.up * 0.6f;
+                spawnRotation = Quaternion.LookRotation(player.transform.forward, Vector3.up);
+            }
+            else
+            {
+                // Boat Basin / Karachi Harbour is a known water-mask polygon, not a guessed land spawn.
+                spawnPosition = GeoProjection.Wgs84ToUnity(24.82, 66.97, 0.6f);
+                spawnRotation = Quaternion.Euler(0f, 90f, 0f);
+            }
 
             GameObject boatObject = PrefabUtility.InstantiatePrefab(prefab, SceneManager.GetActiveScene()) as GameObject;
             if (boatObject == null)
@@ -91,7 +100,7 @@ namespace Karachi.Editor
             EditorSceneManager.MarkSceneDirty(boatObject.scene);
             EditorSceneManager.SaveScene(boatObject.scene);
             Selection.activeGameObject = boatObject;
-            Debug.Log("[KarachiBoatTestSetup] Generated custom-mesh harbour boat with buoyancy, Boat input context and touch/keyboard boarding. It must be placed in coastal water to move.");
+            Debug.Log("[KarachiBoatTestSetup] Generated custom-mesh harbour boat with buoyancy, Boat input context and touch/keyboard boarding. Spawned in the water mask near the player or at Karachi Harbour (24.82, 66.97).");
         }
 
         private static VehicleProfileSO FindBoatProfile()
