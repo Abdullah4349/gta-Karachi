@@ -287,3 +287,12 @@ The user confirms that `Karachi_Main` opens and enters Play Mode successfully wi
 The user reports **zero Unity Console compile errors** after pulling the Stage 1 legacy content cleanup changes.
 
 **Verification boundary:** compile errors are clear according to the user's local Editor check. The one-time city database reserialization menu, ScriptableObject reference verification, missing-script check, and `Karachi_Main` Play Mode regression test are still pending. Do not mark Phase 8 fully validated until those checks are reported.
+
+
+### Phase 8 final Editor validation — 2026-12-27
+
+The user confirms that the ScriptableObject reference verification and `Karachi_Main` Play Mode regression check both pass, with no errors or Missing Script warnings reported.
+
+**Verification boundary:** this is a user-reported local Unity Editor result. It clears the Phase 8 Editor validation gate, but does not establish Windows or Android standalone build success, device compatibility, sustained-session stability or measured performance. No additional code or asset changes are implied by this validation report.
+
+**Next Stage 1 work:** review and implement the next approved foundation task only after tracing current runtime dependencies. Preserve the validated scene, building geometry and 657-sector streaming setup.
