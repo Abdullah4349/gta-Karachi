@@ -12,7 +12,12 @@ namespace Karachi.AI
 
         private void Awake()
         {
-            if (wheels == null) return;
+            CacheBaseRotations();
+        }
+
+        private void CacheBaseRotations()
+        {
+            if (wheels == null) { _baseRotations = null; return; }
             _baseRotations = new Quaternion[wheels.Length];
             for (int i = 0; i < wheels.Length; i++)
                 _baseRotations[i] = wheels[i] != null ? wheels[i].localRotation : Quaternion.identity;
@@ -20,7 +25,10 @@ namespace Karachi.AI
 
         public void Advance(float speedMetersPerSecond, float deltaTime)
         {
-            if (wheels == null || _baseRotations == null || wheelRadius <= 0.001f) return;
+            if (wheels == null || wheelRadius <= 0.001f) return;
+            if (_baseRotations == null || _baseRotations.Length != wheels.Length)
+                CacheBaseRotations();
+            if (_baseRotations == null) return;
             float degrees = speedMetersPerSecond / wheelRadius * Mathf.Rad2Deg * deltaTime;
             Quaternion spin = Quaternion.AngleAxis(degrees, Vector3.right);
             for (int i = 0; i < wheels.Length; i++)
