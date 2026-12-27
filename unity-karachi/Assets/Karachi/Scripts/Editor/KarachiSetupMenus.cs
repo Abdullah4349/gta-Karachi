@@ -11,6 +11,7 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using Unity.AI.Navigation;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Karachi.WorldStreaming;
@@ -226,6 +227,24 @@ namespace Karachi.Editor
             if (bootstrap.audioManager == null)
                 bootstrap.audioManager = Undo.AddComponent<KarachiAudioManager>(bootstrap.gameObject);
 
+            NavMeshSurface navSurface = bootstrap.GetComponent<NavMeshSurface>();
+            if (navSurface == null)
+                navSurface = Undo.AddComponent<NavMeshSurface>(bootstrap.gameObject);
+            navSurface.collectObjects = CollectObjects.Volume;
+            navSurface.size = profile.desktopNavMeshVolume;
+            navSurface.center = Vector3.zero;
+            navSurface.layerMask = LayerMask.GetMask("Ground");
+            navSurface.useGeometry = NavMeshCollectGeometry.RenderMeshes;
+
+            if (bootstrap.navMeshStreamer == null)
+                bootstrap.navMeshStreamer = bootstrap.GetComponent<KarachiNavMeshStreamer>();
+            if (bootstrap.navMeshStreamer == null)
+                bootstrap.navMeshStreamer = Undo.AddComponent<KarachiNavMeshStreamer>(bootstrap.gameObject);
+            bootstrap.navMeshStreamer.playerTransform = bootstrap.playerController != null
+                ? bootstrap.playerController.transform : null;
+            bootstrap.navMeshStreamer.worldStreamer = bootstrap.worldStreamer;
+            bootstrap.navMeshStreamer.profile = profile;
+
             Light sun = GameObject.Find("Directional Light") != null
                 ? GameObject.Find("Directional Light").GetComponent<Light>()
                 : null;
@@ -271,6 +290,8 @@ namespace Karachi.Editor
             EditorUtility.SetDirty(bootstrap.pedestrianManager);
             EditorUtility.SetDirty(bootstrap.skyController);
             EditorUtility.SetDirty(bootstrap.audioManager);
+            EditorUtility.SetDirty(bootstrap.navMeshStreamer);
+            EditorUtility.SetDirty(navSurface);
             EditorSceneManager.MarkSceneDirty(bootstrap.gameObject.scene);
             AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(bootstrap.gameObject.scene);
