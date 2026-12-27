@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** bc4bdc168a78ce8fdfc33219c3fcc5fcc6a91396  
+**Audited HEAD:** 0e8c42a7e3c05fdb17a846c9f77698d3916178c5  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -19,7 +19,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
 | Stage 3 — Environment art and original assets | In progress — procedural Karachi facade detail pass implemented; visual review pending | Added facade frames, shopfront awnings, selective AC units and deterministic rooftop water-tank equipment; original hero assets and environment prop kits remain. |
 | Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
-| Stage 5 — Traffic, pedestrians, weather, audio and city life | Authorized; not started | Runtime connection, pooling, navigation, ambience and original audio remain. |
+| Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian systems and scene setup implemented; assets/NavMesh/audio validation pending | Needs original traffic/pedestrian prefabs, baked NavMesh, audio clips and local Play Mode verification. |
 | Stage 6 — Performance, platform QA and release hardening | Authorized; not started | Device profiling, optimization, Windows/Android builds and release checks remain. |
 
 ## All-stage implementation authorization
@@ -621,3 +621,39 @@ No Stage 2 or later work was started.
 **Validation boundary:** the Editor menu scripts will create the profile asset and Canvas/EventSystem when run locally. They have not been executed remotely. No player animation, vehicle model, camera collision, suspension travel, vehicle handling, touch usability or device behavior has been visually tested or measured. The generated mobile UI uses built-in UI Text/Image styling and is a functional control scaffold, not final shipping UI art.
 
 **Stage 4 status:** first implementation pass complete for movement/input/handling architecture; animation, vehicle archetype tuning, obstruction-safe exit placement and physical validation remain.
+
+
+### Phase 24 — Stage 5 city-life runtime and scene wiring (implemented remotely; content/Editor validation pending)
+
+**Traffic**
+- Replaced Transform-per-frame ambient traffic motion with kinematic Rigidbody movement on the fixed physics clock, interpolation and continuous-speculative collision detection.
+- Added forward obstacle braking with an explicit Buildings/Vehicles/Props/NPC mask fallback, profile-driven stopping distance, acceleration, braking and steering response.
+- Added next-edge selection that avoids immediate U-turns when alternatives exist.
+- TrafficManager now builds a bounded local road graph from road-only JSON arrays for the player's current sector window; it does not parse all 657 sectors or building arrays at startup.
+- Added local spawn-radius selection, mobile/desktop population budgets, density schedule updates and pool re-positioning when the player changes sector or agents move beyond the configured radius.
+
+**Pedestrians**
+- Added a NavMesh-backed pooled population path with mobile/desktop budgets, time/rain density scheduling, random NavMesh spawn sampling, wander behavior, threat response and distance-based repositioning.
+- The manager deliberately stays dormant when no pedestrian prefabs or valid nearby NavMesh are available; it logs a clear warning rather than spawning agents onto arbitrary geometry.
+
+**Configuration and bootstrap**
+- Added CityLifeProfileSO for traffic/pedestrian budgets, local graph radius, spawn/despawn radii, braking/turning, pedestrian speeds/repath intervals and density refresh.
+- GameBootstrap now configures the traffic and pedestrian managers with the world streamer, player and sky references, and routes player vehicle engine/horn events through an optional KarachiAudioManager.
+- Added an Editor menu to add/configure traffic, pedestrian, sky and audio manager components on the existing bootstrap object, create the CityLife profile asset, connect the scene directional light, create a moon light and prepare audio sources.
+
+**New Editor menu:** Tools > Karachi > Stage 5 > Setup City Life Systems.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/AI/CityLifeProfileSO.cs
+- Modified: Assets/Karachi/Scripts/AI/TrafficAndPedestrians.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs
+- Modified: PROGRESS.md.
+
+**Required content still missing:** no traffic vehicle prefabs, pedestrian character prefabs, baked NavMesh, original engine/horn/ambience clips or rain particle asset were committed in this phase. The managers and scene setup are ready to receive those assets, but they intentionally do not create placeholder traffic or pedestrians. Day/night sky and source routing are configured by the menu; actual audio remains silent until clips are assigned.
+
+**Runtime data caveat:** local traffic graph loading currently uses GeoJsonLoader's existing filesystem path under Application.dataPath. This works for the Editor project layout but is not yet a verified Android data-delivery path. Stage 6 must replace/abstract that provider for packaged builds before Android release.
+
+**Validation boundary:** no Unity compile, scene-menu execution, NavMesh bake, Play Mode traffic test, audio playback test or device profiling was performed remotely. After pulling, run the setup menu, assign original assets and bake a NavMesh in walkable street/footpath areas before testing city-life behavior.
+
+**Stage 5 status:** runtime architecture and scene setup implemented; original content assignment, NavMesh and audio authoring, and local validation remain.
