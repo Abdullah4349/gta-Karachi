@@ -18,6 +18,7 @@ namespace Karachi.Editor
         public static void AuditAllSectors()
         {
             string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { SectorPrefabFolder });
+            int sectorPrefabCount = 0;
             int passed = 0;
             int warnings = 0;
             int errors = 0;
@@ -28,6 +29,12 @@ namespace Karachi.Editor
             for (int i = 0; i < guids.Length; i++)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                string prefabName = System.IO.Path.GetFileNameWithoutExtension(path);
+                // KarachiStructures.prefab is a separate static landmark/bridge asset,
+                // not a streamed sector prefab. Do not apply the sector hierarchy contract to it.
+                if (!prefabName.StartsWith("Sector_", StringComparison.Ordinal))
+                    continue;
+                sectorPrefabCount++;
                 GameObject root = null;
                 try
                 {
@@ -57,8 +64,8 @@ namespace Karachi.Editor
                     {
                         MeshFilter filter = filters[f];
                         if (filter == null || filter.sharedMesh == null) continue;
-                        if (filter.transform.parent == null ||
-                            !filter.transform.parent.name.StartsWith("Palette_", StringComparison.Ordinal))
+                        if (filter.transform == null ||
+                            !filter.transform.name.StartsWith("Palette_", StringComparison.Ordinal))
                             continue;
 
                         MeshRenderer renderer = filter.GetComponent<MeshRenderer>();
@@ -190,7 +197,7 @@ namespace Karachi.Editor
             }
 
             EditorUtility.ClearProgressBar();
-            string summary = "Sector prefabs: " + guids.Length +
+            string summary = "Sector prefabs: " + sectorPrefabCount +
                 "\nPassed: " + passed +
                 "\nWarnings: " + warnings +
                 "\nErrors: " + errors +
