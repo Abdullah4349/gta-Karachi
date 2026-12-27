@@ -70,6 +70,21 @@ namespace Karachi.AI
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, look, turnSpeedDeg * Time.deltaTime);
             }
 
+            if (CurrentMode == PoliceTacticalMode.Roadblock && toTarget.sqrMagnitude < 25f)
+            {
+                CurrentSpeed = Mathf.MoveTowards(CurrentSpeed, 0f, acceleration * Time.deltaTime * 1.6f);
+                Vector3 playerForward = director.playerTransform.forward;
+                playerForward.y = 0f;
+                if (playerForward.sqrMagnitude > 0.01f)
+                {
+                    Vector3 acrossRoad = Vector3.Cross(Vector3.up, playerForward.normalized);
+                    Quaternion blockRotation = Quaternion.LookRotation(acrossRoad, Vector3.up);
+                    transform.rotation = Quaternion.RotateTowards(
+                        transform.rotation, blockRotation, turnSpeedDeg * Time.deltaTime);
+                }
+                return;
+            }
+
             float targetSpeed = target.shouldBrake ? 0f : tier.cruiserMaxSpeedMs * target.speedScale;
             CurrentSpeed = Mathf.MoveTowards(CurrentSpeed, targetSpeed, acceleration * Time.deltaTime);
             transform.position += transform.forward * (CurrentSpeed * Time.deltaTime);
