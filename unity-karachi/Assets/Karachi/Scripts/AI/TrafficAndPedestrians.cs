@@ -346,6 +346,9 @@ namespace Karachi.AI
                 Debug.LogWarning("[TrafficManager] No drivable OSM road edges were found in the local sector window.", this);
             SpawnPoolIfNeeded();
             ReassignPoolToGraph();
+            float time = skyController != null ? skyController.timeOfDay : 12f;
+            bool raining = skyController != null && skyController.IsRaining;
+            RefreshDensity(time, raining);
         }
 
         private void WarnMissingManifest()
