@@ -175,31 +175,40 @@ namespace Karachi.Core
     {
         public static string ToKey(this VehicleId id) => id switch
         {
-            VehicleId.Mehran => "mehran",
-            VehicleId.Alto => "alto",
-            VehicleId.Corolla => "corolla",
-            VehicleId.Civic => "civic",
-            VehicleId.Cd70 => "cd70",
-            VehicleId.Yamaha => "yamaha",
-            VehicleId.Bus => "bus",
-            VehicleId.Qingqi => "qingqi",
-            VehicleId.Boat => "boat",
-            _ => "mehran"
+            VehicleId.Mehran => "khyber_800",
+            VehicleId.Alto => "saddar_kei",
+            VehicleId.Corolla => "indus_classic",
+            VehicleId.Civic => "clifton_rs",
+            VehicleId.Cd70 => "commuter_70",
+            VehicleId.Yamaha => "street_125",
+            VehicleId.Bus => "w11_coach",
+            VehicleId.Qingqi => "three_wheel_rickshaw",
+            VehicleId.Boat => "harbour_speedboat",
+            _ => "khyber_800"
         };
 
         public static bool TryParseVehicleId(string raw, out VehicleId id)
         {
             switch ((raw ?? string.Empty).ToLowerInvariant())
             {
-                case "mehran": id = VehicleId.Mehran; return true;
-                case "alto": id = VehicleId.Alto; return true;
-                case "corolla": id = VehicleId.Corolla; return true;
-                case "civic": id = VehicleId.Civic; return true;
-                case "cd70": id = VehicleId.Cd70; return true;
-                case "yamaha": id = VehicleId.Yamaha; return true;
-                case "bus": id = VehicleId.Bus; return true;
-                case "qingqi": id = VehicleId.Qingqi; return true;
-                case "boat": id = VehicleId.Boat; return true;
+                case "mehran":
+                case "khyber_800": id = VehicleId.Mehran; return true;
+                case "alto":
+                case "saddar_kei": id = VehicleId.Alto; return true;
+                case "corolla":
+                case "indus_classic": id = VehicleId.Corolla; return true;
+                case "civic":
+                case "clifton_rs": id = VehicleId.Civic; return true;
+                case "cd70":
+                case "commuter_70": id = VehicleId.Cd70; return true;
+                case "yamaha":
+                case "street_125": id = VehicleId.Yamaha; return true;
+                case "bus":
+                case "w11_coach": id = VehicleId.Bus; return true;
+                case "qingqi":
+                case "three_wheel_rickshaw": id = VehicleId.Qingqi; return true;
+                case "boat":
+                case "harbour_speedboat": id = VehicleId.Boat; return true;
                 default: id = VehicleId.Mehran; return false;
             }
         }
