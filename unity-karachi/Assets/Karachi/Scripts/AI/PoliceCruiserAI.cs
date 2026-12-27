@@ -1,4 +1,4 @@
-using Karachi.Gameplay;
+using Karachi.Vehicles;
 using UnityEngine;
 
 namespace Karachi.AI
@@ -82,13 +82,21 @@ namespace Karachi.AI
             }
 
             SetSiren(true);
-            PlayerController player = director.playerController;
-            bool inVehicle = player != null && player.InVehicle;
+            // The player character is parented to its driven vehicle/boat while seated.
+            // Resolve from the transform hierarchy so the AI assembly does not depend on Gameplay.
+            Transform playerRoot = director.playerTransform;
+            KarachiVehicleController currentVehicle = playerRoot != null
+                ? playerRoot.GetComponentInParent<KarachiVehicleController>(true)
+                : null;
+            BoatBuoyancyController currentBoat = playerRoot != null
+                ? playerRoot.GetComponentInParent<BoatBuoyancyController>(true)
+                : null;
+            bool inVehicle = currentVehicle != null || currentBoat != null;
             float playerSpeed = 0f;
-            if (player != null && player.CurrentVehicle != null && player.CurrentVehicle.Body != null)
-                playerSpeed = player.CurrentVehicle.ForwardSpeedMs;
-            else if (player != null && player.CurrentBoat != null && player.CurrentBoat.Body != null)
-                playerSpeed = Vector3.Dot(player.CurrentBoat.Body.linearVelocity, player.CurrentBoat.transform.forward);
+            if (currentVehicle != null && currentVehicle.Body != null)
+                playerSpeed = currentVehicle.ForwardSpeedMs;
+            else if (currentBoat != null && currentBoat.Body != null)
+                playerSpeed = Vector3.Dot(currentBoat.Body.linearVelocity, currentBoat.transform.forward);
 
             var tier = PoliceDirector.GetTierConfig(director.wantedStars);
             var target = PoliceDirector.ComputePursuitTarget(
