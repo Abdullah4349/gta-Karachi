@@ -63,6 +63,12 @@ namespace Karachi.Editor
             RemoveChild(canvas.transform, "KarachiHUDRoot");
             RemoveChild(canvas.transform, "KarachiPauseButton");
 
+            Canvas mobileCanvas = GameObject.Find("KarachiMobileControlsCanvas") != null
+                ? GameObject.Find("KarachiMobileControlsCanvas").GetComponent<Canvas>()
+                : null;
+            if (mobileCanvas != null)
+                RemoveChild(mobileCanvas.transform, "KarachiPauseButton");
+
             GameObject hudRoot = CreateRect("KarachiHUDRoot", canvas.transform);
             RectTransform hudRect = hudRoot.GetComponent<RectTransform>();
             hudRect.anchorMin = Vector2.zero;
@@ -90,7 +96,9 @@ namespace Karachi.Editor
             SetHudRect(speed.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 42f), new Vector2(320f, 58f));
 
-            GameObject pauseObject = CreateRect("KarachiPauseButton", canvas.transform);
+            // Keep the touch pause control above the full-screen camera-look area.
+            Transform pauseParent = mobileCanvas != null ? mobileCanvas.transform : canvas.transform;
+            GameObject pauseObject = CreateRect("KarachiPauseButton", pauseParent);
             RectTransform pauseRect = pauseObject.GetComponent<RectTransform>();
             pauseRect.anchorMin = new Vector2(1f, 1f);
             pauseRect.anchorMax = new Vector2(1f, 1f);
