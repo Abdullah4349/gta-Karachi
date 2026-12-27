@@ -354,6 +354,11 @@ namespace Karachi.Editor
             }
 
             GameObject previous = GameObject.Find("KarachiMobileControlsCanvas");
+            Transform pauseButtonToPreserve = previous != null
+                ? previous.transform.Find("KarachiPauseButton")
+                : null;
+            if (pauseButtonToPreserve != null)
+                Undo.SetTransformParent(pauseButtonToPreserve, null, "Preserve Karachi Pause Button");
             if (previous != null)
                 Undo.DestroyObjectImmediate(previous);
 
@@ -375,11 +380,11 @@ namespace Karachi.Editor
 
             // If the HUD was generated first, move its pause button above the touch look surface.
             GameObject runtimeCanvasObject = GameObject.Find("KarachiRuntimeCanvas");
-            Transform existingPauseButton = runtimeCanvasObject != null
-                ? runtimeCanvasObject.transform.Find("KarachiPauseButton")
-                : null;
+            Transform existingPauseButton = pauseButtonToPreserve;
+            if (existingPauseButton == null && runtimeCanvasObject != null)
+                existingPauseButton = runtimeCanvasObject.transform.Find("KarachiPauseButton");
             if (existingPauseButton != null)
-                existingPauseButton.SetParent(canvasObject.transform, false);
+                Undo.SetTransformParent(existingPauseButton, canvasObject.transform, "Attach Karachi Pause Button");
 
             MobileTouchControls controls = canvasObject.AddComponent<MobileTouchControls>();
             controls.player = player;
