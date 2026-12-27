@@ -36,6 +36,9 @@ namespace Karachi.AI
         private float _minimumFollowingGap = 3.2f;
         private float _lookAheadSpeedFactor = 0.55f;
         private float _straightRouteBias = 0.72f;
+        private float _laneChangeCooldown;
+        private float _laneChangeCooldownSeconds = 6f;
+        private float _overtakeSpeedMultiplier = 1.08f;
         private readonly RaycastHit[] _obstacleHits = new RaycastHit[16];
 
         private void Awake()
@@ -59,12 +62,16 @@ namespace Karachi.AI
             _minimumFollowingGap = profile.trafficMinimumFollowingGap;
             _lookAheadSpeedFactor = profile.trafficLookAheadSpeedFactor;
             _straightRouteBias = profile.trafficStraightRouteBias;
+            _laneChangeCooldownSeconds = profile.trafficLaneChangeCooldownSeconds;
+            _overtakeSpeedMultiplier = profile.trafficOvertakeSpeedMultiplier;
         }
 
         public void AssignEdge(RoadGraphEdge edge, int laneIndex = 0, bool snapToStart = false)
         {
             _currentEdge = edge;
-            _laneIndex = Mathf.Max(0, laneIndex);
+            _laneIndex = _currentEdge != null && _currentEdge.oneway && _currentEdge.lanes > 1
+                ? Mathf.Clamp(laneIndex, 0, _currentEdge.lanes - 1)
+                : 0;
             if (_currentEdge == null) return;
 
             Vector3 laneOffset = _currentEdge.GetLeftLaneOffset(_laneIndex);
@@ -114,8 +121,47 @@ namespace Karachi.AI
                     nearestObstacle = _obstacleHits[i].distance;
             }
 
-            float desiredRoadSpeed = Mathf.Min(desiredSpeed, _currentEdge.speedLimitMs) *
-                                     CityLifeSchedule.GetDriverSpeedMult(personality);
+            _laneChangeCooldown = Mathf.Max(0f, _laneChangeCooldown - Time.fixedDeltaTime);
+            float preliminaryGap = Mathf.Max(_minimumFollowingGap, _speed * _followingTimeSeconds);
+            bool blockedAhead = nearestObstacle < preliminaryGap * 1.65f;
+            if (_currentEdge.oneway && _currentEdge.lanes > 1)
+            {
+                if (blockedAhead && _laneIndex == 0 && _laneChangeCooldown <= 0f)
+                {
+                    Vector3 laneDelta = _currentEdge.GetLeftLaneOffset(1) -
+                                        _currentEdge.GetLeftLaneOffset(0);
+                    Vector3 passingOrigin = castOrigin + laneDelta;
+                    int passingHits = Physics.SphereCastNonAlloc(
+                        passingOrigin, obstacleRadius, transform.forward, _obstacleHits,
+                        lookAhead, mask, QueryTriggerInteraction.Ignore);
+                    bool passingLaneClear = true;
+                    for (int i = 0; i < passingHits; i++)
+                    {
+                        Collider candidate = _obstacleHits[i].collider;
+                        if (candidate == null || candidate.transform == transform ||
+                            candidate.transform.IsChildOf(transform)) continue;
+                        passingLaneClear = false;
+                        break;
+                    }
+                    if (passingLaneClear)
+                    {
+                        _laneIndex = 1;
+                        _waypoint = _currentEdge.to.position + _currentEdge.GetLeftLaneOffset(_laneIndex);
+                        _laneChangeCooldown = _laneChangeCooldownSeconds;
+                    }
+                }
+                else if (!blockedAhead && _laneIndex > 0 && _laneChangeCooldown <= 0f &&
+                         nearestObstacle > preliminaryGap * 2.2f)
+                {
+                    _laneIndex = 0;
+                    _waypoint = _currentEdge.to.position + _currentEdge.GetLeftLaneOffset(0);
+                    _laneChangeCooldown = _laneChangeCooldownSeconds;
+                }
+            }
+
+            float desiredRoadSpeed = Mathf.Min(
+                desiredSpeed * (_laneIndex > 0 ? _overtakeSpeedMultiplier : 1f),
+                _currentEdge.speedLimitMs) * CityLifeSchedule.GetDriverSpeedMult(personality);
             float safeGap = Mathf.Max(_minimumFollowingGap, _speed * _followingTimeSeconds);
             float clearance = Mathf.Clamp01((nearestObstacle - safeGap) /
                                              Mathf.Max(0.5f, lookAhead - safeGap));
