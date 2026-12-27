@@ -135,8 +135,8 @@ namespace Karachi.Editor
                 useAutomaticThresholds = false
             };
             locomotion.AddChild(idle, 0f);
-            locomotion.AddChild(walk, 1.2f);
-            locomotion.AddChild(jog, 3.2f);
+            locomotion.AddChild(walk, 4.6f);
+            locomotion.AddChild(jog, 5.8f);
             locomotion.AddChild(sprint, 7.4f);
             AssetDatabase.AddObjectToAsset(locomotion, controller);
 
@@ -159,6 +159,12 @@ namespace Karachi.Editor
             landState.motion = land;
 
             AddTriggerTransition(machine, jumpState, "Jump", 0.06f);
+            AnimatorStateTransition anyStateFall = machine.AddAnyStateTransition(fallState);
+            anyStateFall.hasExitTime = false;
+            anyStateFall.duration = 0.08f;
+            anyStateFall.AddCondition(AnimatorConditionMode.IfNot, 0f, "Grounded");
+            anyStateFall.AddCondition(AnimatorConditionMode.Less, -0.1f, "VerticalSpeed");
+
             AnimatorStateTransition jumpToFall = jumpState.AddTransition(fallState);
             jumpToFall.hasExitTime = false;
             jumpToFall.AddCondition(AnimatorConditionMode.Less, -0.1f, "VerticalSpeed");
