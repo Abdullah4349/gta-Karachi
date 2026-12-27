@@ -74,8 +74,11 @@ namespace Karachi.AI
             if (!GameStateService.IsGameplayActive || _currentEdge == null || _body == null)
                 return;
 
-            int mask = obstacleMask.value != 0 ? obstacleMask.value : Physics.DefaultRaycastLayers;
-            Vector3 castOrigin = _body.position + Vector3.up * 0.75f;
+            int mask = obstacleMask.value != 0
+                ? obstacleMask.value
+                : LayerMask.GetMask("Buildings", "Vehicles", "Props", "NPC");
+            if (mask == 0) mask = Physics.DefaultRaycastLayers;
+            Vector3 castOrigin = _body.position + Vector3.up * 0.9f;
             bool blocked = Physics.SphereCast(
                 castOrigin,
                 obstacleRadius,
@@ -163,6 +166,7 @@ namespace Karachi.AI
         private readonly List<RoadGraphEdge> _spawnCandidates = new List<RoadGraphEdge>();
         private Vector2Int _lastGraphCenter = new Vector2Int(int.MinValue, int.MinValue);
         private float _densityTimer;
+        private float _poolMaintenanceTimer;
         private bool _warnedMissingManifest;
 
         public int ActiveCount
@@ -206,6 +210,13 @@ namespace Karachi.AI
                 RebuildLocalRoadGraph();
                 SpawnPoolIfNeeded();
                 ReassignPoolToGraph();
+            }
+
+            _poolMaintenanceTimer -= Time.deltaTime;
+            if (_poolMaintenanceTimer <= 0f)
+            {
+                _poolMaintenanceTimer = 3f;
+                MaintainPoolDistance();
             }
 
             _densityTimer -= Time.deltaTime;
@@ -258,8 +269,7 @@ namespace Karachi.AI
         {
             if (_pool.Count == 0) SpawnPoolIfNeeded();
             CityLifeState life = CityLifeSchedule.Evaluate(timeOfDay, isRaining);
-            float rainMultiplier = isRaining && profile != null ? profile.rainTrafficMultiplier : 1f;
-            int target = Mathf.RoundToInt(_pool.Count * life.trafficDensityFactor * rainMultiplier);
+            int target = Mathf.RoundToInt(_pool.Count * life.trafficDensityFactor);
             target = Mathf.Clamp(target, 0, _pool.Count);
             for (int i = 0; i < _pool.Count; i++)
                 if (_pool[i] != null)
@@ -307,6 +317,24 @@ namespace Karachi.AI
                     continue;
                 }
                 agent.AssignEdge(edge, 0, true);
+            }
+        }
+
+        private void MaintainPoolDistance()
+        {
+            if (playerTransform == null || _pool.Count == 0) return;
+            float despawnRadius = profile != null ? profile.trafficDespawnRadius : 240f;
+            float despawnRadiusSq = despawnRadius * despawnRadius;
+            for (int i = 0; i < _pool.Count; i++)
+            {
+                TrafficAgent agent = _pool[i];
+                if (agent == null || !agent.gameObject.activeInHierarchy) continue;
+                if ((agent.transform.position - playerTransform.position).sqrMagnitude <= despawnRadiusSq)
+                    continue;
+
+                RoadGraphEdge edge = PickSpawnEdge();
+                if (edge == null) agent.gameObject.SetActive(false);
+                else agent.AssignEdge(edge, 0, true);
             }
         }
 
@@ -521,8 +549,7 @@ namespace Karachi.AI
         {
             if (_peds.Count == 0) SpawnPoolIfNeeded();
             CityLifeState life = CityLifeSchedule.Evaluate(timeOfDay, isRaining);
-            float rainMultiplier = isRaining && profile != null ? profile.rainPedestrianMultiplier : 1f;
-            int target = Mathf.RoundToInt(_peds.Count * life.pedestrianDensityFactor * rainMultiplier);
+            int target = Mathf.RoundToInt(_peds.Count * life.pedestrianDensityFactor);
             target = Mathf.Clamp(target, 0, _peds.Count);
 
             for (int i = 0; i < _peds.Count; i++)
@@ -532,9 +559,11 @@ namespace Karachi.AI
                 bool shouldBeActive = i < target;
                 if (shouldBeActive && !agent.gameObject.activeSelf)
                 {
+                    agent.gameObject.SetActive(true);
                     if (TryFindNavMeshSpawn(out Vector3 position))
                         agent.WarpTo(position);
-                    agent.gameObject.SetActive(true);
+                    else
+                        agent.gameObject.SetActive(false);
                 }
                 else if (!shouldBeActive && agent.gameObject.activeSelf)
                 {
