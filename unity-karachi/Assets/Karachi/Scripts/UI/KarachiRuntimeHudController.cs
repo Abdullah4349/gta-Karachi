@@ -84,7 +84,7 @@ namespace Karachi.UI
                 body = _player.CurrentBoat.GetComponent<Rigidbody>();
 
             if (body != null)
-                return body.velocity.magnitude * 3.6f;
+                return body.linearVelocity.magnitude * 3.6f;
 
             CharacterController character = _player.GetComponent<CharacterController>();
             return character != null ? character.velocity.magnitude * 3.6f : 0f;
