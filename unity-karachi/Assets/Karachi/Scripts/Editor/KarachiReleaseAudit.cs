@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -159,8 +158,8 @@ namespace Karachi.Editor
                 if (material == null || material.shader == null) continue;
                 string shaderName = material.shader.name;
                 if (shaderName == "Standard" ||
-                    shaderName.StartsWith("Standard (", StringComparison.Ordinal) ||
-                    shaderName.StartsWith("Legacy Shaders/", StringComparison.Ordinal))
+                    shaderName.StartsWith("Standard (", System.StringComparison.Ordinal) ||
+                    shaderName.StartsWith("Legacy Shaders/", System.StringComparison.Ordinal))
                 {
                     warnings++;
                     Debug.LogWarning("[Karachi Release Audit] Built-in render-pipeline material remains while URP is assigned: " +
