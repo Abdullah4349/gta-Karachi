@@ -77,7 +77,8 @@ namespace Karachi.Gameplay
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return false;
             if (Vector3.Angle(landing.normal, Vector3.up) > _controller.slopeLimit) return false;
 
-            Vector3 candidate = landing.point + Vector3.up * (_controller.height * 0.5f + 0.03f);
+            float bottomOffset = _controller.center.y - _controller.height * 0.5f;
+            Vector3 candidate = landing.point + Vector3.up * (0.03f - bottomOffset);
             Vector3 capsuleBottom = candidate + _controller.center - Vector3.up * (_controller.height * 0.5f - _controller.radius);
             Vector3 capsuleTop = candidate + _controller.center + Vector3.up * (_controller.height * 0.5f - _controller.radius);
             if (Physics.CheckCapsule(capsuleBottom, capsuleTop, _controller.radius * 0.9f,
@@ -106,9 +107,9 @@ namespace Karachi.Gameplay
 
         private void UpdateSlopeSlide()
         {
-            if (_controller == null || !_controller.enabled || !_controller.isGrounded)
+            if (_controller == null || !_controller.enabled)
             {
-                _slideVelocity = Vector3.MoveTowards(_slideVelocity, Vector3.zero, slideAcceleration * Time.deltaTime);
+                _slideVelocity = Vector3.zero;
                 return;
             }
 
