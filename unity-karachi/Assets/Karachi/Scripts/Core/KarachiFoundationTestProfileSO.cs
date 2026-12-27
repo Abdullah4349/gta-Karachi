@@ -40,6 +40,14 @@ namespace Karachi.Core
         public float slopeThickness = 0.35f;
         [Range(3f, 35f)] public float slopeAngle = 18f;
 
+        [Header("World Scale Comparison")]
+        [Range(0.05f, 1f)] public float currentMapScale = 0.20f;
+        public float comparisonScale = 1f;
+        public float referenceRoadWidth = 7f;
+        public float referenceRoadLength = 30f;
+        public float referenceCarLength = 4.2f;
+        public float referenceCarWidth = 1.8f;
+
         [Header("Test Rigidbodies")]
         public float testVehicleMassKg = 1200f;
         public Vector3 testVehicleEnvelope = new Vector3(1.8f, 1f, 1.2f);
@@ -65,6 +73,12 @@ namespace Karachi.Core
             slopeLength = Mathf.Max(2f, slopeLength);
             slopeWidth = Mathf.Max(1f, slopeWidth);
             slopeThickness = Mathf.Max(0.1f, slopeThickness);
+            currentMapScale = Mathf.Clamp(currentMapScale, 0.05f, 1f);
+            comparisonScale = Mathf.Max(0.05f, comparisonScale);
+            referenceRoadWidth = Mathf.Max(1f, referenceRoadWidth);
+            referenceRoadLength = Mathf.Max(2f, referenceRoadLength);
+            referenceCarLength = Mathf.Max(1f, referenceCarLength);
+            referenceCarWidth = Mathf.Max(0.5f, referenceCarWidth);
             testVehicleMassKg = Mathf.Max(1f, testVehicleMassKg);
             testVehicleEnvelope.x = Mathf.Max(0.2f, testVehicleEnvelope.x);
             testVehicleEnvelope.y = Mathf.Max(0.2f, testVehicleEnvelope.y);
