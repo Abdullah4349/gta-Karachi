@@ -171,7 +171,7 @@ namespace Karachi.Core
     [Serializable]
     public class SaveData
     {
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
 
         public int version = CurrentVersion;
         public int money = 3500;
@@ -179,6 +179,7 @@ namespace Karachi.Core
         public string selectedVehicle = "khyber_800";
         public List<VehicleColorEntry> vehicleColors = new List<VehicleColorEntry>();
         public bool muted = false;
+        [Range(0f, 1f)] public float masterVolume = 1f;
         public bool autoCycle = true;
         public TimePreset timePreset = TimePreset.Golden;
         public WeatherMode weather = WeatherMode.Clear;
@@ -227,6 +228,7 @@ namespace Karachi.Core
             }
 
             graphicsSettings ??= GraphicsScalabilitySettings.FromPreset(graphicsQuality);
+            masterVolume = Mathf.Clamp01(masterVolume);
             mouseSensitivity = Mathf.Clamp(mouseSensitivity, 0.4f, 2.2f);
             highestWantedSurvived = Mathf.Clamp(highestWantedSurvived, 0, 5);
         }
