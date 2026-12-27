@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Karachi.Gameplay
 {
-    /// <summary>Lightweight generated-avatar ragdoll. Physics bodies are built only for the project's transform-rig avatar.</summary>
+    /// <summary>Lightweight generated-avatar ragdoll built for the project's transform-rig avatar.</summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(KarachiPlayerVitality))]
     public sealed class KarachiPlayerRagdoll : MonoBehaviour
@@ -20,11 +20,7 @@ namespace Karachi.Gameplay
         {
             _controller = GetComponent<CharacterController>();
             _vitality = GetComponent<KarachiPlayerVitality>();
-            if (avatarRoot == null)
-            {
-                Transform candidate = transform.Find("KarachiPlayerAvatar");
-                if (candidate != null) avatarRoot = candidate;
-            }
+            if (avatarRoot == null) avatarRoot = transform.Find("KarachiPlayerAvatar");
             BuildBodies();
         }
 
@@ -43,60 +39,60 @@ namespace Karachi.Gameplay
         {
             if (_built || avatarRoot == null) return;
             _animator = avatarRoot.GetComponent<Animator>();
-            AddBody(avatarRoot.Find("Torso"), new BoxCollider { size = new Vector3(0.48f, 0.64f, 0.28f) });
-            AddBody(avatarRoot.Find("Head"), new SphereCollider { radius = 0.16f });
-            AddLimb(avatarRoot.Find("LeftArm"), 0.072f, 0.48f);
-            AddLimb(avatarRoot.Find("RightArm"), 0.072f, 0.48f);
-            AddLimb(avatarRoot.Find("LeftLeg"), 0.09f, 0.69f);
-            AddLimb(avatarRoot.Find("RightLeg"), 0.09f, 0.69f);
+            AddBoxBody(avatarRoot.Find("Torso"), new Vector3(0.48f, 0.64f, 0.28f));
+            AddSphereBody(avatarRoot.Find("Head"), 0.16f);
+            AddLimbBody(avatarRoot.Find("LeftArm"), 0.072f, 0.48f);
+            AddLimbBody(avatarRoot.Find("RightArm"), 0.072f, 0.48f);
+            AddLimbBody(avatarRoot.Find("LeftLeg"), 0.09f, 0.69f);
+            AddLimbBody(avatarRoot.Find("RightLeg"), 0.09f, 0.69f);
             _built = true;
             SetRagdoll(false);
         }
 
-        private void AddLimb(Transform part, float radius, float length)
+        private void AddBoxBody(Transform part, Vector3 size)
         {
             if (part == null) return;
-            var capsule = new CapsuleCollider { radius = radius, height = length, direction = 1, center = Vector3.down * length * 0.5f };
-            AddBody(part, capsule);
+            BoxCollider collider = part.GetComponent<BoxCollider>();
+            if (collider == null) collider = part.gameObject.AddComponent<BoxCollider>();
+            collider.size = size;
+            collider.enabled = false;
+            AddRigidbody(part);
         }
 
-        private void AddBody(Transform part, Collider collider)
+        private void AddSphereBody(Transform part, float radius)
         {
             if (part == null) return;
+            SphereCollider collider = part.GetComponent<SphereCollider>();
+            if (collider == null) collider = part.gameObject.AddComponent<SphereCollider>();
+            collider.radius = radius;
             collider.enabled = false;
-            collider.isTrigger = false;
-            collider.hideFlags = HideFlags.DontSave;
-            part.gameObject.AddComponent(collider.GetType());
-            Collider attached = part.GetComponent<Collider>();
-            if (attached != null)
-            {
-                CopyCollider(collider, attached);
-                _colliders.Add(attached);
-            }
-            Destroy(collider);
+            AddRigidbody(part);
+        }
+
+        private void AddLimbBody(Transform part, float radius, float length)
+        {
+            if (part == null) return;
+            CapsuleCollider collider = part.GetComponent<CapsuleCollider>();
+            if (collider == null) collider = part.gameObject.AddComponent<CapsuleCollider>();
+            collider.radius = radius;
+            collider.height = length;
+            collider.direction = 1;
+            collider.center = Vector3.down * length * 0.5f;
+            collider.enabled = false;
+            AddRigidbody(part);
+        }
+
+        private void AddRigidbody(Transform part)
+        {
             Rigidbody body = part.GetComponent<Rigidbody>();
             if (body == null) body = part.gameObject.AddComponent<Rigidbody>();
             body.mass = part.name.Contains("Leg") ? 3f : part.name.Contains("Arm") ? 1.5f : 5f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.Continuous;
             body.isKinematic = true;
+            Collider collider = part.GetComponent<Collider>();
+            if (collider != null) _colliders.Add(collider);
             _bodies.Add(body);
-        }
-
-        private static void CopyCollider(Collider source, Collider destination)
-        {
-            if (source is CapsuleCollider sc && destination is CapsuleCollider dc)
-            {
-                dc.radius = sc.radius; dc.height = sc.height; dc.direction = sc.direction; dc.center = sc.center;
-            }
-            else if (source is SphereCollider ss && destination is SphereCollider ds)
-            {
-                ds.radius = ss.radius; ds.center = ss.center;
-            }
-            else if (source is BoxCollider sb && destination is BoxCollider db)
-            {
-                db.size = sb.size; db.center = sb.center;
-            }
         }
 
         private void HandleKnockoutChanged(bool knockedOut) => SetRagdoll(knockedOut);
@@ -116,7 +112,8 @@ namespace Karachi.Gameplay
                 else body.velocity = Vector3.zero;
             }
             if (_controller != null && enabled && _controller.enabled) _controller.enabled = false;
-            else if (_controller != null && !enabled && !_vitality.IsKnockedOut) _controller.enabled = true;
+            else if (_controller != null && !enabled && _vitality != null && !_vitality.IsKnockedOut)
+                _controller.enabled = true;
         }
     }
 }
