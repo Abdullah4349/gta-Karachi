@@ -53,9 +53,12 @@ namespace Karachi.Core
         private static InputAction _flipRecover;
         private static InputAction _fire;
         private static InputAction _reload;
+        private static InputAction _consoleToggle;
+        private static InputAction _consoleSubmit;
         private static InputActionRebindingExtensions.RebindingOperation _rebindOperation;
 
         public static bool IsInitialized => _asset != null;
+        public static bool IsDeveloperConsoleOpen { get; private set; }
         public static bool IsRebinding { get; private set; }
         public static string LastRebindMessage { get; private set; } = string.Empty;
 
@@ -80,7 +83,7 @@ namespace Karachi.Core
         public static bool JumpPressedThisFrame => _jump != null && _jump.WasPressedThisFrame();
         public static bool SprintHeld => _sprint != null && _sprint.IsPressed();
         public static bool InteractPressedThisFrame => _interact != null && _interact.WasPressedThisFrame();
-        public static bool PausePressedThisFrame => _pause != null && _pause.WasPressedThisFrame();
+        public static bool PausePressedThisFrame => !IsDeveloperConsoleOpen && _pause != null && _pause.WasPressedThisFrame();
         public static bool CameraCyclePressedThisFrame => _cameraCycle != null && _cameraCycle.WasPressedThisFrame();
         public static bool ControlsTogglePressedThisFrame => _controlsToggle != null && _controlsToggle.WasPressedThisFrame();
         public static bool HandbrakeHeld => _handbrake != null && _handbrake.IsPressed();
@@ -89,6 +92,8 @@ namespace Karachi.Core
         public static bool FlipRecoverPressedThisFrame => _flipRecover != null && _flipRecover.WasPressedThisFrame();
         public static bool FirePressedThisFrame => _fire != null && _fire.WasPressedThisFrame();
         public static bool ReloadPressedThisFrame => _reload != null && _reload.WasPressedThisFrame();
+        public static bool ConsoleTogglePressedThisFrame => _consoleToggle != null && _consoleToggle.WasPressedThisFrame();
+        public static bool ConsoleSubmitPressedThisFrame => _consoleSubmit != null && _consoleSubmit.WasPressedThisFrame();
 
         public static void Initialize()
         {
@@ -125,6 +130,8 @@ namespace Karachi.Core
             _flipRecover = AddButton("FlipRecover", "<Keyboard>/r", "<Gamepad>/buttonEast");
             _fire = AddButton("Fire", "<Mouse>/leftButton", "<Gamepad>/rightTrigger");
             _reload = AddButton("Reload", "<Keyboard>/r", "<Gamepad>/buttonNorth");
+            _consoleToggle = AddButton("ConsoleToggle", "<Keyboard>/f2");
+            _consoleSubmit = AddButton("ConsoleSubmit", "<Keyboard>/enter");
 
             LoadBindingOverrides();
             _gameplay.Enable();
@@ -222,6 +229,11 @@ namespace Karachi.Core
             LastRebindMessage = action.name + " restored to default.";
         }
 
+        public static void SetDeveloperConsoleOpen(bool isOpen)
+        {
+            IsDeveloperConsoleOpen = isOpen;
+        }
+
         public static void SaveBindingOverrides()
         {
             if (_gameplay == null) return;
@@ -258,6 +270,7 @@ namespace Karachi.Core
             }
 
             IsRebinding = false;
+            IsDeveloperConsoleOpen = false;
             if (_gameplay != null) _gameplay.Disable();
             if (_asset != null) UnityEngine.Object.Destroy(_asset);
 
@@ -283,6 +296,8 @@ namespace Karachi.Core
             _flipRecover = null;
             _fire = null;
             _reload = null;
+            _consoleToggle = null;
+            _consoleSubmit = null;
         }
     }
 }

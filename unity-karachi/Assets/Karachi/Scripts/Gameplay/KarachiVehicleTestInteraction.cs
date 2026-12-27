@@ -102,7 +102,7 @@ namespace Karachi.Gameplay
 
             if (_player.CurrentVehicle == _vehicle)
             {
-                message = "E   Exit vehicle";
+                message = KarachiInputService.GetBindingDisplayString("Interact") + "   Exit vehicle";
             }
             else
             {
@@ -116,7 +116,7 @@ namespace Karachi.Gameplay
                     ? _vehicle.profile.displayName
                     : "Mehran";
 
-                message = "E   Enter " + vehicleName;
+                message = KarachiInputService.GetBindingDisplayString("Interact") + "   Enter " + vehicleName;
             }
 
             const float width = 240f;

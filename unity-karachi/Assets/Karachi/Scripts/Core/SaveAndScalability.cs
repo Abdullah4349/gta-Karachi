@@ -93,14 +93,56 @@ namespace Karachi.Core
             _ => 45f
         };
 
+        public static int GetUnityQualityIndex(GraphicsQuality quality)
+        {
+            string qualityName = quality switch
+            {
+                GraphicsQuality.Low => "Low",
+                GraphicsQuality.Medium => "Medium",
+                GraphicsQuality.High => "High",
+                GraphicsQuality.Ultra => "Ultra",
+                _ => "Medium"
+            };
+            return Array.IndexOf(QualitySettings.names, qualityName);
+        }
+
         public static void ApplyToUnity(GraphicsQuality quality, GraphicsScalabilitySettings settings, Camera mainCamera = null)
         {
             var s = settings ?? GraphicsScalabilitySettings.FromPreset(quality);
-            QualitySettings.SetQualityLevel(Mathf.Clamp((int)quality, 0, Mathf.Max(0, QualitySettings.names.Length - 1)), true);
+            int qualityIndex = GetUnityQualityIndex(quality);
+            if (qualityIndex < 0)
+                qualityIndex = Mathf.Clamp((int)quality, 0, Mathf.Max(0, QualitySettings.names.Length - 1));
+
+            QualitySettings.SetQualityLevel(qualityIndex, true);
             QualitySettings.shadowDistance = GetShadowDistanceMeters(s.shadows);
             QualitySettings.shadows = s.shadows == ShadowPreset.Off ? ShadowQuality.Disable : ShadowQuality.All;
+            QualitySettings.shadowResolution = s.shadows switch
+            {
+                ShadowPreset.Off => ShadowResolution.Low,
+                ShadowPreset.Low => ShadowResolution.Low,
+                ShadowPreset.Medium => ShadowResolution.Medium,
+                ShadowPreset.High => ShadowResolution.High,
+                _ => ShadowResolution.Low
+            };
+            QualitySettings.antiAliasing = s.antiAliasing ? 2 : 0;
+            QualitySettings.softParticles = s.effects != EffectsPreset.Low;
+            QualitySettings.particleRaycastBudget = s.effects switch
+            {
+                EffectsPreset.Low => 16,
+                EffectsPreset.Medium => 64,
+                EffectsPreset.High => 256,
+                _ => 64
+            };
+            QualitySettings.lodBias = s.viewDistance switch
+            {
+                ViewDistancePreset.Near => 0.55f,
+                ViewDistancePreset.Medium => 0.8f,
+                ViewDistancePreset.Far => 1.0f,
+                ViewDistancePreset.Ultra => 1.5f,
+                _ => 0.8f
+            };
             Application.targetFrameRate = s.targetFps > 0 ? s.targetFps : -1;
-            QualitySettings.vSyncCount = s.targetFps == 0 ? 0 : 0;
+            QualitySettings.vSyncCount = 0;
 
             if (mainCamera != null)
             {

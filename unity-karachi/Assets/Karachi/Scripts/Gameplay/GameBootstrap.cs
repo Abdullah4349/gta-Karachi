@@ -53,6 +53,11 @@ namespace Karachi.Gameplay
                 CurrentSave.graphicsSettings,
                 mainCamera);
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (GetComponent<KarachiDevelopmentConsole>() == null)
+                gameObject.AddComponent<KarachiDevelopmentConsole>();
+#endif
+
             if (skyController != null)
             {
                 skyController.autoCycle = CurrentSave.autoCycle;

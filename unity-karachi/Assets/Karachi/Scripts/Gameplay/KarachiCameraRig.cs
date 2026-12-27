@@ -250,6 +250,9 @@ namespace Karachi.Gameplay
 
         private void OnGUI()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (KarachiDevelopmentConsole.IsOpen) return;
+#endif
             if (IsPaused)
             {
                 DrawPauseMenu();
@@ -266,7 +269,7 @@ namespace Karachi.Gameplay
         {
             float scale = Mathf.Clamp(Mathf.Min(Screen.width / 1280f, Screen.height / 720f), 0.55f, 1f);
             float panelWidth = 620f * scale;
-            float panelHeight = 510f * scale;
+            float panelHeight = 580f * scale;
             Rect panel = new Rect(
                 (Screen.width - panelWidth) * 0.5f,
                 (Screen.height - panelHeight) * 0.5f,
@@ -340,7 +343,7 @@ namespace Karachi.Gameplay
                     QuitGame();
 
                 GUI.Label(new Rect(0f, panelHeight - 112f * scale, contentWidth, 24f * scale),
-                    "Press ESC to resume. The game is paused.", subtitle);
+                    "Press " + KarachiInputService.GetBindingDisplayString("Pause") + " to resume. The game is paused.", subtitle);
             }
             else if (_pausePage == PausePage.Settings)
             {
@@ -371,6 +374,21 @@ namespace Karachi.Gameplay
                     _masterVolume, 0f, 1f);
                 AudioListener.volume = Mathf.Clamp01(_masterVolume);
                 y += 42f * scale;
+
+                GameBootstrap bootstrap = GameBootstrap.Instance;
+                GraphicsQuality activeQuality = bootstrap != null && bootstrap.CurrentSave != null
+                    ? bootstrap.CurrentSave.graphicsQuality
+                    : GraphicsQuality.Medium;
+                if (GUI.Button(new Rect(left, y, right - left, 42f * scale),
+                    "Graphics quality: " + activeQuality.ToString().ToUpperInvariant() + "  /  CHANGE", button))
+                {
+                    if (bootstrap != null)
+                    {
+                        GraphicsQuality nextQuality = (GraphicsQuality)(((int)activeQuality + 1) % 4);
+                        bootstrap.SetGraphicsQuality(nextQuality);
+                    }
+                }
+                y += 54f * scale;
 
                 if (GUI.Button(new Rect(left, y, right - left, 42f * scale),
                     _fullscreen ? "Display mode: FULLSCREEN" : "Display mode: WINDOWED", button))
@@ -411,6 +429,7 @@ namespace Karachi.Gameplay
                 DrawRebindRow("Recover vehicle", "FlipRecover", 0, label, button, scale, contentRect.width, ref rowY);
                 DrawRebindRow("Fire", "Fire", 0, label, button, scale, contentRect.width, ref rowY);
                 DrawRebindRow("Reload", "Reload", 0, label, button, scale, contentRect.width, ref rowY);
+                DrawRebindRow("Toggle controls guide", "ControlsToggle", 0, label, button, scale, contentRect.width, ref rowY);
 
                 GUI.EndScrollView();
 
@@ -535,7 +554,12 @@ namespace Karachi.Gameplay
 
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "ON FOOT", section);
             y += lineHeight;
-            DrawControlLine(line, scale, ref y, "W A S D / Arrows", "Move");
+            string moveBindings =
+                KarachiInputService.GetBindingDisplayString("MoveUp") + " / " +
+                KarachiInputService.GetBindingDisplayString("MoveDown") + " / " +
+                KarachiInputService.GetBindingDisplayString("MoveLeft") + " / " +
+                KarachiInputService.GetBindingDisplayString("MoveRight");
+            DrawControlLine(line, scale, ref y, moveBindings, "Move");
             DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Sprint"), "Sprint");
             DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Jump"), "Jump");
             DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Interact"), "Enter / exit nearby vehicle");
@@ -543,21 +567,23 @@ namespace Karachi.Gameplay
             y += 4f * scale;
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "DRIVING", section);
             y += lineHeight;
-            DrawControlLine(line, scale, ref y, "W", "Accelerate");
-            DrawControlLine(line, scale, ref y, "S", "Brake / reverse");
-            DrawControlLine(line, scale, ref y, "A / D", "Steer left / right");
-            DrawControlLine(line, scale, ref y, "Space", "Handbrake");
-            DrawControlLine(line, scale, ref y, "Left Shift", "Boost");
-            DrawControlLine(line, scale, ref y, "H", "Horn");
-            DrawControlLine(line, scale, ref y, "R", "Recover flipped vehicle");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("MoveUp"), "Accelerate");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("MoveDown"), "Brake / reverse");
+            DrawControlLine(line, scale, ref y,
+                KarachiInputService.GetBindingDisplayString("MoveLeft") + " / " +
+                KarachiInputService.GetBindingDisplayString("MoveRight"), "Steer left / right");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Handbrake"), "Handbrake");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Boost"), "Boost");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Horn"), "Horn");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("FlipRecover"), "Recover flipped vehicle");
 
             y += 4f * scale;
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "CAMERA & MENU", section);
             y += lineHeight;
             DrawControlLine(line, scale, ref y, "Mouse movement", "Look around");
-            DrawControlLine(line, scale, ref y, "C", "Cycle camera view (" + preset + ")");
-            DrawControlLine(line, scale, ref y, "ESC", "Pause / resume and release cursor");
-            DrawControlLine(line, scale, ref y, "F1", "Show / hide this guide");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("CameraCycle"), "Cycle camera view (" + preset + ")");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Pause"), "Pause / resume and release cursor");
+            DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("ControlsToggle"), "Show / hide this guide");
 
             GUI.EndGroup();
         }

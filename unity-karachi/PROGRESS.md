@@ -15,7 +15,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage | Status | Notes |
 |---|---|---|
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
-| Stage 1 — Package/input/build foundation | In progress — first targeted fix committed; local validation pending | Added the missing Player tag and assigned it to the scene player. Package/build changes remain gated on local Editor validation. |
+| Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
 | Stage 2 — Building/world pipeline verification | Not started | Requires Stage 0 approval. |
 | Stage 3 — Environment art and original assets | Not started | Requires Stage 0 approval. |
 | Stage 4 — Player, camera and vehicle feel | Not started | Requires Stage 0 approval. |
@@ -351,3 +351,54 @@ The user confirms that the ScriptableObject reference verification and `Karachi_
 - Removed the duplicate `using Karachi.Core;` directive from `KarachiVehicleTestInteraction.cs`.
 - The reported UAL0010/UAL0013 and CS0105 warnings are addressed in source. They still need a local recompile to confirm the Console is clean.
 - The Unity AI Toolkit message stating its Account API was not accessible within 30 seconds is an Editor service/network warning, not a C# compiler warning. It was not changed by this code patch.
+
+
+### Phase 14 — Development console and world-scale fixture (implemented; generated scene and runtime tests deferred)
+
+- Added an Editor/Development-Build-only console toggled by F2. It pauses gameplay while open, preserves/restores cursor state, and supports `help`, `status`, `clear`, `save`, `quality`, `time` and `weather` commands. The time/weather commands report unavailable when the optional sky controller is not assigned.
+- Wired the console to the bootstrap only under `UNITY_EDITOR || DEVELOPMENT_BUILD`; it is not compiled into ordinary release builds.
+- Added an Editor menu to generate a separate world-scale calibration scene with a 7m two-lane street, sidewalks, 1m cube, 1.8m human proxy, 1.15m x 2.1m doorway, 4.2m passenger-car envelope, 9m bus envelope and 12m building reference. The generated scene is saved under `Assets/Karachi/Tests/` and does not alter `Karachi_Main`.
+- Added an Editor configuration check that verifies the active physical-layer collision pairs and the presence of Low/Medium/High/Ultra Unity quality levels.
+- These are tools/fixtures only; no generated scale scene or test objects are added to the main game scene.
+- All generation, runtime and platform tests remain deferred until the end of Stage 1.
+
+
+### Stage 1 rendering-pipeline compatibility note
+
+The current repository has a URP global-settings asset, but no `UniversalRenderPipelineAsset` is present and both `GraphicsSettings.asset` and the quality-level entries leave the active pipeline asset unassigned. The project therefore has not completed a URP activation/migration. This pass corrects the four named Unity quality levels and the runtime quality applier without switching render pipelines or rewriting existing materials. URP activation remains a separate migration requiring shader/material compatibility review before assigning a pipeline asset. Unity's official migration guide confirms that URP must be assigned in Graphics settings and that per-quality pipeline overrides are optional: https://docs.unity.com/en-us/engine/6000.7/manual/render-pipelines/universal-render-pipeline/introduction/installing-and-configuring-urp/upgrading-from-birp/install-urpinto-aproject
+
+
+- Follow-up input polish: the on-screen controls guide and vehicle-entry prompt now display the active remapped bindings. F2 console mode suppresses the pause menu underneath it and prevents Escape from resuming the game until the console closes.
+
+
+### Phase 15 — Stage 1 implementation pass complete; final validation pending
+
+The Stage 1 implementation pass is now complete for the current project configuration. The accumulated changes are committed on `feature/greater-karachi-osm-expansion`; no tests, builds or device runs have been claimed for these latest changes.
+
+**Included implementation areas**
+- Main-scene startup composition root and serialized `GameBootstrap` references.
+- Centralized Booting/Loading/Title/Playing/Paused state and time-scale ownership.
+- Mission, stunt-jump, speed-trap, cash-pickup and mission-save cleanup (Phase 8).
+- Removal of runtime scene-wide object searches from vehicle interaction.
+- Shared Input System Gameplay actions for keyboard/mouse/gamepad, mobile touch preservation, persistent rebind/reset UI.
+- Static lifecycle annotations addressing reported UAL0010/UAL0013 warnings and removal of the duplicate Core import.
+- Explicit 32-layer physics matrix for the currently used world layers; all other layers are excluded from collision contacts.
+- Low/Medium/High/Ultra mapping to the correct named Unity quality levels, runtime settings application and Pause > Settings quality selector.
+- F2 development console limited to Editor/Development Builds.
+- Editor-generated world-scale scene containing street/sidewalk dimensions, human/door/car/bus/building references and a rigidbody drop zone using Ground, Buildings and Vehicles layers.
+- Editor verification menu for the complete physics matrix and all four named quality mappings.
+
+**Render-pipeline boundary**
+- The repository currently contains no active `UniversalRenderPipelineAsset`. Existing project materials reference Unity's built-in Standard shader. This implementation therefore keeps the current rendering pipeline and configures Unity's existing named quality levels. Activating URP is deliberately not included; it requires a separate shader/material conversion and visual review.
+
+**End-of-Stage 1 validation checklist (run after pulling the complete branch)**
+1. Open Unity 6000.7.1f1, allow a full import/recompile, and inspect all Console errors and warnings. The earlier AI Toolkit Account API timeout is an Editor network/service warning and should be distinguished from C# diagnostics.
+2. Run `Tools > Karachi > Stage 1 > Verify Physics and Quality Configuration`. Expected: no matrix mismatches and all four game quality tiers resolve to Low, Medium, High and Ultra by name.
+3. Run `Tools > Karachi > Stage 1 > Create World Scale Validation Scene`; inspect the street, doorway, height and vehicle envelopes against the imported Karachi buildings. Enter Play Mode and confirm the Vehicles-layer drop test collides with Ground and Buildings.
+4. Run the existing sector streaming cycle test and the ScriptableObject reference verification. Confirm the main scene retains all 657 sector bindings and no missing scripts.
+5. In `Karachi_Main`, verify startup, mouse look, on-foot movement, vehicle entry/exit, driving, camera cycling, pause/resume, audio settings, quality switching, save persistence and no mission/reward UI. Test keyboard and any available gamepad.
+6. Rebind controls, reset at least one binding, restart the Editor/player and confirm saved bindings persist. Confirm the controls guide and vehicle prompt show the remapped key.
+7. In Editor/Development Build, test F2 console commands (`help`, `status`, `save`, `quality`, and where a sky controller is assigned, `time` and `weather`). Confirm the console is absent from a non-development release build.
+8. Produce a Windows Development Build, then an Android Development Build and test on-device. Check startup, input/touch, rendering quality, world streaming, vehicle physics, memory/performance and save data.
+
+**Validation status:** pending. Latest edits have been committed remotely but have not been compiled or run in the local Unity Editor. No Windows or Android build has been produced for this implementation pass.
