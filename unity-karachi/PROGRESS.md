@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 0e8c42a7e3c05fdb17a846c9f77698d3916178c5  
+**Audited HEAD:** 62f51b675dd8e4f5001b54189458dbb65024c1d7  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -20,7 +20,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 3 — Environment art and original assets | In progress — procedural Karachi facade detail pass implemented; visual review pending | Added facade frames, shopfront awnings, selective AC units and deterministic rooftop water-tank equipment; original hero assets and environment prop kits remain. |
 | Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
 | Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian systems and scene setup implemented; assets/NavMesh/audio validation pending | Needs original traffic/pedestrian prefabs, baked NavMesh, audio clips and local Play Mode verification. |
-| Stage 6 — Performance, platform QA and release hardening | Authorized; not started | Device profiling, optimization, Windows/Android builds and release checks remain. |
+| Stage 6 — Performance, platform QA and release hardening | In progress — Android road-data packaging and streaming/collision/quality budgets implemented; builds and profiling pending | Must run Windows and Android Development builds, verify streaming data, profile representative devices, and complete release checks. |
 
 ## All-stage implementation authorization
 
@@ -657,3 +657,42 @@ No Stage 2 or later work was started.
 **Validation boundary:** no Unity compile, scene-menu execution, NavMesh bake, Play Mode traffic test, audio playback test or device profiling was performed remotely. After pulling, run the setup menu, assign original assets and bake a NavMesh in walkable street/footpath areas before testing city-life behavior.
 
 **Stage 5 status:** runtime architecture and scene setup implemented; original content assignment, NavMesh and audio authoring, and local validation remain.
+
+
+### Phase 25 — Stage 6 platform data delivery and performance budgets (implemented remotely; build/device verification pending)
+
+**Android/Windows runtime OSM data delivery**
+- Added a compact road-only sector payload model. The full OSM sector JSON remains the editor/baking source; runtime traffic does not need buildings, parks, water, land use or POI arrays.
+- Added an Editor build preprocessor that validates the source manifest and all referenced sector JSON files, then writes a manifest plus road-only sector payloads to `Assets/StreamingAssets/KarachiRoads` before a Windows/Android build.
+- Generated road cache files and their metadata are ignored by Git and recreated by the pre-build processor; source OSM JSON is not duplicated or modified.
+- TrafficManager uses the original synchronous source files in the Editor, but loads the compact StreamingAssets manifest/road sectors asynchronously in player builds through UnityWebRequest. Windows file URIs are created through System.Uri; Android uses the platform StreamingAssets URI. Sector payloads are deserialized incrementally across frames.
+- Missing runtime data produces a clear warning and disables ambient traffic rather than failing the whole game.
+
+**World streaming and collision budget**
+- Added WorldStreamingProfileSO with independent desktop/mobile near/mid/far sector radii, per-frame sector changes, update cadence and collision-residency switches.
+- WorldStreamer applies the profile on Awake and supports reapplying it to already loaded sectors.
+- Building colliders and road MeshColliders are cached once per sector. Near/mid tiers keep their configured collision shells; far tiers can disable both building and road collision components while preserving visible meshes. With no profile assigned, the previous all-loaded-colliders-enabled behavior is retained.
+- Added an Editor menu to generate and assign the streaming profile to Karachi_Main.
+
+**Graphics budgets**
+- Dynamic-resolution scale is now applied through ScalableBufferManager and Camera.allowDynamicResolution where supported.
+- Shadow distance and camera far clip now account for the project's 0.20 world projection scale instead of treating source-map metres as Unity units.
+- Mobile target frame rate is capped at 30 FPS even if a saved graphics preset requests 60 FPS; fresh mobile saves start at a reduced resolution scale.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/WorldStreaming/WorldStreamingProfileSO.cs
+- Modified: Assets/Karachi/Scripts/WorldStreaming/WorldStreamer.cs
+- Modified: Assets/Karachi/Scripts/AI/TrafficAndPedestrians.cs
+- Modified: Assets/Karachi/Scripts/GeoOsm/OsmModels.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs
+- Modified: Assets/Karachi/Scripts/Core/SaveAndScalability.cs
+- Modified: .gitignore
+- Modified: PROGRESS.md.
+
+**New Editor menu:** Tools > Karachi > Stage 6 > Generate and Assign Streaming Profile. The StreamingAssets road package is generated automatically at build time; do not manually copy or edit the generated cache.
+
+**Validation boundary:** no Windows build, Android build, device runtime, memory measurement, FPS measurement, heat test or dynamic-resolution support check was performed remotely. Unity 6.7 and the target graphics APIs/devices must be used to confirm dynamic resolution and StreamingAssets packaging. The prebuild processor must complete successfully before the Android/Windows build can be considered valid.
+
+**Known limitation:** this phase fixes runtime road-graph data delivery for ambient traffic. The full OSM source data remains editor-only; other future runtime systems must use the same packaged provider or a separate async provider rather than calling GeoJsonLoader's synchronous Application.dataPath methods in a player build.
+
+**Stage 6 status:** platform data packaging and performance policy implemented; actual build, device profiling and release hardening remain.
