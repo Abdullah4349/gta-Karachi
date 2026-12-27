@@ -81,7 +81,7 @@ namespace Karachi.AI
 
             int mask = obstacleMask.value != 0
                 ? obstacleMask.value
-                : LayerMask.GetMask("Buildings", "Vehicles", "Props", "NPC");
+                : LayerMask.GetMask("Buildings", "Vehicles", "Traffic", "Props", "NPC");
             if (mask == 0) mask = Physics.DefaultRaycastLayers;
             Vector3 castOrigin = _body.position + Vector3.up * 0.9f;
             bool blocked = Physics.SphereCast(
