@@ -300,10 +300,10 @@ namespace Karachi.Editor
                 ? bootstrap.playerController.transform : null;
             bootstrap.pedestrianManager.skyController = bootstrap.skyController;
 
-            bootstrap.audioManager.engineSource = EnsureAudioSource(bootstrap.transform, "KarachiEngineAudio", true);
-            bootstrap.audioManager.sfxSource = EnsureAudioSource(bootstrap.transform, "KarachiSfxAudio", false);
-            bootstrap.audioManager.radioSource = EnsureAudioSource(bootstrap.transform, "KarachiRadioAudio", true);
-            bootstrap.audioManager.cityAmbienceSource = EnsureAudioSource(bootstrap.transform, "KarachiCityAmbienceAudio", true);
+            bootstrap.audioManager.engineSource = EnsureAudioSource(bootstrap.transform, "EngineAudio", true);
+            bootstrap.audioManager.sfxSource = EnsureAudioSource(bootstrap.transform, "SfxAudio", false);
+            bootstrap.audioManager.radioSource = EnsureAudioSource(bootstrap.transform, "RadioAudio", true);
+            bootstrap.audioManager.cityAmbienceSource = EnsureAudioSource(bootstrap.transform, "CityAmbienceAudio", true);
             bootstrap.audioManager.engineSource.spatialBlend = 0f;
             bootstrap.audioManager.sfxSource.spatialBlend = 0f;
             bootstrap.audioManager.radioSource.spatialBlend = 0f;
