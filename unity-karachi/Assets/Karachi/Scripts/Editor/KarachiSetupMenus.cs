@@ -234,7 +234,9 @@ namespace Karachi.Editor
             bootstrap.navMeshStreamer.playerTransform = bootstrap.playerController != null
                 ? bootstrap.playerController.transform : null;
             bootstrap.navMeshStreamer.worldStreamer = bootstrap.worldStreamer;
-            bootstrap.navMeshStreamer.profile = profile;
+            bootstrap.navMeshStreamer.desktopNavMeshVolume = profile.desktopNavMeshVolume;
+            bootstrap.navMeshStreamer.mobileNavMeshVolume = profile.mobileNavMeshVolume;
+            bootstrap.navMeshStreamer.navMeshRefreshDelaySeconds = profile.navMeshRefreshDelaySeconds;
 
             Light sun = GameObject.Find("Directional Light") != null
                 ? GameObject.Find("Directional Light").GetComponent<Light>()
