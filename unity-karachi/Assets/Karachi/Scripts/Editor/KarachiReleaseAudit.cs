@@ -50,6 +50,9 @@ namespace Karachi.Editor
                     "URP override is assigned for quality level " + qualityNames[qualityIndex] + ".", ref warnings);
             }
 
+            if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset)
+                CheckBuiltInMaterialsUnderUrp(ref warnings);
+
             GameBootstrap[] bootstraps = Object.FindObjectsByType<GameBootstrap>(FindObjectsSortMode.None);
             PlayerController[] players = Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
             WorldStreamer[] streamers = Object.FindObjectsByType<WorldStreamer>(FindObjectsSortMode.None);
@@ -143,6 +146,26 @@ namespace Karachi.Editor
                 "Audit finished.\nErrors: " + errors + "\nWarnings: " + warnings +
                 "\n\nThis audit does not compile player builds or verify runtime behavior.",
                 errors == 0 ? "Review warnings" : "Fix errors");
+        }
+
+        private static void CheckBuiltInMaterialsUnderUrp(ref int warnings)
+        {
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { "Assets/Karachi" });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (material == null || material.shader == null) continue;
+                string shaderName = material.shader.name;
+                if (shaderName == "Standard" ||
+                    shaderName.StartsWith("Standard (", StringComparison.Ordinal) ||
+                    shaderName.StartsWith("Legacy Shaders/", StringComparison.Ordinal))
+                {
+                    warnings++;
+                    Debug.LogWarning("[Karachi Release Audit] Built-in render-pipeline material remains while URP is assigned: " +
+                        path + " (" + shaderName + "). Convert it or document why it is intentionally retained.");
+                }
+            }
         }
 
         private static void CheckPrefabFolder(string folder, string label, ref int warnings)
