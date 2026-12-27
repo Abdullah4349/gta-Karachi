@@ -1147,3 +1147,11 @@ No Stage 2 or later work was started.
 - Overtake speed is capped by the road edge speed limit; lane-change cooldown and the small passing-speed multiplier are configurable through CityLifeProfileSO.
 - Two-way roads are deliberately excluded from automated overtaking because the current OSM graph does not provide a sufficiently reliable oncoming-lane reservation model. Traffic signal visuals and signal phase metadata are also not inferred from the current road records.
 - Validation pending: inspect OSM one-way lane metadata, verify left/right offsets on the road mesh, confirm safe lane-change sweeps and return behavior, and test multi-lane junctions. No Unity compile or runtime test was run remotely.
+
+
+### Phase 59 — Stage 5 coordinated police roadblock behavior
+
+- Added a Roadblock tactical mode for elevated vehicle pursuits. Up to the first three available cruisers converge on staggered positions ahead of a fast-moving suspect vehicle, then brake and orient across the road to form a temporary physical obstruction.
+- Remaining police units retain their existing flank and intercept roles; existing line-of-sight loss, last-known-position search sweeps, wanted-level decay and APB behavior remain intact.
+- Roadblock deployment uses the existing police cruiser actors and does not instantiate new scene objects or require a new prefab. The current pursuit tier configuration enables this behavior where PIT capability is enabled.
+- Validation pending: test at different speeds and road widths, verify cruisers do not stack or block one another, check player escape routes and ensure roadblocks clear when wanted level drops. No Unity compile or runtime test was run remotely.
