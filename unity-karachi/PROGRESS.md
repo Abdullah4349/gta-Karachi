@@ -183,3 +183,36 @@ The menu uses Unity IMGUI and is hosted by the existing Main Camera component, s
 **Commit(s):** `d88f602` — `feat(gameplay): add captured mouse look and pause menu`; `ee04f94` — `fix(ui): restore saved fullscreen setting on launch`.
 
 **Local validation required:** Pull the branch, allow Unity to recompile, confirm no C# errors, then make a fresh Windows Development Build. Verify mouse look/cursor capture, Escape pause/resume, clickable settings and credits, volume/sensitivity persistence after relaunch, fullscreen switching, and Quit to Desktop. These changes have been committed remotely but have not yet been compiled or tested in the local Unity Editor or standalone player.
+
+
+### Phase 5 — Foundation configuration review (2026-12-27; local compile evidence requested)
+
+Read-only review of the current remote branch configuration:
+
+- `ProjectSettings/TimeManager.asset` stores the fixed timestep as a rational value (2822399 / 141120000 seconds), equivalent to approximately 0.019999993 seconds and therefore effectively the requested 0.02 seconds. Confirm the displayed value in the local Editor after import.
+- `ProjectSettings/DynamicsManager.asset` has an all-enabled layer collision matrix (`0xff...` across the serialized matrix). The intended explicit collision matrix is not yet configured.
+- `ProjectSettings/ProjectSettings.asset` retains `activeInputHandler: 2` (Both). The legacy Input Manager configuration remains present; the approved Input System action-map design and runtime migration are not complete.
+- The earlier Stage 1 commits for the Player tag, global main-scene build registration, captured mouse look and pause menu remain present in this branch. They still require local compile/Play Mode validation.
+- The game-state/bootstrap architecture, removal of mission/reward systems, input action maps and rebinding, quality-tier pipeline, test-scene generator and development-only console remain outstanding Stage 1 work. Do not start these changes until the current local compilation state is known.
+
+**Current gate:** awaiting the user's current Unity Console output (all red errors, if any), Package Manager > In Project status, and confirmation that `Karachi_Main.unity` opens without missing scripts. This remote review did not run Unity, compile scripts, build a player, execute Play Mode tests or measure performance.
+
+**Changes in this phase:** `PROGRESS.md` documentation only. No C# source, scene, prefab, package manifest/lockfile, project setting or asset was modified.
+
+
+### Phase 6 — User-reported clean Console (2026-12-27)
+
+The user reports that the Unity Console currently shows **no errors**. This clears the immediate Console-error gate by user report.
+
+**Verification boundary:** this is not an independently captured Console log and does not establish that the main scene has been opened successfully, that Play Mode is error-free over time, or that Windows/Android builds run. Those remain separate verification steps.
+
+**Code/settings changes:** none. This entry records the user's validation report only.
+
+
+### Phase 7 — User-confirmed main-scene Play Mode check (2026-12-27)
+
+The user confirms that `Karachi_Main` opens and enters Play Mode successfully without errors.
+
+**Verification boundary:** recorded as a user-reported Editor check. No video, Console export, automated test result or standalone build log was supplied. This does not verify Windows player build, Android player build, long-duration runtime stability or measured performance.
+
+**Implementation gate:** the immediate scene-open/Play Mode smoke-check gate is cleared by user report. Continue Stage 1 by inspecting all existing systems and dependencies before modifying source. Preserve the approved building geometry and sector streaming work. No gameplay code or project settings were changed in this phase.
