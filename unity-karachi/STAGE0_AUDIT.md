@@ -216,7 +216,7 @@ The following decisions are future recommendations only. Stage 0 did not modify 
 | Assets/Karachi/Scripts/WorldStreaming/OceanWaveSampler.cs | KEEP | Retain analytical water sampler and keep it synchronized with shader equations. |
 | Assets/Karachi/Scripts/WorldStreaming/WorldStreamer.cs | FIX | Keep sector ownership model; restore full prefab coverage, then profile memory/collider cost/load spikes. |
 
-**Disposition total:** Keep 13 · Fix 35 · Replace 2 · Delete 3.
+**Disposition total:** Keep 15 · Fix 35 · Replace 2 · Delete 3.
 
 ## 8. Missing art and production assets
 
