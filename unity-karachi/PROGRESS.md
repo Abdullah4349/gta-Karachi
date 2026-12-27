@@ -1138,3 +1138,12 @@ No Stage 2 or later work was started.
 - KarachiSkyController exposes a shared weather wave-chop value. Boat buoyancy now uses clear, haze and rain chop levels rather than switching only between clear and rain, making coastal water respond to the selected weather mode.
 - No road graph, 657-sector data, prefab assets, scenes or generated identifiers were modified. The water shader remains authored independently; its wave parameters still need to be kept visually aligned with OceanWaveSampler.
 - Validation pending: verify incremental pedestrian activation and cancellation on scene disable, confirm no duplicate pool routines, test population density on desktop/mobile, and compare boat motion in clear/haze/rain. No Unity compile or runtime test was run remotely.
+
+
+### Phase 58 — Stage 5 left-hand multi-lane traffic behavior
+
+- RoadGraph now computes lane-center offsets for one-way multi-lane roads using Pakistan left-hand traffic: the primary lane sits to the left and additional lanes progress to the right.
+- Traffic agents can perform a bounded right-side overtake on one-way roads only when the adjacent lane's forward sweep is clear, then return to the primary lane after the obstacle is passed and the cooldown expires.
+- Overtake speed is capped by the road edge speed limit; lane-change cooldown and the small passing-speed multiplier are configurable through CityLifeProfileSO.
+- Two-way roads are deliberately excluded from automated overtaking because the current OSM graph does not provide a sufficiently reliable oncoming-lane reservation model. Traffic signal visuals and signal phase metadata are also not inferred from the current road records.
+- Validation pending: inspect OSM one-way lane metadata, verify left/right offsets on the road mesh, confirm safe lane-change sweeps and return behavior, and test multi-lane junctions. No Unity compile or runtime test was run remotely.
