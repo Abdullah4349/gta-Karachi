@@ -651,17 +651,39 @@ namespace Karachi.Editor
                 return;
             }
 
-            int[] declared =
+            // The source-feature totals for linear OSM features are intentionally smaller
+            // than their clipped sector-fragment totals. Compare sector arrays against the
+            // explicit *Fragments fields, not the distinct source-feature counts.
+            int[] declaredFragments =
             {
-                manifest.totals.roads, manifest.totals.buildings, manifest.totals.parks,
-                manifest.totals.water, manifest.totals.landuse, manifest.totals.railways,
-                manifest.totals.waterways, manifest.totals.coastlines, manifest.totals.pois
+                manifest.totals.roadFragments,
+                manifest.totals.buildings,
+                manifest.totals.parks,
+                manifest.totals.water,
+                manifest.totals.landuse,
+                manifest.totals.railwayFragments,
+                manifest.totals.waterwayFragments,
+                manifest.totals.coastlineFragments,
+                manifest.totals.pois
             };
-            string[] names = { "roads", "buildings", "parks", "water", "landuse", "railways", "waterways", "coastlines", "pois" };
+            string[] names = { "road fragments", "buildings", "parks", "water", "landuse",
+                "railway fragments", "waterway fragments", "coastline fragments", "pois" };
             for (int i = 0; i < sums.Length; i++)
-                if (sums[i] != declared[i])
+            {
+                if (sums[i] != declaredFragments[i])
                     errors.Add("Manifest total mismatch for " + names[i] +
-                        ": sector records sum to " + sums[i] + ", manifest declares " + declared[i] + ".");
+                        ": sector records sum to " + sums[i] + ", manifest declares " + declaredFragments[i] + ".");
+            }
+
+            if (manifest.totals.roads > manifest.totals.roadFragments)
+                errors.Add("Distinct source road count exceeds clipped road-fragment count.");
+            if (manifest.totals.railways > manifest.totals.railwayFragments)
+                errors.Add("Distinct source railway count exceeds clipped railway-fragment count.");
+            if (manifest.totals.waterways > manifest.totals.waterwayFragments)
+                errors.Add("Distinct source waterway count exceeds clipped waterway-fragment count.");
+            if (manifest.totals.coastlines > manifest.totals.coastlineFragments)
+                errors.Add("Distinct source coastline count exceeds clipped coastline-fragment count.");
+
             if (manifest.totals.sectors != manifest.sectors.Count)
                 errors.Add("Manifest sector total declares " + manifest.totals.sectors +
                     " but contains " + manifest.sectors.Count + " entries.");
