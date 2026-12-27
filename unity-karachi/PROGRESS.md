@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 62f51b675dd8e4f5001b54189458dbb65024c1d7  
+**Audited HEAD:** 390d4bf27fd1901d2971d86a452be1a2c053c009  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -17,7 +17,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
 | Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
 | Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
-| Stage 3 — Environment art and original assets | In progress — procedural Karachi facade detail pass implemented; visual review pending | Added facade frames, shopfront awnings, selective AC units and deterministic rooftop water-tank equipment; original hero assets and environment prop kits remain. |
+| Stage 3 — Environment art and original assets | In progress — facade detail pass and seven-prefab original street prop kit implemented; visual review and hero assets pending | Added rooftop tank, AC unit, satellite dish, streetlight, utility pole, shop awning and shop signboard prefabs. Original player vehicles and animated pedestrian models remain. |
 | Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
 | Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian systems and scene setup implemented; assets/NavMesh/audio validation pending | Needs original traffic/pedestrian prefabs, baked NavMesh, audio clips and local Play Mode verification. |
 | Stage 6 — Performance, platform QA and release hardening | In progress — Android road-data packaging and streaming/collision/quality budgets implemented; builds and profiling pending | Must run Windows and Android Development builds, verify streaming data, profile representative devices, and complete release checks. |
@@ -696,3 +696,20 @@ No Stage 2 or later work was started.
 **Known limitation:** this phase fixes runtime road-graph data delivery for ambient traffic. The full OSM source data remains editor-only; other future runtime systems must use the same packaged provider or a separate async provider rather than calling GeoJsonLoader's synchronous Application.dataPath methods in a player build.
 
 **Stage 6 status:** platform data packaging and performance policy implemented; actual build, device profiling and release hardening remain.
+
+
+### Phase 26 — Stage 3 original modular Karachi street prop kit (factory implemented; assets generated when Unity menu runs)
+
+- Added a Unity Editor factory at `Tools > Karachi > Stage 3 > Generate Original Street Prop Kit`.
+- The factory generates seven project-owned, metre-sized mesh/prefab assets: rooftop water tank, rooftop AC unit, satellite dish, streetlight, utility pole with insulators/wire geometry, shop awning and shop signboard.
+- Meshes are custom generated from vertices/triangles with UVs and recalculated normals; props use separate material parts and simple collision bounds. They are not built from Unity primitive placeholder objects.
+- Added KarachiStreetPropLibrarySO to hold the generated prefab references. The factory creates the library asset and assigns each generated prefab.
+- Materials are project-owned and use URP/Lit when available, falling back to the built-in Standard shader; no external copyrighted asset is imported.
+- Assets are authored in metre-sized local space. Placement on OSM-projected geometry must use the selected world-scale policy; the factory does not scatter props into production sectors or alter the unresolved 0.20 scale decision.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Editor/KarachiOriginalStreetPropFactory.cs
+- Added: Assets/Karachi/Scripts/WorldStreaming/KarachiStreetPropLibrarySO.cs
+- Modified: PROGRESS.md.
+
+**Important:** the factory has been committed but cannot create its Unity-generated Mesh/Material/Prefab/ScriptableObject assets until the user runs the menu in the Editor. No generated prefab or .meta file is claimed to exist yet. After generation, inspect each prefab and material before using it in the main world.
