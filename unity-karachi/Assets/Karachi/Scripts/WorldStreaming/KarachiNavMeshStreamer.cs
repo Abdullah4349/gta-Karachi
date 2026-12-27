@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using Karachi.AI;
 using Karachi.Core;
 using UnityEngine;
 using UnityEngine.AI;
@@ -15,8 +14,10 @@ namespace Karachi.WorldStreaming
     public sealed class KarachiNavMeshStreamer : MonoBehaviour
     {
         public Transform playerTransform;
-        public CityLifeProfileSO profile;
         public WorldStreamer worldStreamer;
+        public Vector3 desktopNavMeshVolume = new Vector3(280f, 70f, 280f);
+        public Vector3 mobileNavMeshVolume = new Vector3(160f, 45f, 160f);
+        [Min(0.1f)] public float navMeshRefreshDelaySeconds = 1.5f;
         [Min(0)] public int agentTypeId;
 
         private readonly List<NavMeshBuildSource> _sources = new List<NavMeshBuildSource>();
@@ -30,25 +31,31 @@ namespace Karachi.WorldStreaming
 
         private void Awake()
         {
-            ApplyProfile();
+            ApplyPlatformVolume();
             _groundLayerMask = LayerMask.GetMask("Ground");
         }
 
-        public void Configure(Transform player, WorldStreamer streamer, CityLifeProfileSO cityProfile)
+        public void Configure(
+            Transform player,
+            WorldStreamer streamer,
+            Vector3 desktopVolume,
+            Vector3 mobileVolume,
+            float refreshDelaySeconds)
         {
             playerTransform = player;
             worldStreamer = streamer;
-            profile = cityProfile;
-            ApplyProfile();
+            desktopNavMeshVolume = Vector3.Max(Vector3.one, desktopVolume);
+            mobileNavMeshVolume = Vector3.Max(Vector3.one, mobileVolume);
+            navMeshRefreshDelaySeconds = Mathf.Max(0.1f, refreshDelaySeconds);
+            ApplyPlatformVolume();
             _lastBuiltSector = new Vector2Int(int.MinValue, int.MinValue);
         }
 
-        private void ApplyProfile()
+        private void ApplyPlatformVolume()
         {
-            if (profile == null) return;
             _volumeSize = Application.isMobilePlatform
-                ? profile.mobileNavMeshVolume
-                : profile.desktopNavMeshVolume;
+                ? mobileNavMeshVolume
+                : desktopNavMeshVolume;
         }
 
         private void Update()
@@ -66,7 +73,7 @@ namespace Karachi.WorldStreaming
 
         private IEnumerator RefreshAfterStreamingSettles()
         {
-            float delay = profile != null ? profile.navMeshRefreshDelaySeconds : 1.5f;
+            float delay = navMeshRefreshDelaySeconds;
             yield return new WaitForSeconds(delay);
 
             if (playerTransform != null)
