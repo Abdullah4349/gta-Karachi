@@ -218,7 +218,6 @@ namespace Karachi.Editor
             var support = new MeshBuilder();
             support.AddCylinder(Vector3.zero, new Vector3(0f, 0.72f, 0f), 0.055f, 10);
             support.AddBeam(new Vector3(0f, 0.58f, 0f), new Vector3(0f, 1.02f, -0.20f), 0.035f);
-            support.AddDish(new Vector3(0f, 1.02f, -0.18f), 0.62f, 0.13f, 24);
             support.AddBeam(new Vector3(0f, 1.02f, -0.18f), new Vector3(0f, 1.02f, -0.82f), 0.025f);
             SavePart(root, "DishFrame", support, steel, "Karachi_SatelliteDish_Frame");
 
