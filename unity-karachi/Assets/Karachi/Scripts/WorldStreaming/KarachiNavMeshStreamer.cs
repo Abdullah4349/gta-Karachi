@@ -46,7 +46,7 @@ namespace Karachi.WorldStreaming
             _surface.size = Application.isMobilePlatform
                 ? profile.mobileNavMeshVolume
                 : profile.desktopNavMeshVolume;
-            _surface.layerMask = LayerMask.GetMask("Ground", "Roads", "Sidewalks");
+            _surface.layerMask = LayerMask.GetMask("Ground");
             _surface.useGeometry = NavMeshCollectGeometry.RenderMeshes;
             _surface.center = Vector3.zero;
         }
@@ -71,7 +71,7 @@ namespace Karachi.WorldStreaming
 
             if (playerTransform != null && _surface != null)
             {
-                _surface.center = playerTransform.position;
+                _surface.center = transform.InverseTransformPoint(playerTransform.position);
                 if (_surface.navMeshData == null)
                     _surface.BuildNavMesh();
                 else
