@@ -225,3 +225,58 @@ The user confirms that `Karachi_Main` opens and enters Play Mode successfully wi
 **Verification boundary:** this is a user-reported Editor check. It does not yet verify a sustained session, the requested systems, a Development Build, or an Android device build. No script or scene changes are made by this entry.
 
 **Stage 1 next implementation review:** trace current runtime startup, game state ownership, input consumers, mission/reward UI and world-scale conversion before deleting or replacing any connected systems.
+
+
+### Phase 8 — Remove legacy mission and reward content (repository implementation committed; local Editor validation pending)
+
+**Scope completed in source and asset files:**
+- Removed `MissionManager`, mission checkpoint progression and mission completion rewards.
+- Removed stunt-jump rewards, speed-trap rewards and cash-pickup scripts/data.
+- Removed mission category/checkpoint/pickup/stunt/speed-trap data types and city database fields.
+- Removed mission progress from the HUD and mission wiring from `GameBootstrap`.
+- Removed mission/reward seed generation from the Editor asset generator.
+- Removed mission-specific ScriptableObject repair/verification paths.
+- Removed the six legacy mission ScriptableObject assets, their metadata, the `MissionSO` script and its metadata, and the obsolete Missions folder metadata.
+- Replaced NPC chatter that referred to mission tasks, cash deliveries, speed cameras and real vehicle brands with ambient Karachi street dialogue.
+- Removed the taxi fare completion counter and mission/pickup/reward save records.
+
+**Preserved intentionally:**
+- The wallet balance remains because the existing `RepairBay` still uses it; the wallet HUD remains too. This pass does not silently change the repair-cost mechanic.
+- Existing vehicle unlock/customization data, graphics/time/weather settings, NPC contacts, neighborhoods, districts, landmarks, respawn points and the `LifeStateManager` remain.
+- `SaveData.CurrentVersion` is now 3. The existing `karachi_save_v2.json` filename is retained so current wallet, vehicle and settings data can still be read; obsolete JSON fields are ignored by the updated type.
+
+**Editor database migration menu added to an existing Editor script:**
+- `Tools > Karachi > Stage 1 > Finalize Legacy Content Cleanup`
+- It asks for confirmation, marks the current city database dirty, saves and force-reserializes it using the new schema, and removes the legacy Missions folder if it is still present. This is required to strip legacy serialized mission and NPC `missionId` fields from the existing `KarachiCityDatabase.asset` YAML.
+
+**Changed files:**
+- `Assets/Karachi/Scripts/Core/CityDatabaseSO.cs`
+- `Assets/Karachi/Scripts/Core/KarachiCityDataDefaults.cs`
+- `Assets/Karachi/Scripts/Core/KarachiTypes.cs`
+- `Assets/Karachi/Scripts/Core/SaveAndScalability.cs`
+- `Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs`
+- `Assets/Karachi/Scripts/Gameplay/MissionAndWorldActivities.cs` (now contains only life-state and repair-bay behavior)
+- `Assets/Karachi/Scripts/UI/KarachiUiControllers.cs`
+- `Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs`
+- `Assets/Karachi/Scripts/Editor/KarachiScriptableObjectRepair.cs`
+- `Assets/Karachi/Scripts/AI/CityLifeAndDialogue.cs`
+
+**Deleted files:**
+- `Assets/Karachi/Scripts/Core/MissionSO.cs` and its `.meta`
+- All six files under `Assets/Karachi/ScriptableObjects/Missions/` and each corresponding `.meta`
+- `Assets/Karachi/ScriptableObjects/Missions.meta`
+
+**Verification performed on the remote branch:**
+- The remote Unity Scripts tree contains no MissionSO source/assets or Missions folder metadata.
+- The ten changed C# files were re-read and scanned; no references remain to the removed mission, pickup, stunt, speed-trap, taxi-fare or mission-save symbols.
+- No scene or sector prefab file was edited.
+- The user's earlier clean Console and Play Mode reports predate this code change. This phase has **not** yet been compiled or run in the local Unity Editor.
+
+**Local validation gate before proceeding:**
+1. Pull the latest `feature/greater-karachi-osm-expansion` branch and allow Unity 6000.7.1f1 to recompile.
+2. Run `Tools > Karachi > Stage 1 > Finalize Legacy Content Cleanup` once and accept its confirmation.
+3. Run `Tools > Karachi > 5. Verify ScriptableObject References`; confirm the city database and seven district assets load.
+4. Open `Karachi_Main`, enter Play Mode and confirm the streamed world, player, camera and driving remain functional with no Console errors.
+5. Confirm there are no missing-script warnings, mission UI references or Mission ScriptableObject assets.
+
+**Remaining Stage 1 work (not implemented in this phase):** centralized boot/loading/title/playing/paused state and events; remove scattered runtime `FindObject` lookups; Input System action maps and rebinding; explicit physics collision matrix; URP Low/Medium/High/Ultra quality assets; world-scale test-street comparison; Editor-generated physics test scene; development-only console; Windows and Android device builds. No later stage has been started.
