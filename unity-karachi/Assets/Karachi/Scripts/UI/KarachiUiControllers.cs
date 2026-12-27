@@ -77,10 +77,10 @@ namespace Karachi.UI
         private void Update()
         {
             if (player == null) return;
-            bool mobile = Application.isMobilePlatform;
-            bool onFoot = mobile && !player.InVehicle;
-            bool inBoat = mobile && player.CurrentBoat != null;
-            bool inVehicle = mobile && player.CurrentVehicle != null;
+            bool gameplay = Application.isMobilePlatform && GameStateService.IsGameplayActive;
+            bool onFoot = gameplay && !player.InVehicle;
+            bool inBoat = gameplay && player.CurrentBoat != null;
+            bool inVehicle = gameplay && player.CurrentVehicle != null;
 
             if (onFootControlsRoot != null && onFootControlsRoot.activeSelf != onFoot)
                 onFootControlsRoot.SetActive(onFoot);
