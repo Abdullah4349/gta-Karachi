@@ -1050,3 +1050,59 @@ No Stage 2 or later work was started.
 
 **Added file:** SETUP.md.
 
+
+
+### Phase 47 — Stage 1 player locomotion integration
+
+- Preserved the existing CharacterController motor and its ScriptableObject movement profile: 4.6 m/s walk, 7.4 m/s sprint, 1.35 m jump, acceleration/deceleration, air control, rotation response and stamina drain/recovery.
+- Added a profile binder so the advanced systems receive the existing movement profile and a separate advanced profile without replacing the input service or movement context.
+- Added external impulse support to the player motor for speed-dependent vehicle exits.
+- Player damage delegates to the advanced vitality component when installed, while legacy public health/armour values remain synchronized for existing HUD consumers.
+
+### Phase 48 — Stage 2 traversal assistance
+
+- Added KarachiPlayerTraversal for CharacterController step-offset tuning, forward obstacle vaulting, landing clearance checks and downhill acceleration on surfaces above the controller slope limit.
+- Jump input attempts a vault when a suitable low obstacle is detected; otherwise the existing jump-height/gravity motor runs unchanged.
+- Vault landing height uses the CharacterController bottom offset and the target ground normal is checked against the slope limit.
+- Traversal values are stored in KarachiPlayerAdvancedProfileSO and applied by KarachiPlayerProfileBinder.
+
+### Phase 49 — Stage 3 avatar blend-tree animation
+
+- Added KarachiPlayerAnimatorDriver and the Editor installer Tools > Karachi > Stage 3–7 > Install Advanced Player Systems.
+- The installer creates an Animator Controller, transform-animation clips and a 1D locomotion Blend Tree for idle, walk, jog and sprint, plus start, stop, turn, jump, fall, land and get-up states.
+- The controller is built for the existing original project-owned transform-pivot avatar and does not require third-party animation packages or imported GTA content.
+- Important art boundary: this is a procedural transform rig, not a skinned Humanoid Avatar with retargetable mocap bones. A final character artist/model with a proper humanoid skeleton and authored motion capture remains a separate art upgrade.
+
+### Phase 50 — Stage 4 pose assistance
+
+- Added KarachiPlayerPoseAssist for ground-normal foot/ankle orientation and restrained head look toward an optional look target.
+- Foot correction is applied on top of the current animated limb rotation so it does not replace the locomotion blend-tree swing.
+- The generated avatar has leg pivots rather than independent skinned foot bones; this is a lightweight transform-rig approximation, not full Humanoid Animator IK or a guarantee of zero foot sliding on every surface.
+
+### Phase 51 — Stage 5 health, armour, fall damage and ragdoll recovery
+
+- Added KarachiPlayerVitality with health, armour absorption, fall-height threshold, fall damage, healing and timed knockout recovery.
+- Added KarachiPlayerRagdoll, which builds colliders, rigidbodies and CharacterJoints on the generated avatar's torso/head/limb pivots, disables the CharacterController and Animator during knockout, then restores the saved local pose and fires the get-up animation trigger on recovery.
+- Vitality values and ragdoll recovery timing are configurable through KarachiPlayerAdvancedProfileSO.
+- This ragdoll is designed for the generated transform-rig avatar. It must be reviewed for collider/joint stability and collision-layer behavior in Play Mode before production use.
+
+### Phase 52 — Stage 6 vehicle boarding and exit sequences
+
+- Extended the existing car interaction bridge with a coroutine-based approach-to-door sequence, optional door-pivot animation (when a child transform name contains Door), boarding delay and camera handoff.
+- Exiting opens the optional door, uses the existing safe-ground candidate search, keeps the player in the vehicle when no safe exit exists, and restores the camera only after a successful exit.
+- Low-speed exits include a short step-out movement. Exiting above 6 m/s applies a forward/lateral/upward impulse to simulate a jump-out.
+- Boat interaction and its existing dry-shore exit validation remain unchanged. A fully authored seat/door animation still depends on vehicle art containing correctly named pivots and needs visual review.
+
+### Phase 53 — Stage 7 advanced third-person camera
+
+- Extended KarachiCameraRig with shoulder framing and delayed heading recentering while preserving the existing sensitivity, invert-Y, camera presets, pause/settings UI and target switching.
+- Added KarachiCameraCollisionRig for late sphere-cast collision correction and speed-based field-of-view widening. The component follows the active player/vehicle target.
+- Collision radius/padding, follow response and FOV behavior are tunable through KarachiPlayerAdvancedProfileSO.
+- Camera collision and shoulder offsets require narrow-lane and vehicle-camera Play Mode tuning; no camera performance or no-clipping claim is made without local testing.
+
+### Phase 54 — Stage 8 integration and validation documentation
+
+- Added Tools > Karachi > Stage 3–7 > Install Advanced Player Systems. It creates the advanced profile asset, attaches traversal/vitality/ragdoll/profile components to the PlayerController, generates the Animator Controller and clips, assigns pose-assist references, and installs camera collision/FOV support.
+- Updated SETUP.md with the exact generation/install order and traversal, health, ragdoll, vehicle and camera validation checklist.
+- Source was committed remotely. No Unity Editor compilation, Play Mode traversal test, generated prefab/Animator execution, vehicle test, Windows/Android build or device profiling has been run remotely.
+- Remaining validation includes C# compilation, vault landing/capsule clearance, stairs and steep slopes, foot pose and blend-tree transitions, ragdoll joint stability/recovery, car door/seat pivots, high-speed exits, camera collision in narrow lanes, and target-device performance.
