@@ -117,25 +117,15 @@ namespace Karachi.Core
     }
 
     [Serializable]
-    public class StringFloatEntry
-    {
-        public string key;
-        public float value;
-    }
-
-    [Serializable]
     public class SaveData
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
 
         public int version = CurrentVersion;
         public int money = 3500;
         public List<string> unlockedVehicles = new List<string> { "mehran", "qingqi", "boat" };
         public string selectedVehicle = "mehran";
         public List<VehicleColorEntry> vehicleColors = new List<VehicleColorEntry>();
-        public List<string> completedMissions = new List<string>();
-        public List<StringFloatEntry> bestTimes = new List<StringFloatEntry>();
-        public List<string> pickupsCollected = new List<string>();
         public bool muted = false;
         public bool autoCycle = true;
         public TimePreset timePreset = TimePreset.Golden;
@@ -145,10 +135,7 @@ namespace Karachi.Core
         public MobileSteerMode mobileSteerMode = MobileSteerMode.Buttons;
         public float mouseSensitivity = 1.0f;
         public bool invertMouseY = false;
-        public List<string> stuntJumpsDone = new List<string>();
-        public List<StringFloatEntry> speedTrapRecords = new List<StringFloatEntry>();
         public int highestWantedSurvived = 0;
-        public int faresCompleted = 0;
         public RadioStationId radioStation = RadioStationId.Synthwave;
 
         public void Sanitize()
@@ -163,16 +150,10 @@ namespace Karachi.Core
             {
                 selectedVehicle = "mehran";
             }
-            completedMissions ??= new List<string>();
-            bestTimes ??= new List<StringFloatEntry>();
-            pickupsCollected ??= new List<string>();
             vehicleColors ??= new List<VehicleColorEntry>();
-            stuntJumpsDone ??= new List<string>();
-            speedTrapRecords ??= new List<StringFloatEntry>();
             graphicsSettings ??= GraphicsScalabilitySettings.FromPreset(graphicsQuality);
             mouseSensitivity = Mathf.Clamp(mouseSensitivity, 0.4f, 2.2f);
             highestWantedSurvived = Mathf.Clamp(highestWantedSurvived, 0, 5);
-            faresCompleted = Mathf.Max(0, faresCompleted);
         }
 
         private void EnsureUnlocked(string key)
@@ -204,31 +185,7 @@ namespace Karachi.Core
             vehicleColors.Add(new VehicleColorEntry { vehicleKey = k, hexColor = hex });
         }
 
-        public void RecordBestTime(string missionId, float seconds)
-        {
-            for (int i = 0; i < bestTimes.Count; i++)
-            {
-                if (bestTimes[i].key == missionId)
-                {
-                    if (seconds < bestTimes[i].value) bestTimes[i].value = seconds;
-                    return;
-                }
-            }
-            bestTimes.Add(new StringFloatEntry { key = missionId, value = seconds });
-        }
 
-        public void RecordSpeedTrap(string trapId, float kmh)
-        {
-            for (int i = 0; i < speedTrapRecords.Count; i++)
-            {
-                if (speedTrapRecords[i].key == trapId)
-                {
-                    if (kmh > speedTrapRecords[i].value) speedTrapRecords[i].value = kmh;
-                    return;
-                }
-            }
-            speedTrapRecords.Add(new StringFloatEntry { key = trapId, value = kmh });
-        }
     }
 
     public static class SaveSystem
