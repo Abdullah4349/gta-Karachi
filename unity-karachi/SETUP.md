@@ -166,3 +166,11 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Confirm lane 0 remains the left-side travel lane and lane 1 is the right-side passing lane on one-way roads.
 - [ ] Confirm an agent only changes right when its passing-lane SphereCast is clear, respects cooldown, and returns left after passing.
 - [ ] Confirm two-way roads never use the passing-lane behavior and all traffic remains within the road corridor.
+
+
+### Police roadblock validation
+
+- [ ] At an elevated wanted level, fast vehicle pursuits can form a three-unit roadblock ahead of the player when sufficient separation exists.
+- [ ] Units brake and rotate across the roadway without stacking; units beyond the first three continue flank/intercept behavior.
+- [ ] Verify roadblocks do not form during foot pursuits, slow traffic or close-range engagements.
+- [ ] Confirm roadblock behavior stops when the wanted level is cleared and does not leave persistent police blockers in free roam.
