@@ -129,7 +129,7 @@ namespace Karachi.Core
             _horn = AddButton("Horn", "<Keyboard>/h", "<Gamepad>/dpad/down");
             _flipRecover = AddButton("FlipRecover", "<Keyboard>/r", "<Gamepad>/buttonEast");
             _fire = AddButton("Fire", "<Mouse>/leftButton", "<Gamepad>/rightTrigger");
-            _reload = AddButton("Reload", "<Keyboard>/r", "<Gamepad>/buttonNorth");
+            _reload = AddButton("Reload", "<Keyboard>/t", "<Gamepad>/buttonNorth");
             _consoleToggle = AddButton("ConsoleToggle", "<Keyboard>/f2");
             _consoleSubmit = AddButton("ConsoleSubmit", "<Keyboard>/enter");
 

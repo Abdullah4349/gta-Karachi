@@ -13,8 +13,6 @@ namespace Karachi.Gameplay
     public sealed class KarachiDevelopmentConsole : MonoBehaviour
     {
         private readonly List<string> _lines = new List<string>();
-        public static bool IsOpen { get; private set; }
-
         private bool _open;
         private bool _resumeOnClose;
         private CursorLockMode _previousLockState;
@@ -51,7 +49,6 @@ namespace Karachi.Gameplay
             Cursor.visible = true;
 
             _open = true;
-            IsOpen = true;
             KarachiInputService.SetDeveloperConsoleOpen(true);
             AddLine("Karachi Developer Console — type 'help'.");
         }
@@ -59,7 +56,6 @@ namespace Karachi.Gameplay
         private void CloseConsole()
         {
             _open = false;
-            IsOpen = false;
             KarachiInputService.SetDeveloperConsoleOpen(false);
             if (_resumeOnClose)
                 GameStateService.Resume();

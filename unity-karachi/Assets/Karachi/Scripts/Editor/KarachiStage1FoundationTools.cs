@@ -1,5 +1,6 @@
 using System.IO;
 using Karachi.Core;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -11,6 +12,7 @@ namespace Karachi.Editor
     /// Stage 1 configuration verifier and generated 1-unit reference street scene.
     /// The scale scene is a disposable calibration fixture, not part of the main game.
     /// </summary>
+    [NoAutoStaticsCleanup]
     public static class KarachiStage1FoundationTools
     {
         private const string ScaleScenePath = "Assets/Karachi/Tests/KarachiWorldScaleValidation.unity";
