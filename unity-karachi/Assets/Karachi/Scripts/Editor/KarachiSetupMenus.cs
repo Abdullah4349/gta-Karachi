@@ -8,7 +8,7 @@ namespace Karachi.Editor
 {
     /// <summary>
     /// One-click menu utilities to configure Unity 6 physics layers/timestep and generate all
-    /// ScriptableObject assets (9 Vehicles, 7 Districts, 6 Missions, 1 CityDatabase).
+    /// ScriptableObject assets (9 Vehicles, 7 Districts, 1 CityDatabase).
     /// </summary>
     public static class KarachiSetupMenus
     {
@@ -55,7 +55,6 @@ namespace Karachi.Editor
             const string soRoot = "Assets/Karachi/ScriptableObjects";
             Directory.CreateDirectory($"{soRoot}/Vehicles");
             Directory.CreateDirectory($"{soRoot}/Districts");
-            Directory.CreateDirectory($"{soRoot}/Missions");
 
             // 9 VehicleProfileSO assets
             foreach (var vid in KarachiVehicleDefaults.VehicleOrder)
@@ -80,8 +79,6 @@ namespace Karachi.Editor
                 AssetDatabase.CreateAsset(db, dbPath);
             }
             db.districts.Clear();
-            db.missions.Clear();
-
             // 7 DistrictConfigSO assets
             foreach (var seed in KarachiCityDataDefaults.GetDistrictSeeds())
             {
@@ -107,44 +104,63 @@ namespace Karachi.Editor
                 db.districts.Add(d);
             }
 
-            // 6 MissionSO assets
-            foreach (var ms in KarachiCityDataDefaults.GetMissionSeeds())
-            {
-                string path = $"{soRoot}/Missions/Mission_{ms.id}.asset";
-                var m = AssetDatabase.LoadAssetAtPath<MissionSO>(path);
-                if (m == null)
-                {
-                    m = ScriptableObject.CreateInstance<MissionSO>();
-                    AssetDatabase.CreateAsset(m, path);
-                }
-                m.id = ms.id;
-                m.title = ms.title;
-                m.category = ms.category;
-                m.district = ms.district;
-                m.reward = ms.reward;
-                m.timeLimitSeconds = ms.timeLimit;
-                m.recommendedVehicle = ms.recommendedVehicle;
-                m.description = ms.description;
-                m.checkpoints = ms.checkpoints;
-                EditorUtility.SetDirty(m);
-                db.missions.Add(m);
-            }
-
             db.neighborhoods = KarachiCityDataDefaults.GetNeighborhoods();
             db.npcContacts = KarachiCityDataDefaults.GetNpcContacts();
-            db.cashPickups = KarachiCityDataDefaults.GetCashPickups();
             db.landmarks = KarachiCityDataDefaults.GetLandmarks();
-            db.stuntJumps = KarachiCityDataDefaults.GetStuntJumps();
-            db.speedTraps = KarachiCityDataDefaults.GetSpeedTraps();
             db.hospitalRespawns = KarachiCityDataDefaults.GetHospitalRespawns();
             db.thanaRespawns = KarachiCityDataDefaults.GetThanaRespawns();
             EditorUtility.SetDirty(db);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, 6 MissionSO, and KarachiCityDatabase assets.");
+            Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, and KarachiCityDatabase assets.");
         }
     }
+
+
+        [MenuItem("Tools/Karachi/Stage 1/Finalize Legacy Content Cleanup")]
+        public static void FinalizeLegacyContentCleanup()
+        {
+            const string databasePath = "Assets/Karachi/ScriptableObjects/KarachiCityDatabase.asset";
+            const string legacyMissionsFolder = "Assets/Karachi/ScriptableObjects/Missions";
+
+            if (!EditorUtility.DisplayDialog(
+                    "Finalize Stage 1 Content Cleanup",
+                    "This reserializes the city database using the current mission-free schema and removes any remaining legacy Mission ScriptableObject assets. Continue?",
+                    "Finalize Cleanup",
+                    "Cancel"))
+            {
+                return;
+            }
+
+            CityDatabaseSO database = AssetDatabase.LoadAssetAtPath<CityDatabaseSO>(databasePath);
+            if (database == null)
+            {
+                Debug.LogError($"[KarachiSetup] Could not load the city database at {databasePath}. No assets were deleted.");
+                return;
+            }
+
+            EditorUtility.SetDirty(database);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.ForceReserializeAssets(new[] { databasePath });
+
+            bool removedMissionFolder = false;
+            if (AssetDatabase.IsValidFolder(legacyMissionsFolder))
+            {
+                removedMissionFolder = AssetDatabase.DeleteAsset(legacyMissionsFolder);
+                if (!removedMissionFolder)
+                {
+                    Debug.LogError($"[KarachiSetup] Failed to remove legacy folder: {legacyMissionsFolder}");
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            Debug.Log(
+                "[KarachiSetup] Stage 1 content cleanup finished. City database was reserialized without legacy mission/reward fields. " +
+                $"Legacy mission folder removed: {removedMissionFolder || !AssetDatabase.IsValidFolder(legacyMissionsFolder)}.");
+        }
 
     /// <summary>
     /// Automatically applies ASTC 6x6/5x5 compression on Android and BC7 on Windows for Karachi PBR textures.
