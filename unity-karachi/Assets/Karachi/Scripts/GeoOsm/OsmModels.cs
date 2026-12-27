@@ -145,13 +145,17 @@ namespace Karachi.GeoOsm
         public int sz;
         public string path;
         public int roads;
+        public int roadFragments;
         public int buildings;
         public int parks;
         public int water;
         public int landuse;
         public int railways;
+        public int railwayFragments;
         public int waterways;
+        public int waterwayFragments;
         public int coastlines;
+        public int coastlineFragments;
         public int pois;
     }
 
