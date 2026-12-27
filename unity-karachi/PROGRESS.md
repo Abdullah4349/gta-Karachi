@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** f17d986d113a553bb68a03c1c27a19e6c4953694  
+**Audited HEAD:** ff844289b58706a1415979523cd1ff26a2999b9f  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -526,7 +526,7 @@ No Stage 2 or later work was started.
 **New menu item:** `Tools > Karachi > 9. Audit All OSM Sector Data (Read Only)`
 
 **Checks performed by the tool:**
-- Loads the OSM manifest and verifies its declared total counts against the sum of all sector entries.
+- Loads the OSM manifest and verifies its declared total counts against the sum of all sector entries. The data model now includes the explicit `roadFragments`, `railwayFragments`, `waterwayFragments` and `coastlineFragments` totals; clipped fragment arrays are compared with those fields rather than the distinct source-feature totals (which are expected to be smaller).
 - Iterates every manifest sector and verifies its JSON file exists and deserializes.
 - Checks each payload's embedded sector coordinates against its manifest coordinate.
 - Compares the manifest count against the actual JSON array length for roads, buildings, parks, water, land use, railways, waterways, coastlines and POIs.
@@ -537,7 +537,8 @@ No Stage 2 or later work was started.
 - Supports cancellation with a partial report. It is read-only and does not modify JSON, prefabs, scene bindings, meshes or source assets.
 
 **Changed files:**
-- Modified: `Assets/Karachi/Scripts/Editor/BuildingGeometryValidator.cs` (added `KarachiWorldDataAudit` alongside the existing in-memory geometry fixtures).
+- Modified: `Assets/Karachi/Scripts/Editor/BuildingGeometryValidator.cs` (added `KarachiWorldDataAudit` alongside the existing in-memory geometry fixtures; corrected linear-feature fragment validation).
+- Modified: `Assets/Karachi/Scripts/GeoOsm/OsmModels.cs` (modelled source-feature versus clipped-fragment totals explicitly).
 - Modified: `PROGRESS.md`.
 
 **Remote source checks:** the modified C# file was re-fetched after commit; brace and parenthesis balances are zero and the audit menu/data-validation/prefab-coverage entry points are present. This is a static text check, not a C# compile.
