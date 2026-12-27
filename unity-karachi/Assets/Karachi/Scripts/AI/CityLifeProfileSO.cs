@@ -32,6 +32,11 @@ namespace Karachi.AI
         [Min(0.1f)] public float pedestrianFleeSpeed = 4.4f;
         [Min(0.1f)] public float pedestrianRepathMinSeconds = 4f;
         [Min(0.1f)] public float pedestrianRepathMaxSeconds = 9f;
+        [Header("Pedestrian Reactions")]
+        [Min(1f)] public float pedestrianThreatRadius = 13f;
+        [Min(1f)] public float pedestrianFleeDistance = 26f;
+        [Min(0.5f)] public float pedestrianPanicSeconds = 5.5f;
+        [Min(0.1f)] public float pedestrianThreatSampleSeconds = 0.35f;
 
         [Header("Streaming NavMesh")]
         public Vector3 desktopNavMeshVolume = new Vector3(280f, 70f, 280f);
@@ -51,6 +56,10 @@ namespace Karachi.AI
             trafficDespawnRadius = Mathf.Max(trafficSpawnRadius + 10f, trafficDespawnRadius);
             pedestrianDespawnRadius = Mathf.Max(pedestrianSpawnRadius + 10f, pedestrianDespawnRadius);
             pedestrianRepathMaxSeconds = Mathf.Max(pedestrianRepathMinSeconds, pedestrianRepathMaxSeconds);
+            pedestrianThreatRadius = Mathf.Max(1f, pedestrianThreatRadius);
+            pedestrianFleeDistance = Mathf.Max(1f, pedestrianFleeDistance);
+            pedestrianPanicSeconds = Mathf.Max(0.5f, pedestrianPanicSeconds);
+            pedestrianThreatSampleSeconds = Mathf.Max(0.1f, pedestrianThreatSampleSeconds);
             desktopNavMeshVolume.x = Mathf.Max(40f, desktopNavMeshVolume.x);
             desktopNavMeshVolume.y = Mathf.Max(20f, desktopNavMeshVolume.y);
             desktopNavMeshVolume.z = Mathf.Max(40f, desktopNavMeshVolume.z);
