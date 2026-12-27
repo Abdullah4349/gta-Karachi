@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 490e60601ac6b4eb6c9e71566a196a53ede169a3  
+**Audited HEAD:** 0d9ab95a762e20f38ce443e9c91cb6f9e3aad43f  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -756,3 +756,23 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Scale gate:** these ambient vehicles are full-size source models. Do not treat the 0.20 projected-road scale as validated. The world-scale comparison fixture must be inspected before enabling the traffic population in the main scene; otherwise full-size vehicles may not fit the currently projected road widths. No generated prefab files exist until the Editor factory is run.
+
+
+### Phase 29 — Stage 3 fictional vehicle naming and save migration
+
+- Replaced real-brand-based VehicleId enum identifiers with original fictional identifiers while preserving the exact enum numeric order so existing serialized VehicleProfileSO enum values remain stable.
+- Updated the default vehicle catalog and district recommendations to use the new enum identifiers. The three-wheel vehicle is now displayed as “Three-Wheel Rickshaw” rather than a brand name.
+- Changed persisted vehicle keys to original project names (khyber_800, saddar_kei, indus_classic, clifton_rs, commuter_70, street_125, w11_coach, three_wheel_rickshaw, harbour_speedboat).
+- Bumped SaveData to version 4 and added migration of legacy saved unlock keys, selected vehicle and saved vehicle colors. The parser continues accepting old keys for compatibility but writes the new fictional keys after the next save.
+- Renamed the editor test setup script/class/menu from the brand-named compact-car tool to KarachiCompactTestVehicleSetup / Generate Compact Test Vehicle. Updated the nearby-vehicle prompt default to “Compact Car”.
+
+**Changed files:**
+- Modified: Assets/Karachi/Scripts/Core/KarachiTypes.cs
+- Modified: Assets/Karachi/Scripts/Core/SaveAndScalability.cs
+- Modified: Assets/Karachi/Scripts/Vehicles/KarachiVehicleDefaults.cs
+- Modified: Assets/Karachi/Scripts/Core/KarachiCityDataDefaults.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/KarachiVehicleTestInteraction.cs
+- Added: Assets/Karachi/Scripts/Editor/KarachiCompactTestVehicleSetup.cs
+- Deleted: Assets/Karachi/Scripts/Editor/KarachiMehranTestVehicleSetup.cs
+
+**Migration note:** enum numeric order is intentionally unchanged; save migration is applied when SaveData.Sanitize runs. Verify that existing profile assets still resolve to the same vehicle after pulling, and verify selected vehicle/unlocks/colors after the first save.
