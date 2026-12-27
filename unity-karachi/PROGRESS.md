@@ -724,9 +724,9 @@ No Stage 2 or later work was started.
 - Generated meshes, materials and prefabs are saved under the project's Karachi asset folders and are referenced by the pedestrian manager after the Stage 5 setup menu is rerun.
 
 **Runtime NavMesh streaming**
-- Added KarachiNavMeshStreamer, requiring Unity AI Navigation's NavMeshSurface. It builds/updates a bounded volume around the player after the sector streamer has had time to load the new sector window.
+- Added KarachiNavMeshStreamer using the built-in UnityEngine.AI NavMeshBuilder API. It collects Ground-layer render meshes and builds/updates a bounded volume around the player after the sector streamer has had time to load the new sector window. No external AI Navigation package is required.
 - CityLifeProfileSO now contains separate desktop/mobile NavMesh volume dimensions and refresh delay.
-- Stage 5 scene setup now creates/configures NavMeshSurface and KarachiNavMeshStreamer, restricts collection to the existing Ground layer (the baked OSM road meshes use that layer), and connects the pedestrian manager/profile.
+- Stage 5 scene setup now creates/configures KarachiNavMeshStreamer, restricts collection to the existing Ground layer (the baked OSM road meshes use that layer), and connects the pedestrian manager/profile. The project package manifest and lock file remain unchanged.
 - Stage 5 setup automatically discovers and assigns generated pedestrian prefabs, and any traffic prefabs present in the Traffic folder.
 
 **Changed files:**
@@ -738,7 +738,7 @@ No Stage 2 or later work was started.
 - Modified: Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs
 - Modified: PROGRESS.md.
 
-**Limitations:** the factory is committed but Unity-generated pedestrian mesh/material/prefab assets do not exist until the user runs the menu. NavMeshSurface is built at runtime around loaded Ground-layer OSM road meshes; no sidewalk mesh has been generated yet, so pedestrians will initially use the available road surface NavMesh rather than dedicated footpaths. This needs visual and safety review. No NavMesh bake, agent path test, Play Mode test or Android test has been run remotely.
+**Limitations:** the factory is committed but Unity-generated pedestrian mesh/material/prefab assets do not exist until the user runs the menu. NavMeshSurface is built at runtime around loaded Ground-layer OSM road meshes; no sidewalk mesh has been generated yet, so pedestrians will initially use the available road surface NavMesh rather than dedicated footpaths. This needs visual and safety review. No NavMesh bake, agent path test, Play Mode test or Android test has been run remotely. The built-in NavMeshBuilder APIs are documented for Unity 6000.7: https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/ai/navmeshbuilder/buildnavmeshdata and https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/ai/navmeshbuilder/updatenavmeshdataasync.
 
 
 ### Phase 28 — Stage 3 original ambient traffic vehicle models (factory implemented; prefab generation/scale review pending)
