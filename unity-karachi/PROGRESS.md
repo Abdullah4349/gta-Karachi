@@ -141,3 +141,10 @@ Official references:
 - Unity 6.7: Mathematics is a built-in module — https://docs.unity.com/en-us/engine/6000.7/manual/whats-new/unity65
 
 **Still pending:** inspect AI Navigation and Addressables usage/availability, and decide whether obsolete core-package references should be removed from the manifest. No package manifest or lock-file changes have been made. The local screenshot evidence indicates Package Manager has loaded these packages; it does not replace a player build or Play Mode test.
+
+
+### Additional dependency usage check
+
+A repository-wide GitHub code search for `NavMeshSurface`, `Unity.AI.Navigation`, `Addressables` and `AssetReference` found no runtime/editor source references to those APIs. The pedestrian implementation does require Unity's `NavMeshAgent`, which is provided by the built-in AI module already present in the manifest. The README describes AI Navigation as an intended package and Addressables as optional future streaming support; the WorldStreamer currently uses directly serialized prefab references.
+
+**Decision:** do not add AI Navigation or Addressables during this foundation pass merely to match the README. Revisit AI Navigation when implementing and validating a NavMesh baking workflow, and Addressables only when a real asset-delivery/streaming design requires them.
