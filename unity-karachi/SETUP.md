@@ -66,10 +66,11 @@ Inspect the generated meshes, silhouettes, scale, materials, colliders and anima
 
 1. Tools > Karachi > Stage 4 > Generate and Assign Player Movement Profile
 2. Tools > Karachi > Stage 3–7 > Install Advanced Player Systems
-3. Tools > Karachi > Stage 1 > Generate Controls Rebinding UI
-4. Tools > Karachi > Stage 4 > Generate Mobile Touch Controls
-5. Tools > Karachi > Stage 4 > Generate Title Screen
-6. Tools > Karachi > Stage 4 > Generate HUD and Mobile Pause Button
+3. Tools > Karachi > Stage 3–7 > Audit Advanced Player Systems
+4. Tools > Karachi > Stage 1 > Generate Controls Rebinding UI
+5. Tools > Karachi > Stage 4 > Generate Mobile Touch Controls
+6. Tools > Karachi > Stage 4 > Generate Title Screen
+7. Tools > Karachi > Stage 4 > Generate HUD and Mobile Pause Button
 
 The title screen and HUD share the dedicated KarachiRuntimeCanvas. Generate the controls panel before the title screen so its Controls/Rebinding button can open it. The mobile controls generator preserves an existing pause button if the touch Canvas is regenerated.
 
@@ -108,6 +109,7 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Mobile touch movement, camera-look, vehicle controls and pause button work on an Android device.
 - [ ] Player locomotion matches the 4.6 m/s walk, 7.4 m/s sprint and 1.35 m jump profile; stamina drains and recovers.
 - [ ] Player traverses kerbs, stairs, vaultable low walls and steep slopes without jitter or getting stuck.
+- [ ] Tools > Karachi > Stage 3–7 > Audit Advanced Player Systems reports no missing references.
 - [ ] Animator blend tree covers idle/walk/jog/sprint and start/stop/turn/jump/fall/land/get-up transitions.
 - [ ] Foot alignment, head look and avatar pose remain stable on uneven terrain.
 - [ ] Fall damage, armour absorption, knockout ragdoll and timed recovery/get-up work without joint explosions.
