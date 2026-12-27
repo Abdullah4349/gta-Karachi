@@ -102,6 +102,12 @@ namespace Karachi.WorldStreaming
 
             if (_sources.Count == 0)
             {
+                if (_navMeshInstance.valid)
+                    _navMeshInstance.Remove();
+                _navMeshInstance = default;
+                if (_navMeshData != null)
+                    Destroy(_navMeshData);
+                _navMeshData = null;
                 Debug.LogWarning("[KarachiNavMeshStreamer] No Ground-layer render meshes were found in the active NavMesh volume.", this);
                 return;
             }
@@ -123,6 +129,10 @@ namespace Karachi.WorldStreaming
                 _navMeshInstance = NavMesh.AddNavMeshData(_navMeshData);
                 if (!_navMeshInstance.valid)
                     Debug.LogError("[KarachiNavMeshStreamer] Failed to register the generated NavMeshData.", this);
+            }
+            else if (!_navMeshInstance.valid)
+            {
+                _navMeshInstance = NavMesh.AddNavMeshData(_navMeshData);
             }
             else
             {
