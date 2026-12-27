@@ -16,7 +16,9 @@ namespace Karachi.UI
         public KarachiControlRebindingPanel controlsPanel;
 
         private GameBootstrap _bootstrap;
-        private bool _listenersWired;
+        private Button _wiredStartButton;
+        private Button _wiredControlsButton;
+        private Button _wiredQuitButton;
 
         public void Initialize()
         {
@@ -46,18 +48,29 @@ namespace Karachi.UI
         {
             if (_bootstrap != null)
                 _bootstrap.GameModeChanged -= HandleGameModeChanged;
+            if (_wiredStartButton != null) _wiredStartButton.onClick.RemoveListener(StartFreeRoam);
+            if (_wiredControlsButton != null) _wiredControlsButton.onClick.RemoveListener(OpenControls);
+            if (_wiredQuitButton != null) _wiredQuitButton.onClick.RemoveListener(Quit);
         }
 
         private void WireListeners()
         {
-            if (_listenersWired) return;
-            if (startButton == null && controlsButton == null && quitButton == null)
+            if (_wiredStartButton == startButton &&
+                _wiredControlsButton == controlsButton &&
+                _wiredQuitButton == quitButton)
                 return;
 
-            if (startButton != null) startButton.onClick.AddListener(StartFreeRoam);
-            if (controlsButton != null) controlsButton.onClick.AddListener(OpenControls);
-            if (quitButton != null) quitButton.onClick.AddListener(Quit);
-            _listenersWired = true;
+            if (_wiredStartButton != null) _wiredStartButton.onClick.RemoveListener(StartFreeRoam);
+            if (_wiredControlsButton != null) _wiredControlsButton.onClick.RemoveListener(OpenControls);
+            if (_wiredQuitButton != null) _wiredQuitButton.onClick.RemoveListener(Quit);
+
+            _wiredStartButton = startButton;
+            _wiredControlsButton = controlsButton;
+            _wiredQuitButton = quitButton;
+
+            if (_wiredStartButton != null) _wiredStartButton.onClick.AddListener(StartFreeRoam);
+            if (_wiredControlsButton != null) _wiredControlsButton.onClick.AddListener(OpenControls);
+            if (_wiredQuitButton != null) _wiredQuitButton.onClick.AddListener(Quit);
         }
 
         private void HandleGameModeChanged(GameMode previous, GameMode next)
