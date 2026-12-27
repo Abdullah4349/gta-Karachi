@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 namespace Karachi.UI
 {
-    /// <summary>Lightweight free-roam HUD for money, environment, movement mode and speed.</summary>
+    /// <summary>Free-roam HUD and mobile pause-button bridge.</summary>
     public sealed class KarachiRuntimeHudController : MonoBehaviour
     {
         public GameObject hudRoot;
@@ -15,49 +15,55 @@ namespace Karachi.UI
         public Text speedText;
         public Button pauseButton;
 
-        private bool _pauseButtonWired;
         private GameBootstrap _bootstrap;
         private PlayerController _player;
         private float _refreshTimer;
+        private bool _pauseListenerWired;
 
         public void Initialize()
         {
             if (_bootstrap == null) _bootstrap = GameBootstrap.Instance;
             if (_player == null && _bootstrap != null) _player = _bootstrap.playerController;
-            if (!_pauseButtonWired && pauseButton != null)
+            if (!_pauseListenerWired && pauseButton != null)
             {
-                pauseButton.onClick.AddListener(PauseGame);
-                _pauseButtonWired = true;
+                pauseButton.onClick.AddListener(TogglePause);
+                _pauseListenerWired = true;
             }
-        }
-
-        private void PauseGame()
-        {
-            if (_bootstrap == null) _bootstrap = GameBootstrap.Instance;
-            if (_bootstrap != null && _bootstrap.CurrentMode == GameMode.Playing)
-                _bootstrap.SetPaused(true);
+            if (_bootstrap != null)
+                HandleGameModeChanged(_bootstrap.CurrentMode, _bootstrap.CurrentMode);
         }
 
         private void Start()
         {
             Initialize();
             if (_bootstrap != null)
-            {
                 _bootstrap.GameModeChanged += HandleGameModeChanged;
-                HandleGameModeChanged(_bootstrap.CurrentMode, _bootstrap.CurrentMode);
-            }
         }
 
         private void OnDestroy()
         {
             if (_bootstrap != null)
                 _bootstrap.GameModeChanged -= HandleGameModeChanged;
+            if (_pauseListenerWired && pauseButton != null)
+                pauseButton.onClick.RemoveListener(TogglePause);
+        }
+
+        public void TogglePause()
+        {
+            if (_bootstrap == null) _bootstrap = GameBootstrap.Instance;
+            if (_bootstrap == null) return;
+            if (_bootstrap.CurrentMode == GameMode.Playing)
+                _bootstrap.SetPaused(true);
+            else if (_bootstrap.CurrentMode == GameMode.Paused)
+                _bootstrap.SetPaused(false);
         }
 
         private void HandleGameModeChanged(GameMode previous, GameMode next)
         {
             if (hudRoot != null)
                 hudRoot.SetActive(next == GameMode.Playing);
+            if (pauseButton != null)
+                pauseButton.gameObject.SetActive(Application.isMobilePlatform && next == GameMode.Playing);
         }
 
         private void Update()
@@ -71,15 +77,14 @@ namespace Karachi.UI
 
             SaveData save = _bootstrap.CurrentSave;
             if (moneyText != null && save != null)
-                moneyText.text = "CASH  PKR " + save.money.ToString("N0");
+                moneyText.text = "CASH  PKR " + save.money.ToString("N0)";
 
             if (environmentText != null && save != null)
                 environmentText.text = "KARACHI  |  " + save.timePreset.ToString().ToUpperInvariant() +
                     "  |  " + save.weather.ToString().ToUpperInvariant();
 
-            float speed = GetCurrentSpeedKph();
             if (speedText != null)
-                speedText.text = speed.ToString("000") + " KM/H";
+                speedText.text = GetCurrentSpeedKph().ToString("000") + " KM/H";
 
             if (modeText != null)
             {
