@@ -98,6 +98,7 @@ namespace Karachi.UI
         public void SetBoost(bool held) { state.boost = held; Push(); }
         public void SetHorn(bool held) { state.horn = held; Push(); }
         public void SetJump(bool held) { state.jump = held; Push(); }
+        public void SetSprint(bool held) { state.sprint = held; Push(); }
         public void SetInteract(bool held) { state.interact = held; Push(); }
         public void SetJoystick(Vector2 axis) { state.moveX = axis.x; state.moveY = axis.y; Push(); }
 
