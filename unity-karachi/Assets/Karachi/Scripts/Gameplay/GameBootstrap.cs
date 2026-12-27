@@ -3,7 +3,6 @@ using Karachi.AI;
 using Karachi.Audio;
 using Karachi.Core;
 using Karachi.WorldStreaming;
-using Karachi.UI;
 using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
@@ -27,7 +26,7 @@ namespace Karachi.Gameplay
         public KarachiAudioManager audioManager;
         public KarachiNavMeshStreamer navMeshStreamer;
         public Camera mainCamera;
-        public KarachiTitleScreenController titleScreenController;
+        public GameObject titleScreenRoot;
 
         public static GameBootstrap Instance { get; private set; }
         public GameMode CurrentMode => GameStateService.CurrentMode;
@@ -115,7 +114,7 @@ if (Application.isEditor || Debug.isDebugBuild)
 
             // If the optional title UI is generated and assigned, wait for player input.
             // Keep the previous immediate free-roam behavior when the title UI is absent.
-            if (titleScreenController != null)
+            if (titleScreenRoot != null)
                 GameStateService.ReturnToTitle();
             else
                 GameStateService.BeginPlay();
