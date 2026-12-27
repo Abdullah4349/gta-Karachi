@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 29b4100c854783c3fbbeacdfec3a028f0607b305  
+**Audited HEAD:** 7fd8986febed1bef5469f7dd41e85a1860f4d501  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -1001,11 +1001,11 @@ No Stage 2 or later work was started.
 ### Phase 43 — Stage 1 URP quality pipeline and material migration tool
 
 - Added Tools > Karachi > Stage 1 > Generate URP Quality Assets and Convert Materials.
-- The tool creates separate Low, Medium, High and Ultra UniversalRenderPipelineAsset assets, each with a UniversalRendererData subasset initialized through URP's documented LoadBuiltinRendererData API. It assigns the package default PostProcessData reference when available.
+- The tool creates separate Low, Medium, High and Ultra UniversalRenderPipelineAsset assets, each with a UniversalRendererData subasset initialized through URP's documented LoadBuiltinRendererData API. It assigns the package default PostProcessData reference when available and repairs a missing renderer-data entry when rerun.
 - It assigns the four assets to Unity Quality levels by their names and assigns Medium as the default Graphics pipeline. Existing quality levels are preserved; unknown/extra levels fall back to Low with a warning.
 - Project-owned Standard and Legacy Shaders materials are converted to URP Lit while preserving base color/map tiling, metallic, smoothness, normal map, occlusion, emission, cutoff, culling and alpha mode where the source shader exposes those properties. Standard Specular Setup materials are intentionally skipped rather than converted incorrectly.
-- URP quality presets use mobile-conscious HDR/depth/opaque texture defaults, MSAA and additional-light budgets. Runtime ScalabilityManager now applies resolution scale, shadow distance/cascades and MSAA to the active URP asset. Built-in pipeline fallback behavior remains available if the migration menu has not been run.
-- Release audit now checks the default Graphics pipeline and every quality-level override for URP assets, and warns if built-in Standard/Legacy materials remain after URP activation.
+- URP quality presets use mobile-conscious HDR/depth/opaque texture defaults, MSAA and additional-light budgets. Runtime ScalabilityManager now applies resolution scale, shadow distance/cascades and MSAA to the active URP asset (including 4x MSAA for Ultra). Built-in pipeline fallback behavior remains available if the migration menu has not been run.
+- Release audit now checks the default Graphics pipeline, every quality-level URP override, renderer-data presence on each asset, and warns if built-in Standard/Legacy materials remain after URP activation.
 
 **Changed files:**
 - Added: Assets/Karachi/Scripts/Editor/KarachiUrpPipelineSetup.cs
