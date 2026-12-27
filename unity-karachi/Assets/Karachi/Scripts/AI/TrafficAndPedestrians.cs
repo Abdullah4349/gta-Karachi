@@ -32,6 +32,7 @@ namespace Karachi.AI
         private int _laneIndex;
         private float _speed;
         private Vector3 _waypoint;
+        private readonly RaycastHit[] _obstacleHits = new RaycastHit[16];
 
         private void Awake()
         {
@@ -84,23 +85,35 @@ namespace Karachi.AI
                 : LayerMask.GetMask("Buildings", "Vehicles", "Traffic", "Props", "NPC");
             if (mask == 0) mask = Physics.DefaultRaycastLayers;
             Vector3 castOrigin = _body.position + Vector3.up * 0.9f;
-            bool blocked = Physics.SphereCast(
+            float lookAhead = Mathf.Max(stopDistance, stopDistance + _speed * 0.55f);
+            int hitCount = Physics.SphereCastNonAlloc(
                 castOrigin,
                 obstacleRadius,
                 transform.forward,
-                out _,
-                stopDistance,
+                _obstacleHits,
+                lookAhead,
                 mask,
                 QueryTriggerInteraction.Ignore);
 
-            float targetSpeed = blocked
-                ? 0f
-                : Mathf.Min(desiredSpeed, _currentEdge.speedLimitMs) *
-                  CityLifeSchedule.GetDriverSpeedMult(personality);
-            _speed = Mathf.MoveTowards(
-                _speed,
-                targetSpeed,
-                (blocked ? braking : acceleration) * Time.fixedDeltaTime);
+            float nearestObstacle = lookAhead;
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider hitCollider = _obstacleHits[i].collider;
+                if (hitCollider == null) continue;
+                Transform hitTransform = hitCollider.transform;
+                if (hitTransform == transform || hitTransform.IsChildOf(transform)) continue;
+                if (_obstacleHits[i].distance < nearestObstacle)
+                    nearestObstacle = _obstacleHits[i].distance;
+            }
+
+            float desiredRoadSpeed = Mathf.Min(desiredSpeed, _currentEdge.speedLimitMs) *
+                                     CityLifeSchedule.GetDriverSpeedMult(personality);
+            float safeGap = Mathf.Max(3.2f, _speed * 0.85f);
+            float clearance = Mathf.Clamp01((nearestObstacle - safeGap) /
+                                             Mathf.Max(0.5f, lookAhead - safeGap));
+            float targetSpeed = desiredRoadSpeed * clearance;
+            float response = targetSpeed < _speed ? braking : acceleration;
+            _speed = Mathf.MoveTowards(_speed, targetSpeed, response * Time.fixedDeltaTime);
 
             Vector3 toWaypoint = _waypoint - _body.position;
             toWaypoint.y = 0f;
@@ -132,21 +145,31 @@ namespace Karachi.AI
             }
 
             RoadGraphEdge selected = null;
-            int validCount = 0;
+            float totalWeight = 0f;
+            Vector3 incomingDirection = _currentEdge.Direction;
             for (int i = 0; i < next.Count; i++)
-                if (next[i] != null && next[i].to.id != _currentEdge.from.id)
-                    validCount++;
+            {
+                RoadGraphEdge candidate = next[i];
+                if (candidate == null || candidate.to.id == _currentEdge.from.id) continue;
+                float straightness = Mathf.Clamp01((Vector3.Dot(incomingDirection, candidate.Direction) + 1f) * 0.5f);
+                totalWeight += 0.3f + straightness * straightness * 2.7f;
+            }
 
-            if (validCount == 0)
-                selected = next[Random.Range(0, next.Count)];
+            if (totalWeight <= 0f)
+            {
+                for (int i = 0; i < next.Count; i++)
+                    if (next[i] != null) { selected = next[i]; break; }
+            }
             else
             {
-                int choice = Random.Range(0, validCount);
+                float choice = Random.value * totalWeight;
                 for (int i = 0; i < next.Count; i++)
                 {
                     RoadGraphEdge candidate = next[i];
                     if (candidate == null || candidate.to.id == _currentEdge.from.id) continue;
-                    if (choice-- == 0) { selected = candidate; break; }
+                    float straightness = Mathf.Clamp01((Vector3.Dot(incomingDirection, candidate.Direction) + 1f) * 0.5f);
+                    choice -= 0.3f + straightness * straightness * 2.7f;
+                    if (choice <= 0f) { selected = candidate; break; }
                 }
             }
 
