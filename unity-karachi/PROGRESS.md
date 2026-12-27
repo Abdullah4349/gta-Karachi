@@ -216,3 +216,12 @@ The user confirms that `Karachi_Main` opens and enters Play Mode successfully wi
 **Verification boundary:** recorded as a user-reported Editor check. No video, Console export, automated test result or standalone build log was supplied. This does not verify Windows player build, Android player build, long-duration runtime stability or measured performance.
 
 **Implementation gate:** the immediate scene-open/Play Mode smoke-check gate is cleared by user report. Continue Stage 1 by inspecting all existing systems and dependencies before modifying source. Preserve the approved building geometry and sector streaming work. No gameplay code or project settings were changed in this phase.
+
+
+### Phase 7 — User-reported main-scene Play Mode validation (2026-12-27)
+
+The user confirms that `Karachi_Main` opens and enters Play Mode successfully without errors.
+
+**Verification boundary:** this is a user-reported Editor check. It does not yet verify a sustained session, the requested systems, a Development Build, or an Android device build. No script or scene changes are made by this entry.
+
+**Stage 1 next implementation review:** trace current runtime startup, game state ownership, input consumers, mission/reward UI and world-scale conversion before deleting or replacing any connected systems.
