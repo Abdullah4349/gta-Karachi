@@ -1,0 +1,214 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Karachi.AI;
+using Karachi.Core;
+using Karachi.Gameplay;
+using Karachi.GeoOsm;
+using Karachi.UI;
+using Karachi.Vehicles;
+using Karachi.WorldStreaming;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using Unity.AI.Navigation;
+
+namespace Karachi.Editor
+{
+    /// <summary>Local pre-release scene/content audit and explicit Development Build entry points.</summary>
+    public static class KarachiReleaseAudit
+    {
+        private const string MainScenePath = "Assets/Scenes/Karachi_Main.unity";
+        private const string BuildRoot = "Builds/Karachi";
+
+        [MenuItem("Tools/Karachi/Stage 6/Run Project Release Audit")]
+        public static void RunProjectReleaseAudit()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+
+            if (!File.Exists(MainScenePath))
+            {
+                Debug.LogError("[Karachi Release Audit] Main scene is missing: " + MainScenePath);
+                return;
+            }
+
+            EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
+            int errors = 0;
+            int warnings = 0;
+
+            GameBootstrap[] bootstraps = Object.FindObjectsByType<GameBootstrap>(FindObjectsSortMode.None);
+            PlayerController[] players = Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
+            WorldStreamer[] streamers = Object.FindObjectsByType<WorldStreamer>(FindObjectsSortMode.None);
+
+            Check(bootstraps.Length == 1, "Exactly one GameBootstrap exists in Karachi_Main.", ref errors);
+            Check(players.Length == 1, "Exactly one PlayerController exists in Karachi_Main.", ref errors);
+            Check(streamers.Length == 1, "Exactly one WorldStreamer exists in Karachi_Main.", ref errors);
+
+            GameBootstrap bootstrap = bootstraps.Length == 1 ? bootstraps[0] : null;
+            PlayerController player = players.Length == 1 ? players[0] : null;
+            WorldStreamer streamer = streamers.Length == 1 ? streamers[0] : null;
+
+            if (bootstrap != null)
+            {
+                Check(bootstrap.playerController == player, "GameBootstrap references the scene PlayerController.", ref errors);
+                Check(bootstrap.worldStreamer == streamer, "GameBootstrap references the scene WorldStreamer.", ref errors);
+                Check(bootstrap.mainCamera != null, "GameBootstrap has a main camera assigned.", ref errors);
+                Check(bootstrap.skyController != null, "Day/night sky controller is assigned.", ref warnings);
+                Check(bootstrap.audioManager != null, "Audio manager is assigned.", ref warnings);
+                Check(bootstrap.trafficManager != null, "Traffic manager is assigned.", ref warnings);
+                Check(bootstrap.pedestrianManager != null, "Pedestrian manager is assigned.", ref warnings);
+                Check(bootstrap.navMeshStreamer != null, "Runtime NavMesh streamer is assigned.", ref warnings);
+            }
+
+            if (streamer != null)
+            {
+                Check(streamer.playerTransform == null || streamer.playerTransform == player.transform,
+                    "WorldStreamer player reference is either assigned to the scene player or awaiting bootstrap wiring.", ref warnings);
+                Check(streamer.streamingProfile != null, "World streaming profile is assigned.", ref warnings);
+            }
+
+            Check(Mathf.Abs(Time.fixedDeltaTime - 0.02f) < 0.0001f,
+                "Physics fixed timestep is 0.02 seconds.", ref errors);
+            Check(LayerMask.NameToLayer("Ground") >= 0, "Ground physics layer exists.", ref errors);
+            Check(LayerMask.NameToLayer("Buildings") >= 0, "Buildings physics layer exists.", ref errors);
+            Check(LayerMask.NameToLayer("Vehicles") >= 0, "Vehicles physics layer exists.", ref errors);
+            Check(LayerMask.NameToLayer("Traffic") >= 0, "Traffic physics layer exists.", ref warnings);
+            Check(LayerMask.NameToLayer("NPC") >= 0, "NPC physics layer exists.", ref warnings);
+
+            string[] qualityNames = QualitySettings.names;
+            foreach (string expected in new[] { "Low", "Medium", "High", "Ultra" })
+                Check(qualityNames.Contains(expected), "Quality level '" + expected + "' exists.", ref errors);
+
+            bool inputWasInitialized = KarachiInputService.IsInitialized;
+            bool inputValid = KarachiInputService.VerifyActionMaps(out string inputReport);
+            Check(inputValid, inputReport, ref errors);
+            if (!inputWasInitialized) KarachiInputService.Shutdown();
+
+            OsmManifest manifest = GeoJsonLoader.LoadManifest();
+            Check(manifest != null && manifest.sectors != null && manifest.sectors.Count > 0,
+                "OSM manifest is present and contains sector entries.", ref errors);
+            if (manifest != null && manifest.sectors != null)
+                Debug.Log("[Karachi Release Audit] OSM manifest sectors: " + manifest.sectors.Count);
+
+            Check(AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
+                "Assets/Karachi/ScriptableObjects/Player/KarachiPlayerMovementProfile.asset") != null,
+                "Player movement profile asset exists (run the Stage 4 setup menu if missing).", ref warnings);
+            Check(AssetDatabase.LoadAssetAtPath<CityLifeProfileSO>(
+                "Assets/Karachi/ScriptableObjects/CityLife/KarachiCityLifeProfile.asset") != null,
+                "City-life profile asset exists (run the Stage 5 setup menu if missing).", ref warnings);
+            Check(AssetDatabase.LoadAssetAtPath<WorldStreamingProfileSO>(
+                "Assets/Karachi/ScriptableObjects/Streaming/KarachiWorldStreamingProfile.asset") != null,
+                "World streaming profile asset exists (run the Stage 6 setup menu if missing).", ref warnings);
+            Check(AssetDatabase.LoadAssetAtPath<KarachiStreetPropLibrarySO>(
+                "Assets/Karachi/ScriptableObjects/Environment/KarachiStreetPropLibrary.asset") != null,
+                "Street prop library exists (run the Stage 3 prop factory if missing).", ref warnings);
+
+            string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled)
+                .Select(scene => scene.path).ToArray();
+            Check(scenes.Length > 0, "At least one enabled build scene exists.", ref errors);
+            Check(scenes.Length > 0 && scenes[0] == MainScenePath,
+                "Karachi_Main is the first enabled build scene.", ref errors);
+
+            CheckPrefabFolder("Assets/Karachi/Prefabs/Traffic", "Ambient traffic prefabs", ref warnings);
+            CheckPrefabFolder("Assets/Karachi/Prefabs/Pedestrians", "Pedestrian prefabs", ref warnings);
+            CheckPrefabFolder("Assets/Karachi/Prefabs/Environment/StreetKit", "Street prop prefabs", ref warnings);
+
+            Debug.Log("[Karachi Release Audit] Finished. Errors: " + errors + ", warnings: " + warnings +
+                ". This is an Editor configuration audit only; it does not replace Play Mode, build or device tests.");
+            EditorUtility.DisplayDialog("Karachi Release Audit",
+                "Audit finished.\nErrors: " + errors + "\nWarnings: " + warnings +
+                "\n\nThis audit does not compile player builds or verify runtime behavior.",
+                errors == 0 ? "Review warnings" : "Fix errors");
+        }
+
+        private static void CheckPrefabFolder(string folder, string label, ref int warnings)
+        {
+            if (!AssetDatabase.IsValidFolder(folder))
+            {
+                Debug.LogWarning("[Karachi Release Audit] " + label + " folder is missing: " + folder);
+                warnings++;
+                return;
+            }
+
+            string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { folder });
+            if (guids.Length == 0)
+            {
+                Debug.LogWarning("[Karachi Release Audit] No " + label.ToLowerInvariant() + " were generated in " + folder);
+                warnings++;
+            }
+            else
+            {
+                Debug.Log("[Karachi Release Audit] " + label + ": " + guids.Length);
+            }
+        }
+
+        private static void Check(bool passed, string description, ref int errors)
+        {
+            if (passed) Debug.Log("[Karachi Release Audit] PASS: " + description);
+            else
+            {
+                Debug.LogError("[Karachi Release Audit] FAIL: " + description);
+                errors++;
+            }
+        }
+
+        private static void Check(bool passed, string description, ref int warnings, bool warning = true)
+        {
+            if (passed) Debug.Log("[Karachi Release Audit] PASS: " + description);
+            else
+            {
+                Debug.LogWarning("[Karachi Release Audit] WARN: " + description);
+                warnings++;
+            }
+        }
+
+        [MenuItem("Tools/Karachi/Stage 6/Build Windows Development")]
+        public static void BuildWindowsDevelopment()
+        {
+            BuildDevelopmentPlayer(BuildTarget.StandaloneWindows64, BuildRoot + "/Windows/Karachi.exe");
+        }
+
+        [MenuItem("Tools/Karachi/Stage 6/Build Android Development")]
+        public static void BuildAndroidDevelopment()
+        {
+            BuildDevelopmentPlayer(BuildTarget.Android, BuildRoot + "/Android/Karachi.apk");
+        }
+
+        private static void BuildDevelopmentPlayer(BuildTarget target, string relativeOutput)
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+
+            string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled)
+                .Select(scene => scene.path).ToArray();
+            if (scenes.Length == 0 || scenes[0] != MainScenePath)
+            {
+                EditorUtility.DisplayDialog("Karachi Build",
+                    "Enable Karachi_Main as the first scene in Build Settings before building.", "OK");
+                return;
+            }
+
+            string output = Path.GetFullPath(relativeOutput);
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var options = new BuildPlayerOptions
+            {
+                scenes = scenes,
+                locationPathName = output,
+                target = target,
+                options = BuildOptions.Development | BuildOptions.AllowDebugging
+            };
+
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result == BuildResult.Succeeded)
+                Debug.Log("[Karachi Build] " + target + " Development build succeeded: " +
+                    output + " (" + report.summary.totalSize + " bytes).");
+            else
+                Debug.LogError("[Karachi Build] " + target + " Development build result: " +
+                    report.summary.result + ". See the Editor log for details.");
+        }
+    }
+}
