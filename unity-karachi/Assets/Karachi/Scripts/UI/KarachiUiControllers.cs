@@ -122,6 +122,38 @@ namespace Karachi.UI
 
 
 
+
+    /// <summary>Constrains touch controls to the platform safe area on notched/rounded displays.</summary>
+    [RequireComponent(typeof(RectTransform))]
+    public sealed class MobileSafeAreaFitter : MonoBehaviour
+    {
+        private Rect _lastSafeArea;
+        private Vector2Int _lastResolution;
+
+        private void OnEnable() => ApplySafeArea();
+
+        private void Update()
+        {
+            if (_lastSafeArea != Screen.safeArea ||
+                _lastResolution.x != Screen.width || _lastResolution.y != Screen.height)
+                ApplySafeArea();
+        }
+
+        private void ApplySafeArea()
+        {
+            Rect safe = Screen.safeArea;
+            RectTransform rect = (RectTransform)transform;
+            Vector2 resolution = new Vector2(
+                Mathf.Max(1, Screen.width), Mathf.Max(1, Screen.height));
+            rect.anchorMin = safe.min / resolution;
+            rect.anchorMax = safe.max / resolution;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            _lastSafeArea = safe;
+            _lastResolution = new Vector2Int(Screen.width, Screen.height);
+        }
+    }
+
     public enum MobileControlAction
     {
         Jump,
