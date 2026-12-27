@@ -169,9 +169,8 @@ namespace Karachi.Audio
             for (int i = 0; i < count; i++)
             {
                 float time = (float)i / SampleRate;
-                float fundamental = 52f + 2.5f * Mathf.Sin(time * Mathf.PI * 2f * 0.7f);
-                float phase = time * Mathf.PI * 2f * fundamental;
-                float modulation = 0.82f + 0.18f * Mathf.Sin(time * Mathf.PI * 2f * 1.1f);
+                float phase = time * Mathf.PI * 2f * 55f;
+                float modulation = 0.82f + 0.18f * Mathf.Sin(time * Mathf.PI * 2f * 0.5f);
                 samples[i] = modulation * (
                     0.34f * Mathf.Sin(phase) +
                     0.20f * Mathf.Sin(phase * 2.01f) +
