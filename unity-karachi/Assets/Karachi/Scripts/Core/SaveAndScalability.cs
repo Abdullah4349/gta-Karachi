@@ -4,7 +4,6 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
-using UnityEngine.Rendering;
 
 namespace Karachi.Core
 {
@@ -118,14 +117,16 @@ namespace Karachi.Core
 
             QualitySettings.SetQualityLevel(qualityIndex, true);
             QualitySettings.shadowDistance = GetShadowDistanceMeters(s.shadows) * GeoProjection.WorldGeoScale;
-            QualitySettings.shadows = s.shadows == ShadowPreset.Off ? ShadowQuality.Disable : ShadowQuality.All;
+            QualitySettings.shadows = s.shadows == ShadowPreset.Off
+                ? UnityEngine.ShadowQuality.Disable
+                : UnityEngine.ShadowQuality.All;
             QualitySettings.shadowResolution = s.shadows switch
             {
-                ShadowPreset.Off => ShadowResolution.Low,
-                ShadowPreset.Low => ShadowResolution.Low,
-                ShadowPreset.Medium => ShadowResolution.Medium,
-                ShadowPreset.High => ShadowResolution.High,
-                _ => ShadowResolution.Low
+                ShadowPreset.Off => UnityEngine.ShadowResolution.Low,
+                ShadowPreset.Low => UnityEngine.ShadowResolution.Low,
+                ShadowPreset.Medium => UnityEngine.ShadowResolution.Medium,
+                ShadowPreset.High => UnityEngine.ShadowResolution.High,
+                _ => UnityEngine.ShadowResolution.Low
             };
             QualitySettings.shadowCascades = s.shadows == ShadowPreset.High ? 2 : 1;
             QualitySettings.antiAliasing = s.antiAliasing ? 2 : 0;
