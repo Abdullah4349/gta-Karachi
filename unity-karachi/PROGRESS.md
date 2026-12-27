@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 47ea69a2314487a5e6a09dfbfae9c0cf2c7338dd  
+**Audited HEAD:** 29b4100c854783c3fbbeacdfec3a028f0607b305  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -1001,11 +1001,11 @@ No Stage 2 or later work was started.
 ### Phase 43 — Stage 1 URP quality pipeline and material migration tool
 
 - Added Tools > Karachi > Stage 1 > Generate URP Quality Assets and Convert Materials.
-- The tool creates separate Low, Medium, High and Ultra UniversalRenderPipelineAsset assets, each with its own UniversalRendererData asset and the package default PostProcessData reference when available.
+- The tool creates separate Low, Medium, High and Ultra UniversalRenderPipelineAsset assets, each with a UniversalRendererData subasset initialized through URP's documented LoadBuiltinRendererData API. It assigns the package default PostProcessData reference when available.
 - It assigns the four assets to Unity Quality levels by their names and assigns Medium as the default Graphics pipeline. Existing quality levels are preserved; unknown/extra levels fall back to Low with a warning.
 - Project-owned Standard and Legacy Shaders materials are converted to URP Lit while preserving base color/map tiling, metallic, smoothness, normal map, occlusion, emission, cutoff, culling and alpha mode where the source shader exposes those properties. Standard Specular Setup materials are intentionally skipped rather than converted incorrectly.
 - URP quality presets use mobile-conscious HDR/depth/opaque texture defaults, MSAA and additional-light budgets. Runtime ScalabilityManager now applies resolution scale, shadow distance/cascades and MSAA to the active URP asset. Built-in pipeline fallback behavior remains available if the migration menu has not been run.
-- Release audit now checks the default Graphics pipeline and every quality-level override for URP assets.
+- Release audit now checks the default Graphics pipeline and every quality-level override for URP assets, and warns if built-in Standard/Legacy materials remain after URP activation.
 
 **Changed files:**
 - Added: Assets/Karachi/Scripts/Editor/KarachiUrpPipelineSetup.cs
@@ -1015,4 +1015,18 @@ No Stage 2 or later work was started.
 - Modified: Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs
 
 **Important:** the migration menu has not been executed remotely. Before running it, commit the branch. After running it, inspect every converted material and verify the title screen, OSM buildings, roads, water/coast, vehicles, sky, shadows, UI and camera on both render pipeline and mobile. No claim is made that the generated URP assets have been tested in the Unity Editor.
+
+
+### Phase 44 — Stage 6 URP migration release checks
+
+- Extended the release audit to scan project-owned material assets when the default Graphics pipeline is URP.
+- Remaining Standard, Standard Specular Setup and Legacy Shaders materials are reported with exact asset paths. This catches unsupported or intentionally skipped materials before a Development Build.
+- The URP setup tool now refuses to run while Unity is in Play Mode and uses the documented URP built-in renderer initialization API rather than hand-creating an uninitialized renderer data object.
+- Official Unity API references checked: UniversalRenderPipelineAsset and UniversalRendererData (URP 17.0), plus QualitySettings.GetRenderPipelineAssetAt and GraphicsSettings.defaultRenderPipeline.
+
+**Changed files:**
+- Modified: Assets/Karachi/Scripts/Editor/KarachiUrpPipelineSetup.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs
+
+**Validation boundary:** source and API signatures were reviewed against Unity/URP documentation. The migration tool, material conversion, generated pipeline assets and release audit have not been executed in Unity 6.7.1f1.
 
