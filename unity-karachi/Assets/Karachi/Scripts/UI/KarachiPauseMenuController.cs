@@ -24,8 +24,31 @@ namespace Karachi.UI
         private GameBootstrap _bootstrap;
         private bool _refreshing;
 
+        private bool _listenersWired;
+
         private void Awake()
         {
+            WireListeners();
+        }
+
+        public void Initialize()
+        {
+            WireListeners();
+            if (pauseRoot != null)
+                pauseRoot.SetActive(false);
+            if (controlsPanel == null)
+                controlsPanel = GetComponent<KarachiControlRebindingPanel>();
+            RefreshFromSave();
+        }
+
+        private void WireListeners()
+        {
+            if (_listenersWired) return;
+            if (resumeButton == null && controlsButton == null && graphicsDropdown == null &&
+                timeDropdown == null && weatherDropdown == null && radioDropdown == null &&
+                muteToggle == null && autoCycleToggle == null)
+                return;
+
             if (resumeButton != null) resumeButton.onClick.AddListener(Resume);
             if (controlsButton != null) controlsButton.onClick.AddListener(OpenControls);
             if (graphicsDropdown != null) graphicsDropdown.onValueChanged.AddListener(SetGraphics);
@@ -34,15 +57,7 @@ namespace Karachi.UI
             if (radioDropdown != null) radioDropdown.onValueChanged.AddListener(SetRadio);
             if (muteToggle != null) muteToggle.onValueChanged.AddListener(SetMuted);
             if (autoCycleToggle != null) autoCycleToggle.onValueChanged.AddListener(SetAutoCycle);
-        }
-
-        public void Initialize()
-        {
-            if (pauseRoot != null)
-                pauseRoot.SetActive(false);
-            if (controlsPanel == null)
-                controlsPanel = GetComponent<KarachiControlRebindingPanel>();
-            RefreshFromSave();
+            _listenersWired = true;
         }
 
         private void Start()
