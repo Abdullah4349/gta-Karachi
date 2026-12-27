@@ -70,6 +70,25 @@ namespace Karachi.UI
     {
         public PlayerController player;
         public VirtualInputState state;
+        public GameObject onFootControlsRoot;
+        public GameObject vehicleControlsRoot;
+        public GameObject boatControlsRoot;
+
+        private void Update()
+        {
+            if (player == null) return;
+            bool mobile = Application.isMobilePlatform;
+            bool onFoot = mobile && !player.InVehicle;
+            bool inBoat = mobile && player.CurrentBoat != null;
+            bool inVehicle = mobile && player.CurrentVehicle != null;
+
+            if (onFootControlsRoot != null && onFootControlsRoot.activeSelf != onFoot)
+                onFootControlsRoot.SetActive(onFoot);
+            if (vehicleControlsRoot != null && vehicleControlsRoot.activeSelf != inVehicle)
+                vehicleControlsRoot.SetActive(inVehicle);
+            if (boatControlsRoot != null && boatControlsRoot.activeSelf != inBoat)
+                boatControlsRoot.SetActive(inBoat);
+        }
 
         public void SetThrottle(bool held) { state.throttle = held; Push(); }
         public void SetBrake(bool held) { state.brake = held; Push(); }
@@ -85,7 +104,8 @@ namespace Karachi.UI
         private void Push()
         {
             if (player == null) return;
-            player.SetVirtualInput(state, Application.isMobilePlatform);
+            bool mobile = Application.isMobilePlatform;
+            player.SetVirtualInput(state, mobile);
             if (player.CurrentVehicle != null && player.CurrentVehicle.inputAdapter != null)
             {
                 player.CurrentVehicle.inputAdapter.UseVirtualTouch = Application.isMobilePlatform;
@@ -99,6 +119,90 @@ namespace Karachi.UI
         }
     }
 
+
+
+    public enum MobileControlAction
+    {
+        Jump,
+        Sprint,
+        Interact,
+        Throttle,
+        Brake,
+        Handbrake,
+        Boost,
+        Horn
+    }
+
+    /// <summary>Pointer hold/release adapter for one mobile gameplay button.</summary>
+    public sealed class MobileHoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerCancelHandler
+    {
+        public MobileTouchControls controls;
+        public MobileControlAction action;
+        private bool _held;
+
+        public void OnPointerDown(PointerEventData eventData) => SetHeld(true);
+        public void OnPointerUp(PointerEventData eventData) => SetHeld(false);
+        public void OnPointerCancel(PointerEventData eventData) => SetHeld(false);
+
+        private void OnDisable() => SetHeld(false);
+
+        private void SetHeld(bool held)
+        {
+            if (_held == held) return;
+            _held = held;
+            if (controls == null) return;
+
+            switch (action)
+            {
+                case MobileControlAction.Jump: controls.SetJump(held); break;
+                case MobileControlAction.Sprint: controls.SetSprint(held); break;
+                case MobileControlAction.Interact: controls.SetInteract(held); break;
+                case MobileControlAction.Throttle: controls.SetThrottle(held); break;
+                case MobileControlAction.Brake: controls.SetBrake(held); break;
+                case MobileControlAction.Handbrake: controls.SetHandbrake(held); break;
+                case MobileControlAction.Boost: controls.SetBoost(held); break;
+                case MobileControlAction.Horn: controls.SetHorn(held); break;
+            }
+        }
+    }
+
+    /// <summary>Screen-space virtual stick for on-foot movement and vehicle steering.</summary>
+    public sealed class MobileVirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    {
+        public MobileTouchControls controls;
+        public RectTransform handle;
+        [Range(0.2f, 1f)] public float handleTravel = 0.68f;
+
+        public void OnPointerDown(PointerEventData eventData) => UpdateAxis(eventData);
+        public void OnDrag(PointerEventData eventData) => UpdateAxis(eventData);
+        public void OnPointerUp(PointerEventData eventData) => ResetAxis();
+
+        private void OnDisable() => ResetAxis();
+
+        private void UpdateAxis(PointerEventData eventData)
+        {
+            RectTransform rect = transform as RectTransform;
+            if (rect == null || controls == null || eventData == null) return;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                rect, eventData.position, eventData.pressEventCamera, out Vector2 localPoint))
+                return;
+
+            Rect bounds = rect.rect;
+            float halfWidth = Mathf.Max(1f, bounds.width * 0.5f);
+            float halfHeight = Mathf.Max(1f, bounds.height * 0.5f);
+            Vector2 axis = new Vector2(localPoint.x / halfWidth, localPoint.y / halfHeight);
+            axis = Vector2.ClampMagnitude(axis, 1f);
+            controls.SetJoystick(axis);
+            if (handle != null)
+                handle.anchoredPosition = axis * Mathf.Min(halfWidth, halfHeight) * handleTravel;
+        }
+
+        private void ResetAxis()
+        {
+            if (controls != null) controls.SetJoystick(Vector2.zero);
+            if (handle != null) handle.anchoredPosition = Vector2.zero;
+        }
+    }
 
     /// <summary>
     /// Attach to a transparent right-side mobile UI image. Drag deltas are consumed once
