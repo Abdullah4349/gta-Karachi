@@ -30,8 +30,8 @@ namespace Karachi.Vehicles
             switch (id)
             {
                 case VehicleId.Khyber800:
-                    p.displayName = "Khyber 800"; p.urduName = "خیبر 800"; p.category = VehicleCategory.Car; p.price = 0;
-                    p.description = "The legendary Boss of Saddar streets. Light, nimble, and fits down every Burns Road lane.";
+                    p.displayName = "Saddar Mini"; p.urduName = "صدر منی"; p.category = VehicleCategory.Car; p.price = 0;
+                    p.description = "An original compact city car. Light, nimble, and fits down the narrow streets around Saddar and Burns Road.";
                     p.defaultColor = Hex("#f3f1ea"); p.palette = new[] { Hex("#f3f1ea"), Hex("#c7ccd1"), Hex("#2c5b8c"), Hex("#9e2a2b"), Hex("#1b5e4b") };
                     p.length = 3.4f; p.width = 1.52f; p.height = 1.42f; p.seatY = 0.72f;
                     p.massKg = 680f; p.chassisHalfExtents = new Vector3(0.72f, 0.44f, 1.62f); p.chassisOffsetY = 0.62f; p.centerOfMassY = -0.22f;
