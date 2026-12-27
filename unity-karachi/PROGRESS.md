@@ -843,3 +843,18 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Local generation order:** run the existing default vehicle-profile setup first, then `Generate Player Compact Vehicle Prefab`, then `Generate Compact Test Vehicle`. The prefab factory requires exactly four valid wheel mount specs. Visual fit and WheelCollider alignment still require Play Mode testing.
+
+
+### Phase 34 — Stage 2 all-sector building render/collision mismatch audit
+
+- Added `Tools > Karachi > Stage 2 > Audit All Baked Building Colliders`.
+- The read-only audit loads each baked sector prefab from `Assets/Karachi/Prefabs/Sectors`, checks the LOD0 palette render meshes, checks the `BuildingColliders` MeshCollider mesh, verifies non-convex/enabled collider configuration, and compares the union bounds of rendered building geometry against collision bounds.
+- A bounds mismatch larger than 0.05 Unity units is reported as a possible invisible-wall or missing-collision issue. Empty building sectors are accepted when both render and collision geometry are absent.
+- The audit also reports missing scripts on sector prefab components. It does not alter or rebake any sector assets.
+- This complements the existing in-memory BuildingGeometryValidator suite (concave polygons, courtyards, multipart geometry, roof closure, tight spacing, collider mesh generation and layer collision matrix).
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/Editor/KarachiBuildingPrefabAudit.cs
+- Modified: PROGRESS.md.
+
+**Local action:** run both `Tools > Karachi > 8. Validate Building Geometry Pipeline` and `Tools > Karachi > Stage 2 > Audit All Baked Building Colliders`. If the audit flags sectors, inspect the reported prefab and diagnostics before deciding whether to rebake. No 657-sector audit was executed remotely.
