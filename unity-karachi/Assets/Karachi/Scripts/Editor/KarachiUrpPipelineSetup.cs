@@ -177,6 +177,7 @@ namespace Karachi.Editor
                 rendererList.arraySize = 1;
 
             SerializedProperty firstRenderer = rendererList.GetArrayElementAtIndex(0);
+            defaultRendererIndex = serializedAsset.FindProperty("m_DefaultRendererIndex");
             bool changed = firstRenderer.objectReferenceValue != rendererData;
             firstRenderer.objectReferenceValue = rendererData;
             if (defaultRendererIndex != null && defaultRendererIndex.intValue != 0)
