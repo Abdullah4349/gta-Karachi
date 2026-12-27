@@ -50,6 +50,8 @@ namespace Karachi.Vehicles
         public float finalDrive = 4.5f;
         public float reverseRatio = 3.4f;
         public float engineBrakeStrength = 0.48f;
+        [Min(0.05f)] public float engineTorqueDelivery = 0.45f;
+        [Min(0f)] public float engineBrakeMassMultiplier = 0.65f;
 
         [Header("Brakes, Assists & Steering")]
         public float maxBrakeForce = 54f;
@@ -58,6 +60,15 @@ namespace Karachi.Vehicles
         public bool hasTractionControl;
         public float maxSteerAngleDeg = 35.5f;
         public float ackermannFactor = 0.34f;
+        [Min(0.1f)] public float steeringResponse = 5.2f;
+        [Range(0.1f, 1f)] public float highSpeedSteeringFactor = 0.48f;
+        [Min(1f)] public float antiRollStiffness = 3800f;
+        [Min(1f)] public float brakeTorqueMultiplier = 22f;
+        [Min(1f)] public float handbrakeTorqueMultiplier = 28f;
+        [Range(0.1f, 1f)] public float absBrakeReduction = 0.48f;
+        [Range(0.1f, 1f)] public float tractionTorqueReduction = 0.52f;
+        [Min(0.1f)] public float absSlipThreshold = 0.65f;
+        [Min(0.1f)] public float tractionSlipThreshold = 0.72f;
 
         [Header("Suspension & Tire Grip")]
         public float suspensionStiffness = 34f;
@@ -67,9 +78,16 @@ namespace Karachi.Vehicles
         public float frictionSlip = 2.35f;
         public float sideFrictionStiffness = 1.55f;
         public float rollInfluence = 0.1f;
+        [Range(0.1f, 1.5f)] public float forwardFrictionMultiplier = 0.55f;
+        [Range(0.1f, 1.5f)] public float sidewaysFrictionMultiplier = 0.68f;
+        [Range(0.1f, 1f)] public float handbrakeSideGripMultiplier = 0.42f;
+        [Range(0.1f, 1f)] public float wetGripPenalty = 0.76f;
 
         [Header("Dynamics")]
         public float maxSpeedMs = 28f;
+        [Min(1f)] public float boostForceMultiplier = 1.45f;
+        [Min(0.1f)] public float suspensionSpringMassFactor = 0.45f;
+        [Min(0.1f)] public float suspensionDamperMassFactor = 0.25f;
         public float angularDamping = 0.48f;
         public float linearDamping = 0.055f;
         public float wheelBase = 2.2f;
