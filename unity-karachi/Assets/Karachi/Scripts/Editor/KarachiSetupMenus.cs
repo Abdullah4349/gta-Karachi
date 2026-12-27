@@ -30,7 +30,7 @@ namespace Karachi.Editor
             "Ground", "Buildings", "Water", "Vehicles", "Traffic", "Police", "Player", "NPC", "Props"
         };
 
-        [MenuItem("Tools/Karachi/1. Configure URP & Physics Layers")]
+        [MenuItem("Tools/Karachi/1. Configure Physics Layers & Timestep")]
         public static void ConfigureProjectSettings()
         {
             Time.fixedDeltaTime = 0.02f; // 50 Hz physics step matching browser engine
