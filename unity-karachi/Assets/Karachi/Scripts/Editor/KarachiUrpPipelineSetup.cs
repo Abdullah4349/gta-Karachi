@@ -167,7 +167,6 @@ namespace Karachi.Editor
             asset.supportsHDR = false;
             asset.supportsCameraOpaqueTexture = false;
             asset.supportsCameraDepthTexture = false;
-            asset.supportsDynamicBatching = true;
             asset.useSRPBatcher = true;
         }
 
