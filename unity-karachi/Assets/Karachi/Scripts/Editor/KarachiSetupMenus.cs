@@ -127,6 +127,52 @@ namespace Karachi.Editor
             Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, and KarachiCityDatabase assets.");
         }
 
+        [MenuItem("Tools/Karachi/Stage 6/Generate and Assign Streaming Profile")]
+        public static void GenerateAndAssignStreamingProfile()
+        {
+            const string scenePath = "Assets/Scenes/Karachi_Main.unity";
+            const string folder = "Assets/Karachi/ScriptableObjects/Streaming";
+            const string assetPath = folder + "/KarachiWorldStreamingProfile.asset";
+
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            WorldStreamer streamer = UnityEngine.Object.FindAnyObjectByType<WorldStreamer>();
+            if (streamer == null)
+            {
+                Debug.LogError("[KarachiSetup] WorldStreamer was not found in Karachi_Main.");
+                return;
+            }
+
+            if (!AssetDatabase.IsValidFolder(folder))
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/Karachi/ScriptableObjects"))
+                    AssetDatabase.CreateFolder("Assets/Karachi", "ScriptableObjects");
+                AssetDatabase.CreateFolder("Assets/Karachi/ScriptableObjects", "Streaming");
+            }
+
+            WorldStreamingProfileSO profile =
+                AssetDatabase.LoadAssetAtPath<WorldStreamingProfileSO>(assetPath);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<WorldStreamingProfileSO>();
+                AssetDatabase.CreateAsset(profile, assetPath);
+            }
+
+            Undo.RecordObject(streamer, "Assign Karachi World Streaming Profile");
+            streamer.streamingProfile = profile;
+            streamer.ApplyStreamingProfile();
+            EditorUtility.SetDirty(profile);
+            EditorUtility.SetDirty(streamer);
+            EditorSceneManager.MarkSceneDirty(streamer.gameObject.scene);
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.SaveScene(streamer.gameObject.scene);
+            Selection.activeObject = profile;
+            EditorGUIUtility.PingObject(profile);
+            Debug.Log("[KarachiSetup] Platform-specific sector radii, batching and collision residency profile generated and assigned.");
+        }
+
         [MenuItem("Tools/Karachi/Stage 5/Setup City Life Systems")]
         public static void SetupCityLifeSystems()
         {
