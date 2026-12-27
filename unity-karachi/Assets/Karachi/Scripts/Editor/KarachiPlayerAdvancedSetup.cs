@@ -45,8 +45,20 @@ namespace Karachi.Editor
             KarachiPlayerProfileBinder binder = GetOrAdd<KarachiPlayerProfileBinder>(player.gameObject);
             binder.advancedProfile = profile;
             binder.movementProfile = player.movementProfile;
+            if (binder.movementProfile == null)
+            {
+                string[] movementProfiles = AssetDatabase.FindAssets("t:PlayerMovementProfileSO");
+                if (movementProfiles.Length > 0)
+                    binder.movementProfile = AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(
+                        AssetDatabase.GUIDToAssetPath(movementProfiles[0]));
+            }
 
             Camera mainCamera = Camera.main;
+            if (mainCamera == null)
+            {
+                KarachiCameraRig rig = Object.FindAnyObjectByType<KarachiCameraRig>();
+                if (rig != null) mainCamera = rig.GetComponent<Camera>();
+            }
             if (mainCamera == null && player.cameraTransform != null)
                 mainCamera = player.cameraTransform.GetComponent<Camera>();
             if (mainCamera != null)
@@ -176,6 +188,9 @@ namespace Karachi.Editor
 
         private static AnimationClip CreateClip(string name, float swing, float bob, bool loop)
         {
+            string clipPath = AnimationFolder + "/Player_" + name + ".anim";
+            if (AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath) != null)
+                AssetDatabase.DeleteAsset(clipPath);
             AnimationClip clip = new AnimationClip { name = "Player_" + name, frameRate = 30f };
             const float duration = 1f;
             AnimationCurve arm = new AnimationCurve(
@@ -213,7 +228,7 @@ namespace Karachi.Editor
                 settings.loopTime = true;
                 AnimationUtility.SetAnimationClipSettings(clip, settings);
             }
-            AssetDatabase.CreateAsset(clip, AnimationFolder + "/" + clip.name + ".anim");
+            AssetDatabase.CreateAsset(clip, clipPath);
             return clip;
         }
 
