@@ -36,7 +36,7 @@ namespace Karachi.Gameplay
 
         public void SetVirtualInput(VirtualInputState state, bool active)
         {
-            if (active && state.interact && !_virtualInput.interact)
+            if (active && GameStateService.IsGameplayActive && state.interact && !_virtualInput.interact)
                 _virtualInteractPressed = true;
 
             _virtualInput = state;
