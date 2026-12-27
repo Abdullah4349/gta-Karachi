@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** ff844289b58706a1415979523cd1ff26a2999b9f  
+**Audited HEAD:** d4f067528bcb07a3aaf9053c0bc455230181b0f2  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -17,7 +17,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
 | Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
 | Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
-| Stage 3 — Environment art and original assets | Authorized; not started | Original asset production and import/visual validation remain. |
+| Stage 3 — Environment art and original assets | In progress — procedural Karachi facade detail pass implemented; visual review pending | Added facade frames, shopfront awnings, selective AC units and deterministic rooftop water-tank equipment; original hero assets and environment prop kits remain. |
 | Stage 4 — Player, camera and vehicle feel | Authorized; not started | Input architecture is implemented; animation, vehicle tuning and physical validation remain. |
 | Stage 5 — Traffic, pedestrians, weather, audio and city life | Authorized; not started | Runtime connection, pooling, navigation, ambience and original audio remain. |
 | Stage 6 — Performance, platform QA and release hardening | Authorized; not started | Device profiling, optimization, Windows/Android builds and release checks remain. |
@@ -548,3 +548,31 @@ No Stage 2 or later work was started.
 **Preservation:** no source OSM JSON, generated mesh, sector prefab, main scene, streamer binding, building mesh generator or production material was modified. Existing 657-sector work remains intact.
 
 **Stage 2 status:** audit capability implemented; actual 657-sector audit result, geometry visual inspection and Play Mode streaming checks remain pending.
+
+
+### Phase 22 — Stage 3 Karachi facade and rooftop detail pass (implemented remotely; visual review pending)
+
+**Art direction:** add restrained, deterministic Karachi-specific facade detail without replacing or changing OSM footprint/collision geometry.
+
+**Implemented in the shared facade mesh builder:**
+- Window frames and central mullions rather than single flat window quads.
+- Selective shopfront awnings with deterministic variation on commercial facades.
+- Sparse facade-mounted AC condenser units on selected residential floors.
+- Deterministic rooftop equipment on flat-roof buildings, including water-tank silhouettes and raised lids; equipment is placed only when a polygon-interior point can be found outside courtyard holes.
+- New ScriptableObject style-profile tunables for frame thickness, awning projection/height, rooftop tank dimensions and equipment frequency, plus feature toggles. Category defaults vary residential, commercial, industrial and landmark treatment.
+- Detail geometry remains visual-only; existing building collision meshes and OSM footprints are unchanged. Meshes continue to be combined by the existing sector baker.
+
+**Regression fixture:** added an in-memory geometry test for facade frames/awnings and rooftop equipment, including a check that roof equipment extends above the flat roof and that detailed commercial facades produce more detail geometry than the plain-profile baseline.
+
+**Changed files:**
+- Modified: `Assets/Karachi/Scripts/Buildings/BuildingStyleLibrarySO.cs`
+- Modified: `Assets/Karachi/Scripts/Buildings/BuildingFacadeBuilder.cs`
+- Modified: `Assets/Karachi/Scripts/Editor/BuildingGeometryValidator.cs`
+- Modified: `Assets/Karachi/Scripts/GeoOsm/OsmModels.cs` (fragment-aware full-data audit support from Phase 21).
+- Modified: `PROGRESS.md`.
+
+**Validation boundary:** no Unity compile, mesh preview, sector rebake, screenshot review, or device profiling was performed remotely. Run `Tools > Karachi > 8. Validate Building Geometry Pipeline` and visually inspect a representative Saddar commercial block, a residential block and an industrial/port block before rebaking the 657 sector prefabs. Rebuild only after the full-data audit and visual inspection establish a safe baseline.
+
+**Preservation:** no OSM payloads, sector prefab files, sector bindings, building render/collision mesh generator, source materials or main scene were changed. Existing production facades will show the new details after the sector baker is rerun in Unity.
+
+**Stage 3 status:** first procedural facade-detail pass implemented; original standalone street prop/landmark/vehicle/character/audio asset production remains.
