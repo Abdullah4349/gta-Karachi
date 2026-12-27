@@ -36,11 +36,24 @@ namespace Karachi.Audio
                 hornClip = KarachiProceduralAudioLibrary.Horn();
             if (cityAmbienceClip == null)
                 cityAmbienceClip = KarachiProceduralAudioLibrary.CityAmbience();
+            if (radioStationClips == null || radioStationClips.Length < 4)
+            {
+                radioStationClips = new AudioClip[4];
+                for (int i = 0; i < radioStationClips.Length; i++)
+                    radioStationClips[i] = KarachiProceduralAudioLibrary.RadioLoop(i);
+            }
+            else
+            {
+                for (int i = 0; i < radioStationClips.Length && i < 4; i++)
+                    if (radioStationClips[i] == null)
+                        radioStationClips[i] = KarachiProceduralAudioLibrary.RadioLoop(i);
+            }
 
             engineSource.loop = true;
             engineSource.spatialBlend = 0f;
             sfxSource.spatialBlend = 0f;
             radioSource.spatialBlend = 0f;
+            radioSource.volume = 0.24f;
             cityAmbienceSource.spatialBlend = 0f;
             cityAmbienceSource.clip = cityAmbienceClip;
             cityAmbienceSource.volume = 0.14f;
@@ -79,6 +92,12 @@ namespace Karachi.Audio
                 if (muted && cityAmbienceSource.isPlaying) cityAmbienceSource.Pause();
                 else if (!muted && cityAmbienceSource.clip != null && !cityAmbienceSource.isPlaying)
                     cityAmbienceSource.Play();
+            }
+            if (radioSource != null)
+            {
+                if (muted && radioSource.isPlaying) radioSource.Pause();
+                else if (!muted && radioSource.clip != null && !radioSource.isPlaying &&
+                    currentStation != RadioStationId.Off) radioSource.Play();
             }
         }
 
@@ -127,7 +146,8 @@ namespace Karachi.Audio
             {
                 radioSource.clip = radioStationClips[idx];
                 radioSource.loop = true;
-                radioSource.Play();
+                radioSource.volume = 0.24f;
+                if (!muted) radioSource.Play();
             }
         }
     }
@@ -183,6 +203,49 @@ namespace Karachi.Audio
             _horn = AudioClip.Create("Karachi_Original_DualToneHorn", count, 1, SampleRate, false);
             _horn.SetData(samples, 0);
             return _horn;
+        }
+
+        public static AudioClip RadioLoop(int style)
+        {
+            const float duration = 8f;
+            int frames = Mathf.RoundToInt(SampleRate * duration);
+            var samples = new float[frames * 2];
+            float[] baseNotes = style switch
+            {
+                0 => new[] { 55f, 65.41f, 73.42f, 82.41f },
+                1 => new[] { 110f, 123.47f, 146.83f, 164.81f },
+                2 => new[] { 82.41f, 98f, 110f, 123.47f },
+                _ => new[] { 65.41f, 73.42f, 87.31f, 98f }
+            };
+            float[] leadNotes = style switch
+            {
+                0 => new[] { 220f, 261.63f, 329.63f, 392f, 329.63f, 293.66f, 261.63f, 196f },
+                1 => new[] { 164.81f, 196f, 220f, 246.94f, 220f, 196f, 164.81f, 146.83f },
+                2 => new[] { 164.81f, 196f, 246.94f, 293.66f, 246.94f, 220f, 196f, 164.81f },
+                _ => new[] { 130.81f, 164.81f, 196f, 261.63f, 196f, 164.81f, 146.83f, 130.81f }
+            };
+
+            for (int i = 0; i < frames; i++)
+            {
+                float time = (float)i / SampleRate;
+                int step = Mathf.FloorToInt(time / 0.5f) % leadNotes.Length;
+                float noteTime = time % 0.5f;
+                float pluckEnvelope = Mathf.Exp(-noteTime * (style == 3 ? 4.5f : 3.1f));
+                float baseFrequency = baseNotes[(Mathf.FloorToInt(time / 2f) + style) % baseNotes.Length];
+                float lead = Mathf.Sin(2f * Mathf.PI * leadNotes[step] * time) * pluckEnvelope;
+                float bass = Mathf.Sin(2f * Mathf.PI * baseFrequency * time) * 0.34f;
+                float pad = Mathf.Sin(2f * Mathf.PI * baseFrequency * 2f * time + 0.6f) * 0.16f;
+                float beat = Mathf.Sin(2f * Mathf.PI * (time % 1f < 0.5f ? 1f : 0.5f) * time) * 0.025f;
+                float fade = Mathf.Min(Mathf.Clamp01(time / 0.12f), Mathf.Clamp01((duration - time) / 0.12f));
+                float sample = (lead * 0.17f + bass * 0.16f + pad * 0.10f + beat) * fade;
+                float pan = Mathf.Sin(time * Mathf.PI * 0.25f) * 0.08f;
+                samples[i * 2] = sample * (1f - pan);
+                samples[i * 2 + 1] = sample * (1f + pan);
+            }
+
+            var clip = AudioClip.Create("Karachi_Original_RadioLoop_" + style, frames, 2, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         public static AudioClip CityAmbience()
