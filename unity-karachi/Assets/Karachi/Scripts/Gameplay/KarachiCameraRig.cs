@@ -61,8 +61,13 @@ namespace Karachi.Gameplay
         private void Start()
         {
             if (PlayerPrefs.HasKey(FullscreenPref))
-            {
                 Screen.fullScreen = _fullscreen;
+
+            GameBootstrap bootstrap = GameBootstrap.Instance;
+            if (bootstrap != null && bootstrap.CurrentSave != null)
+            {
+                _masterVolume = bootstrap.CurrentSave.masterVolume;
+                AudioListener.volume = bootstrap.CurrentSave.muted ? 0f : _masterVolume;
             }
 
             LockGameplayCursor();
@@ -254,6 +259,10 @@ namespace Karachi.Gameplay
             PlayerPrefs.SetFloat(VolumePref, _masterVolume);
             PlayerPrefs.SetInt(FullscreenPref, _fullscreen ? 1 : 0);
             PlayerPrefs.Save();
+
+            GameBootstrap bootstrap = GameBootstrap.Instance;
+            if (bootstrap != null)
+                bootstrap.SetMasterVolume(_masterVolume);
         }
 
         private void OnGUI()
