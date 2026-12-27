@@ -262,7 +262,7 @@ namespace Karachi.Editor
         {
             GameObject go = CreateRect(name, parent);
             Text text = go.AddComponent<Text>();
-            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             text.text = value;
             text.fontSize = fontSize;
             text.alignment = alignment;
