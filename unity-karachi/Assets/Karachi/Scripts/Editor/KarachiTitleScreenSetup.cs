@@ -131,7 +131,7 @@ namespace Karachi.Editor
             controller.Initialize();
 
             Undo.RecordObject(bootstrap, "Assign Karachi Title Screen");
-            bootstrap.titleScreenController = controller;
+            bootstrap.titleScreenRoot = root;
             EditorUtility.SetDirty(bootstrap);
             root.SetActive(false);
 
