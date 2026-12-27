@@ -7,13 +7,9 @@ namespace Karachi.Core
     public class CityDatabaseSO : ScriptableObject
     {
         public List<DistrictConfigSO> districts = new List<DistrictConfigSO>();
-        public List<MissionSO> missions = new List<MissionSO>();
         public KarachiNeighborhoodDef[] neighborhoods;
         public NpcContactDef[] npcContacts;
-        public CashPickupDef[] cashPickups;
         public MapLandmarkDef[] landmarks;
-        public StuntJumpDef[] stuntJumps;
-        public SpeedTrapDef[] speedTraps;
         public RespawnPointDef[] hospitalRespawns;
         public RespawnPointDef[] thanaRespawns;
 
