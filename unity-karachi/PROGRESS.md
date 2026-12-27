@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 7fbfde042caeb0dbaa9d492c47573b2c86f884b4  
+**Audited HEAD:** f17d986d113a553bb68a03c1c27a19e6c4953694  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
