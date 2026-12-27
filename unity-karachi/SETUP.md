@@ -174,3 +174,5 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - [ ] Units brake and rotate across the roadway without stacking; units beyond the first three continue flank/intercept behavior.
 - [ ] Verify roadblocks do not form during foot pursuits, slow traffic or close-range engagements.
 - [ ] Confirm roadblock behavior stops when the wanted level is cleared and does not leave persistent police blockers in free roam.
+
+- [ ] Clear the wanted level while a roadblock is active; verify each participating cruiser returns to its original patrol position and heading.
