@@ -547,7 +547,7 @@ namespace Karachi.Editor
             text.text = label;
             text.alignment = TextAnchor.MiddleCenter;
             text.fontSize = 20;
-            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             text.color = Color.white;
             text.raycastTarget = false;
         }
