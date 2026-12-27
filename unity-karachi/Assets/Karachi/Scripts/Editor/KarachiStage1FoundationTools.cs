@@ -29,6 +29,7 @@ namespace Karachi.Editor
         {
             bool success = true;
 
+            bool inputWasInitialized = KarachiInputService.IsInitialized;
             if (KarachiInputService.VerifyActionMaps(out string inputReport))
                 Debug.Log("[Karachi Foundation] " + inputReport);
             else
@@ -36,6 +37,8 @@ namespace Karachi.Editor
                 Debug.LogError("[Karachi Foundation] Input action-map verification failed:\\n" + inputReport);
                 success = false;
             }
+            if (!inputWasInitialized)
+                KarachiInputService.Shutdown();
             var enabledLayers = new bool[32];
 
             foreach (string layerName in PhysicalLayers)
