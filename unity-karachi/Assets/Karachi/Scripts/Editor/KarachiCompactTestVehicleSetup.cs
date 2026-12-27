@@ -326,7 +326,7 @@ namespace Karachi.Editor
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var profile = AssetDatabase.LoadAssetAtPath<VehicleProfileSO>(path);
 
-                if (profile != null && profile.id == Karachi.Core.VehicleId.Mehran)
+                if (profile != null && profile.id == Karachi.Core.VehicleId.Khyber800)
                 {
                     return profile;
                 }
