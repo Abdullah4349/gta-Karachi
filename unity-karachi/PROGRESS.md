@@ -123,3 +123,21 @@ Do not click Update All, Reset Packages to Defaults, delete `packages-lock.json`
 - Repair any missing prefab references before enabling the main scene in build settings.
 - Add `Karachi_Main.unity` to the build scene list only after scene integrity and startup validation.
 - Input System migration only after current keyboard/mouse and virtual-touch input paths are mapped.
+
+
+### Phase 2 — Unity 6.7 Package Manager inspection (local screenshot evidence)
+
+The user inspected Project > All Packages in Unity 6000.7.1f1 and confirmed the installed package list is visible and no Console errors are reported.
+
+Observed editor-provided/core package versions include Cinemachine 6.7.0, Collections 6.7.0, Input System 6.7.0, Mathematics 1.4.0 and uGUI 2.7.0. URP is shown in the 17.7 line. Splines 2.9.2 is shown as installed. The Package Manager search for “Burst” does not show a separate Burst entry; it surfaces Collections because its description mentions Burst.
+
+**Interpretation:** this is expected for Unity 6.7, not proof that Burst is missing. Unity 6.6 made Burst a built-in Editor/Engine module; Unity 6.7 makes the Input System a core package; Cinemachine is also a core package from Unity 6.6; Collections and Mathematics are core packages, and URP/uGUI are documented as core packages for 6000.7. Core package versions are fixed alongside the Editor. Do not install a separate Burst package or attempt to downgrade these core package versions based only on the older manifest declarations.
+
+Official references:
+- Unity 6.6: Burst is a built-in module — https://docs.unity.com/en-us/engine/6000.7/manual/whats-new/unity66
+- Unity 6.6: Cinemachine is a core package — https://docs.unity.com/en-us/engine/6000.7/manual/whats-new/unity66
+- Unity 6.7: Input System is a core package — https://docs.unity.com/en-us/engine/6000.7/manual/whats-new/unity67
+- Unity 6.7: Core packages ship with the Editor and cannot be version-selected — https://docs.unity.com/en-us/engine/6000.7/manual/packages-list/packages-all/pack-core
+- Unity 6.7: Mathematics is a built-in module — https://docs.unity.com/en-us/engine/6000.7/manual/whats-new/unity65
+
+**Still pending:** inspect AI Navigation and Addressables usage/availability, and decide whether obsolete core-package references should be removed from the manifest. No package manifest or lock-file changes have been made. The local screenshot evidence indicates Package Manager has loaded these packages; it does not replace a player build or Play Mode test.
