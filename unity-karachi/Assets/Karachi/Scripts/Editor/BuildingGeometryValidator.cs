@@ -36,6 +36,7 @@ namespace Karachi.Editor
             Run("Pitched roof", () => TestRoof(BuildingRoofType.Pitched), totals);
             Run("Hipped roof", () => TestRoof(BuildingRoofType.Hipped), totals);
             Run("Duplicate/collinear vertices", TestDuplicateVertices, totals);
+            Run("Short OSM edge is preserved without creating self-intersection", TestShortOsmEdgePreserved, totals);
             Run("Self-intersection rejection", TestSelfIntersection, totals);
             Run("Exterior/hole containment", TestInvalidHole, totals);
             Run("Overlapping multipart components rejected", TestOverlappingParts, totals);
@@ -255,6 +256,44 @@ namespace Karachi.Editor
                 new Vector2(1,2), new Vector2(2,2), new Vector2(2,0), new Vector2(0,0));
             return BuildingPolygonSanitizer.TrySanitize(g, out var clean) &&
                 clean.Parts.Count == 1 && clean.Parts[0].Outer.Count == 4;
+        }
+
+        private static bool TestShortOsmEdgePreserved()
+        {
+            // Regression fixture for OSM building osm_b_514811508 in sector 2_-2.
+            // Collapsing the ~4.5cm edge at vertices 22-23 creates a crossing that
+            // is not present in the source footprint.
+            var geometry = Create("short_osm_edge",
+                new Vector2(1205.825550f, 761.214966f),
+                new Vector2(1205.734647f, 761.487451f),
+                new Vector2(1208.942522f, 762.553020f),
+                new Vector2(1209.100087f, 762.081157f),
+                new Vector2(1209.380877f, 762.096664f),
+                new Vector2(1209.453600f, 761.888424f),
+                new Vector2(1209.015244f, 761.735567f),
+                new Vector2(1209.130389f, 761.412130f),
+                new Vector2(1209.792972f, 761.644739f),
+                new Vector2(1210.281830f, 760.264594f),
+                new Vector2(1209.560664f, 760.014263f),
+                new Vector2(1210.041441f, 758.656272f),
+                new Vector2(1208.057730f, 757.962877f),
+                new Vector2(1207.871884f, 758.226500f),
+                new Vector2(1206.783064f, 758.040413f),
+                new Vector2(1206.736603f, 757.807804f),
+                new Vector2(1205.625563f, 757.475506f),
+                new Vector2(1205.217509f, 758.820206f),
+                new Vector2(1206.092199f, 759.081613f),
+                new Vector2(1206.063919f, 759.170227f),
+                new Vector2(1205.736667f, 759.070537f),
+                new Vector2(1205.579102f, 759.584491f),
+                new Vector2(1205.892213f, 759.679750f),
+                new Vector2(1205.890193f, 759.688611f),
+                new Vector2(1204.863996f, 759.347452f),
+                new Vector2(1204.397359f, 760.740888f));
+
+            return BuildingPolygonSanitizer.TrySanitize(geometry, out var clean) &&
+                clean.Parts.Count == 1 &&
+                !BuildingPolygonSanitizer.HasSelfIntersection(clean.Parts[0].Outer);
         }
 
         private static bool TestSelfIntersection()
