@@ -243,18 +243,22 @@ namespace Karachi.Core
             ApplyEnabledMaps(next);
         }
 
+        private static bool ShouldEnableMap(InputActionMap map, GameMode mode)
+        {
+            if (mode == GameMode.Playing)
+                return map == ActiveMovementMap || map == _camera || map == _ui;
+            return mode == GameMode.Paused && map == _ui;
+        }
+
         private static void ApplyEnabledMaps(GameMode mode)
         {
             if (_asset == null) return;
 
-            bool playing = mode == GameMode.Playing;
-            bool uiEnabled = playing || mode == GameMode.Paused;
-
-            SetMapEnabled(_onFoot, playing && _context == KarachiInputContext.OnFoot);
-            SetMapEnabled(_driving, playing && _context == KarachiInputContext.Driving);
-            SetMapEnabled(_boat, playing && _context == KarachiInputContext.Boat);
-            SetMapEnabled(_camera, playing);
-            SetMapEnabled(_ui, uiEnabled);
+            SetMapEnabled(_onFoot, ShouldEnableMap(_onFoot, mode));
+            SetMapEnabled(_driving, ShouldEnableMap(_driving, mode));
+            SetMapEnabled(_boat, ShouldEnableMap(_boat, mode));
+            SetMapEnabled(_camera, ShouldEnableMap(_camera, mode));
+            SetMapEnabled(_ui, ShouldEnableMap(_ui, mode));
         }
 
         private static void SetMapEnabled(InputActionMap map, bool enabled)
@@ -365,6 +369,8 @@ namespace Karachi.Core
                     _rebindOperation = null;
                     ApplyOverrideToMatchingActions(action.name, bindingIndex, overridePath);
                     IsRebinding = false;
+                    if (ShouldEnableMap(action.actionMap, GameStateService.CurrentMode))
+                        action.Enable();
                     LastRebindMessage = action.name + " set to " + action.GetBindingDisplayString(bindingIndex) + ".";
                     SaveBindingOverrides();
                     ApplyEnabledMaps(GameStateService.CurrentMode);
@@ -375,6 +381,8 @@ namespace Karachi.Core
                     _rebindOperation = null;
                     IsRebinding = false;
                     LastRebindMessage = action.name + " rebind cancelled.";
+                    if (ShouldEnableMap(action.actionMap, GameStateService.CurrentMode))
+                        action.Enable();
                     ApplyEnabledMaps(GameStateService.CurrentMode);
                 });
 
