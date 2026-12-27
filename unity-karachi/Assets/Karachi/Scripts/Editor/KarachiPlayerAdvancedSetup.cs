@@ -88,6 +88,16 @@ namespace Karachi.Editor
                 }
                 pose.lookTarget = lookTarget;
                 Animator animator = GetOrAdd<Animator>(avatar.gameObject);
+                const string avatarAssetPath = AnimationFolder + "/KarachiPlayer_GenericAvatar.asset";
+                if (AssetDatabase.LoadAssetAtPath<Avatar>(avatarAssetPath) != null)
+                    AssetDatabase.DeleteAsset(avatarAssetPath);
+                Avatar genericAvatar = AvatarBuilder.BuildGenericAvatar(avatar.gameObject, string.Empty);
+                if (genericAvatar != null)
+                {
+                    genericAvatar.name = "KarachiPlayer_GenericAvatar";
+                    AssetDatabase.CreateAsset(genericAvatar, avatarAssetPath);
+                    animator.avatar = genericAvatar;
+                }
                 AnimatorController controller = GenerateAnimatorController();
                 animator.runtimeAnimatorController = controller;
                 animator.applyRootMotion = false;
