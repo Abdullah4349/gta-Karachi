@@ -151,6 +151,7 @@ namespace Karachi.Editor
             asset.supportsCameraOpaqueTexture = false;
             asset.supportsCameraDepthTexture = false;
             asset.supportsDynamicBatching = true;
+            asset.useSRPBatcher = true;
         }
 
         private static void AssignQualityAssets(
