@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 390d4bf27fd1901d2971d86a452be1a2c053c009  
+**Audited HEAD:** 52116c4e65f37afbffbe93ded80d648a10d55949  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -17,9 +17,9 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
 | Stage 1 — Package/input/build foundation | Implementation pass complete — final local validation pending | Central game state/bootstrap, Input System actions and rebinding, legacy mission cleanup, explicit physics matrix, named quality mapping, dev console and world-scale/physics fixtures are implemented. Windows/Android builds and end-of-stage QA remain pending. URP is not activated because the current project has no pipeline asset and its existing materials use built-in shaders. |
 | Stage 2 — Building/world pipeline verification | In progress — full-data audit tooling added; Editor execution pending | Read-only audit checks every manifest sector payload, feature counts, geometry topology and baked prefab coverage. Run in Unity before rebaking or changing world assets. |
-| Stage 3 — Environment art and original assets | In progress — facade detail pass and seven-prefab original street prop kit implemented; visual review and hero assets pending | Added rooftop tank, AC unit, satellite dish, streetlight, utility pole, shop awning and shop signboard prefabs. Original player vehicles and animated pedestrian models remain. |
+| Stage 3 — Environment art and original assets | In progress — facade detail pass, seven-prefab street prop kit and three original animated pedestrian prefab generators implemented; generated assets/visual review and vehicle assets pending | Original procedural pedestrian models use NavMeshAgent and limb animation; player/traffic vehicle art remains. |
 | Stage 4 — Player, camera and vehicle feel | In progress — movement profiles, handling profiles, mobile controls and boat interaction implemented; physical/animation review pending | Remaining: tune per vehicle archetype, validate exit placement, add/assign animation assets, and inspect on-foot/vehicle camera behavior in Play Mode. |
-| Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian systems and scene setup implemented; assets/NavMesh/audio validation pending | Needs original traffic/pedestrian prefabs, baked NavMesh, audio clips and local Play Mode verification. |
+| Stage 5 — Traffic, pedestrians, weather, audio and city life | In progress — bounded traffic/pedestrian pools, runtime NavMesh streaming and scene setup implemented; traffic models/audio assets and local validation pending | Pedestrian factory and NavMesh updater are committed; run their Editor menus before enabling the population. |
 | Stage 6 — Performance, platform QA and release hardening | In progress — Android road-data packaging and streaming/collision/quality budgets implemented; builds and profiling pending | Must run Windows and Android Development builds, verify streaming data, profile representative devices, and complete release checks. |
 
 ## All-stage implementation authorization
@@ -713,3 +713,29 @@ No Stage 2 or later work was started.
 - Modified: PROGRESS.md.
 
 **Important:** the factory has been committed but cannot create its Unity-generated Mesh/Material/Prefab/ScriptableObject assets until the user runs the menu in the Editor. No generated prefab or .meta file is claimed to exist yet. After generation, inspect each prefab and material before using it in the main world.
+
+
+### Phase 27 — Stage 3 pedestrian models and Stage 5 bounded NavMesh support (factory/runtime implemented; local generation pending)
+
+**Original pedestrian content**
+- Added an Editor factory menu: `Tools > Karachi > Stage 3 > Generate Original Pedestrian Models`.
+- The factory generates three project-owned low-poly pedestrian prefab variants (two civilian clothing variants and one vendor variant) from custom mesh geometry, with separate clothing/skin/shoe materials, capsule collision, NavMeshAgent, PedestrianAgent and PedestrianProceduralAnimation.
+- Added a lightweight procedural limb cycle driven by NavMeshAgent velocity: alternating arm/leg swing, idle sway and a small torso bob. No external character model or animation package is required.
+- Generated meshes, materials and prefabs are saved under the project's Karachi asset folders and are referenced by the pedestrian manager after the Stage 5 setup menu is rerun.
+
+**Runtime NavMesh streaming**
+- Added KarachiNavMeshStreamer, requiring Unity AI Navigation's NavMeshSurface. It builds/updates a bounded volume around the player after the sector streamer has had time to load the new sector window.
+- CityLifeProfileSO now contains separate desktop/mobile NavMesh volume dimensions and refresh delay.
+- Stage 5 scene setup now creates/configures NavMeshSurface and KarachiNavMeshStreamer, restricts collection to the existing Ground layer (the baked OSM road meshes use that layer), and connects the pedestrian manager/profile.
+- Stage 5 setup automatically discovers and assigns generated pedestrian prefabs, and any traffic prefabs present in the Traffic folder.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/AI/PedestrianProceduralAnimation.cs
+- Added: Assets/Karachi/Scripts/Editor/KarachiPedestrianFactory.cs
+- Added: Assets/Karachi/Scripts/WorldStreaming/KarachiNavMeshStreamer.cs
+- Modified: Assets/Karachi/Scripts/AI/CityLifeProfileSO.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs
+- Modified: PROGRESS.md.
+
+**Limitations:** the factory is committed but Unity-generated pedestrian mesh/material/prefab assets do not exist until the user runs the menu. NavMeshSurface is built at runtime around loaded Ground-layer OSM road meshes; no sidewalk mesh has been generated yet, so pedestrians will initially use the available road surface NavMesh rather than dedicated footpaths. This needs visual and safety review. No NavMesh bake, agent path test, Play Mode test or Android test has been run remotely.
