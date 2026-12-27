@@ -1,0 +1,245 @@
+using Karachi.UI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace Karachi.Editor
+{
+    /// <summary>Generates a mobile-friendly pause button, settings panel and controls shortcut.</summary>
+    public static class KarachiPauseMenuSetup
+    {
+        private const string MainScenePath = "Assets/Scenes/Karachi_Main.unity";
+
+        [MenuItem("Tools/Karachi/Stage 4/Generate HUD Pause and Settings UI")]
+        public static void Generate()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+            EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
+
+            Canvas canvas = Object.FindAnyObjectByType<Canvas>();
+            if (canvas == null)
+            {
+                var canvasObject = new GameObject("KarachiRuntimeCanvas",
+                    typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+                Undo.RegisterCreatedObjectUndo(canvasObject, "Create Karachi Runtime Canvas");
+                canvas = canvasObject.GetComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1920f, 1080f);
+                scaler.matchWidthOrHeight = 0.5f;
+            }
+            if (canvas.GetComponent<GraphicRaycaster>() == null)
+                Undo.AddComponent<GraphicRaycaster>(canvas.gameObject);
+            if (canvas.GetComponent<CanvasScaler>() == null)
+            {
+                CanvasScaler scaler = Undo.AddComponent<CanvasScaler>(canvas.gameObject);
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1920f, 1080f);
+                scaler.matchWidthOrHeight = 0.5f;
+            }
+
+            if (Object.FindAnyObjectByType<EventSystem>() == null)
+            {
+                var eventSystem = new GameObject("EventSystem",
+                    typeof(EventSystem), typeof(StandaloneInputModule));
+                Undo.RegisterCreatedObjectUndo(eventSystem, "Create Karachi EventSystem");
+            }
+
+            Transform oldPanel = canvas.transform.Find("KarachiPauseMenuRoot");
+            if (oldPanel != null) Undo.DestroyObjectImmediate(oldPanel.gameObject);
+            Transform oldButton = canvas.transform.Find("KarachiPauseButton");
+            if (oldButton != null) Undo.DestroyObjectImmediate(oldButton.gameObject);
+
+            KarachiPauseMenuController oldController = canvas.GetComponent<KarachiPauseMenuController>();
+            if (oldController != null) Undo.DestroyObjectImmediate(oldController);
+
+            GameObject panel = CreateRect("KarachiPauseMenuRoot", canvas.transform);
+            RectTransform panelRect = panel.GetComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0.5f, 0.5f);
+            panelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            panelRect.pivot = new Vector2(0.5f, 0.5f);
+            panelRect.anchoredPosition = Vector2.zero;
+            panelRect.sizeDelta = new Vector2(640f, 700f);
+            Image panelImage = panel.AddComponent<Image>();
+            panelImage.color = new Color(0.025f, 0.04f, 0.06f, 0.97f);
+
+            VerticalLayoutGroup panelLayout = panel.AddComponent<VerticalLayoutGroup>();
+            panelLayout.padding = new RectOffset(22, 22, 18, 18);
+            panelLayout.spacing = 10f;
+            panelLayout.childAlignment = TextAnchor.UpperCenter;
+            panelLayout.childControlWidth = true;
+            panelLayout.childControlHeight = true;
+            panelLayout.childForceExpandWidth = true;
+            panelLayout.childForceExpandHeight = false;
+
+            Text title = CreateText(panel.transform, "PauseTitle", "KARACHI STREETS  |  PAUSED",
+                24, TextAnchor.MiddleCenter, Color.white);
+            title.gameObject.AddComponent<LayoutElement>().preferredHeight = 46f;
+
+            Text subtitle = CreateText(panel.transform, "PauseSubtitle",
+                "Your session is paused. Change settings or resume free roam.", 14,
+                TextAnchor.MiddleCenter, new Color(0.76f, 0.84f, 0.90f));
+            subtitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 32f;
+
+            var graphics = CreateSettingRow(panel.transform, "Graphics Quality", "Change");
+            var time = CreateSettingRow(panel.transform, "Time of Day", "Change");
+            var weather = CreateSettingRow(panel.transform, "Weather", "Change");
+            var radio = CreateSettingRow(panel.transform, "Radio Station", "Change");
+
+            Toggle mute = CreateToggleRow(panel.transform, "Mute audio");
+            Toggle autoCycle = CreateToggleRow(panel.transform, "Automatic time cycle");
+
+            Button controls = CreateButton(panel.transform, "ControlsButton", "Controls & Rebinding", 48f);
+            Button resume = CreateButton(panel.transform, "ResumeButton", "Resume Free Roam", 52f);
+
+            Text status = CreateText(panel.transform, "PauseStatus",
+                "Settings are saved automatically.", 13, TextAnchor.MiddleCenter,
+                new Color(0.68f, 0.78f, 0.84f));
+            status.gameObject.AddComponent<LayoutElement>().preferredHeight = 36f;
+
+            KarachiPauseMenuController controller = Undo.AddComponent<KarachiPauseMenuController>(canvas.gameObject);
+            controller.pauseRoot = panel;
+            controller.resumeButton = resume;
+            controller.controlsButton = controls;
+            controller.graphicsButton = graphics.button;
+            controller.graphicsValue = graphics.value;
+            controller.timeButton = time.button;
+            controller.timeValue = time.value;
+            controller.weatherButton = weather.button;
+            controller.weatherValue = weather.value;
+            controller.radioButton = radio.button;
+            controller.radioValue = radio.value;
+            controller.muteToggle = mute;
+            controller.autoCycleToggle = autoCycle;
+            controller.statusText = status;
+            controller.controlsPanel = canvas.GetComponent<KarachiControlRebindingPanel>();
+            controller.Initialize();
+
+            GameObject pauseButtonObject = CreateRect("KarachiPauseButton", canvas.transform);
+            RectTransform pauseRect = pauseButtonObject.GetComponent<RectTransform>();
+            pauseRect.anchorMin = new Vector2(1f, 1f);
+            pauseRect.anchorMax = new Vector2(1f, 1f);
+            pauseRect.pivot = new Vector2(1f, 1f);
+            pauseRect.anchoredPosition = new Vector2(-24f, -78f);
+            pauseRect.sizeDelta = new Vector2(150f, 44f);
+            Button pauseButton = AddButtonVisual(pauseButtonObject, "PAUSE");
+            pauseButton.onClick.AddListener(controller.TogglePause);
+
+            panel.SetActive(false);
+            EditorSceneManager.MarkSceneDirty(canvas.gameObject.scene);
+            EditorSceneManager.SaveScene(canvas.gameObject.scene);
+            Selection.activeGameObject = pauseButtonObject;
+            Debug.Log("[Karachi Pause UI] Generated pause/settings panel and on-screen pause button. It uses GameBootstrap settings APIs and saves changes immediately.");
+        }
+
+        private static (Button button, Text value) CreateSettingRow(Transform parent, string label, string buttonText)
+        {
+            GameObject row = CreateRect(label.Replace(" ", "") + "Row", parent);
+            row.AddComponent<LayoutElement>().preferredHeight = 46f;
+            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 10f;
+            layout.padding = new RectOffset(6, 6, 2, 2);
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = true;
+
+            Text labelText = CreateText(row.transform, "Label", label, 16,
+                TextAnchor.MiddleLeft, Color.white);
+            labelText.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            Text value = CreateText(row.transform, "Value", "—", 15,
+                TextAnchor.MiddleCenter, new Color(0.96f, 0.58f, 0.28f));
+            value.gameObject.AddComponent<LayoutElement>().preferredWidth = 120f;
+            Button button = CreateButton(row.transform, "CycleButton", buttonText, 100f);
+            return (button, value);
+        }
+
+        private static Toggle CreateToggleRow(Transform parent, string label)
+        {
+            GameObject row = CreateRect(label.Replace(" ", "") + "Row", parent);
+            row.AddComponent<LayoutElement>().preferredHeight = 42f;
+            HorizontalLayoutGroup layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 12f;
+            layout.padding = new RectOffset(8, 8, 2, 2);
+            layout.childAlignment = TextAnchor.MiddleLeft;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = true;
+
+            GameObject toggleObject = CreateRect("Toggle", row.transform);
+            toggleObject.AddComponent<LayoutElement>().preferredWidth = 34f;
+            Image background = toggleObject.AddComponent<Image>();
+            background.color = new Color(0.16f, 0.20f, 0.24f, 1f);
+            Toggle toggle = toggleObject.AddComponent<Toggle>();
+            toggle.targetGraphic = background;
+
+            GameObject checkObject = CreateRect("Checkmark", toggleObject.transform);
+            RectTransform checkRect = checkObject.GetComponent<RectTransform>();
+            checkRect.anchorMin = new Vector2(0.18f, 0.18f);
+            checkRect.anchorMax = new Vector2(0.82f, 0.82f);
+            checkRect.offsetMin = Vector2.zero;
+            checkRect.offsetMax = Vector2.zero;
+            Image check = checkObject.AddComponent<Image>();
+            check.color = new Color(1f, 0.40f, 0.10f, 1f);
+            toggle.graphic = check;
+
+            Text labelText = CreateText(row.transform, "Label", label, 16,
+                TextAnchor.MiddleLeft, Color.white);
+            labelText.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            return toggle;
+        }
+
+        private static Button CreateButton(Transform parent, string name, string label, float height)
+        {
+            GameObject buttonObject = CreateRect(name, parent);
+            buttonObject.AddComponent<LayoutElement>().preferredHeight = height;
+            return AddButtonVisual(buttonObject, label);
+        }
+
+        private static Button AddButtonVisual(GameObject go, string label)
+        {
+            Image image = go.AddComponent<Image>();
+            image.color = new Color(0.96f, 0.34f, 0.08f, 1f);
+            Button button = go.AddComponent<Button>();
+            button.targetGraphic = image;
+            Text text = CreateText(go.transform, "Label", label, 16,
+                TextAnchor.MiddleCenter, Color.white);
+            RectTransform rect = text.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            return button;
+        }
+
+        private static Text CreateText(Transform parent, string name, string value,
+            int fontSize, TextAnchor alignment, Color color)
+        {
+            GameObject go = CreateRect(name, parent);
+            Text text = go.AddComponent<Text>();
+            text.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            text.text = value;
+            text.fontSize = fontSize;
+            text.alignment = alignment;
+            text.color = color;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.raycastTarget = false;
+            return text;
+        }
+
+        private static GameObject CreateRect(string name, Transform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            Undo.RegisterCreatedObjectUndo(go, "Create " + name);
+            go.transform.SetParent(parent, false);
+            return go;
+        }
+    }
+}
