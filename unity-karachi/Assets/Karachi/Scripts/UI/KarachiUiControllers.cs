@@ -8,13 +8,12 @@ using UnityEngine.UI;
 namespace Karachi.UI
 {
     /// <summary>
-    /// Minimal uGUI HUD binder exposing cash, speed, gear, wanted stars, district/neighborhood, and mission progress.
+    /// Minimal uGUI HUD binder exposing wallet, speed, gear, wanted stars, district/neighborhood, and health.
     /// Assign Text/Image references inside Unity Inspector.
     /// </summary>
     public sealed class HudController : MonoBehaviour
     {
         public GameBootstrap bootstrap;
-        public MissionManager missionManager;
         public PoliceDirector policeDirector;
         public PlayerController player;
 
@@ -24,7 +23,6 @@ namespace Karachi.UI
         public Text gearText;
         public Text districtText;
         public Text wantedText;
-        public Text missionText;
         public Text healthText;
 
         private void Update()
@@ -59,13 +57,6 @@ namespace Karachi.UI
                     if (speedText != null) speedText.text = string.Empty;
                     if (gearText != null) gearText.text = string.Empty;
                 }
-            }
-            if (missionManager != null && missionText != null)
-            {
-                var m = missionManager.ActiveMission;
-                missionText.text = m != null
-                    ? $"{m.title} ({missionManager.CheckpointIndex + 1}/{m.checkpoints.Length})"
-                    : string.Empty;
             }
         }
     }
