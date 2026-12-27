@@ -34,6 +34,12 @@ namespace Karachi.UI
 
         private void OnEnable()
         {
+            Initialize();
+        }
+
+        public void Initialize()
+        {
+            if (panelRoot == null) panelRoot = gameObject;
             WireButtons();
             RefreshLabels();
         }
