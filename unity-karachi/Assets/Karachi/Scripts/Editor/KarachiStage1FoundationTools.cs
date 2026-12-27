@@ -16,6 +16,7 @@ namespace Karachi.Editor
     public static class KarachiStage1FoundationTools
     {
         private const string ScaleScenePath = "Assets/Karachi/Tests/KarachiWorldScaleValidation.unity";
+        private const string TestProfilePath = "Assets/Karachi/Tests/KarachiFoundationTestProfile.asset";
 
         private static readonly string[] PhysicalLayers =
         {
@@ -94,6 +95,13 @@ namespace Karachi.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
+            KarachiFoundationTestProfileSO testProfile = LoadOrCreateTestProfile();
+            if (testProfile == null)
+            {
+                Debug.LogError("[Karachi Foundation] Could not load or create the test profile.");
+                return;
+            }
+
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             GameObject root = new GameObject("KarachiWorldScaleValidation");
 
@@ -161,10 +169,12 @@ namespace Karachi.Editor
                 new Vector3(-14f, 6f, -12f), new Vector3(1.8f, 1f, 1.2f), carMat);
             SetLayerByName(fallingVehicleBlock, "Vehicles");
             Rigidbody fallingBody = fallingVehicleBlock.AddComponent<Rigidbody>();
-            fallingBody.mass = 1200f;
+            fallingBody.mass = testProfile.testVehicleMassKg;
             fallingBody.interpolation = RigidbodyInterpolation.Interpolate;
             CreateLabel(root, "DROP TEST: VEHICLES -> GROUND / BUILDINGS COLLISION",
                 new Vector3(-14f, 8f, -12f), 0.16f);
+
+            CreateTraversalCourse(root, testProfile, groundMat, sidewalkMat, buildingMat, carMat);
 
             GameObject directional = new GameObject("Scale Test Directional Light");
             directional.transform.SetParent(root.transform);
@@ -197,6 +207,107 @@ namespace Karachi.Editor
             {
                 Debug.LogError("[Karachi Foundation] Could not save scale validation scene to " + ScaleScenePath);
             }
+        }
+
+        private static KarachiFoundationTestProfileSO LoadOrCreateTestProfile()
+        {
+            Directory.CreateDirectory("Assets/Karachi/Tests");
+            AssetDatabase.Refresh();
+
+            KarachiFoundationTestProfileSO profile =
+                AssetDatabase.LoadAssetAtPath<KarachiFoundationTestProfileSO>(TestProfilePath);
+            if (profile != null) return profile;
+
+            profile = ScriptableObject.CreateInstance<KarachiFoundationTestProfileSO>();
+            AssetDatabase.CreateAsset(profile, TestProfilePath);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            return AssetDatabase.LoadAssetAtPath<KarachiFoundationTestProfileSO>(TestProfilePath);
+        }
+
+        private static void CreateTraversalCourse(
+            GameObject root,
+            KarachiFoundationTestProfileSO profile,
+            Material groundMaterial,
+            Material kerbMaterial,
+            Material wallMaterial,
+            Material testVehicleMaterial)
+        {
+            Vector3 courseCenter = new Vector3(0f, 0f, 28f);
+            GameObject courseGround = CreateCube(
+                root,
+                "Traversal Course Ground",
+                courseCenter + Vector3.down * (profile.courseGroundSize.y * 0.5f),
+                profile.courseGroundSize,
+                groundMaterial);
+            SetLayerByName(courseGround, "Ground");
+
+            GameObject ramp = CreateCube(
+                root,
+                "Ramp Traversal Test",
+                courseCenter + new Vector3(-16f, profile.rampThickness * 0.5f + 0.35f, 0f),
+                new Vector3(profile.rampLength, profile.rampThickness, profile.rampWidth),
+                kerbMaterial);
+            ramp.transform.rotation = Quaternion.Euler(0f, 0f, profile.rampAngle);
+            SetLayerByName(ramp, "Ground");
+            CreateLabel(root, "RAMP " + profile.rampAngle.ToString("0") + " DEG",
+                ramp.transform.position + Vector3.up * 1.1f, 0.16f);
+
+            GameObject kerb = CreateCube(
+                root,
+                "Kerb Traversal Test",
+                courseCenter + new Vector3(-6f, profile.kerbHeight * 0.5f, 0f),
+                new Vector3(profile.kerbLength, profile.kerbHeight, profile.kerbWidth),
+                kerbMaterial);
+            SetLayerByName(kerb, "Ground");
+            CreateLabel(root, "KERB " + profile.kerbHeight.ToString("0.00") + "M",
+                kerb.transform.position + Vector3.up * 0.65f, 0.16f);
+
+            for (int i = 0; i < profile.stairCount; i++)
+            {
+                float height = profile.stairStepHeight * (i + 1);
+                GameObject step = CreateCube(
+                    root,
+                    "Stair Step " + (i + 1),
+                    courseCenter + new Vector3(2f + profile.stairStepDepth * (i + 0.5f), height * 0.5f, 0f),
+                    new Vector3(profile.stairStepDepth, height, profile.stairWidth),
+                    kerbMaterial);
+                SetLayerByName(step, "Ground");
+            }
+            CreateLabel(root, "STAIRS " + profile.stairCount + " STEPS",
+                courseCenter + new Vector3(3f, profile.stairCount * profile.stairStepHeight + 0.6f, 0f), 0.16f);
+
+            GameObject wall = CreateCube(
+                root,
+                "Wall Collision Test",
+                courseCenter + new Vector3(10f, profile.wallHeight * 0.5f, 0f),
+                new Vector3(profile.wallThickness, profile.wallHeight, profile.wallLength),
+                wallMaterial);
+            SetLayerByName(wall, "Buildings");
+            CreateLabel(root, "WALL COLLISION", wall.transform.position + Vector3.up * (profile.wallHeight * 0.5f + 0.4f), 0.16f);
+
+            GameObject slope = CreateCube(
+                root,
+                "Slope Traversal Test",
+                courseCenter + new Vector3(19f, profile.slopeThickness * 0.5f + 0.35f, 0f),
+                new Vector3(profile.slopeLength, profile.slopeThickness, profile.slopeWidth),
+                kerbMaterial);
+            slope.transform.rotation = Quaternion.Euler(0f, 0f, profile.slopeAngle);
+            SetLayerByName(slope, "Ground");
+            CreateLabel(root, "SLOPE " + profile.slopeAngle.ToString("0") + " DEG",
+                slope.transform.position + Vector3.up * 1.1f, 0.16f);
+
+            GameObject dropTest = CreateCube(
+                root,
+                "Traversal Course Rigidbody Vehicle Envelope",
+                courseCenter + new Vector3(-20f, profile.dropHeight + 0.6f, 0f),
+                profile.testVehicleEnvelope,
+                testVehicleMaterial);
+            SetLayerByName(dropTest, "Vehicles");
+            Rigidbody body = dropTest.AddComponent<Rigidbody>();
+            body.mass = profile.testVehicleMassKg;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            CreateLabel(root, "RIGIDBODY DROP TEST", dropTest.transform.position + Vector3.up * 1.2f, 0.16f);
         }
 
         private static void SetLayerByName(GameObject target, string layerName)
