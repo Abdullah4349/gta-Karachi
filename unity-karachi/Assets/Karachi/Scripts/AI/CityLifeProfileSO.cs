@@ -31,8 +31,6 @@ namespace Karachi.AI
 
         [Header("City Schedule")]
         [Min(1f)] public float densityRefreshSeconds = 12f;
-        [Range(0f, 1f)] public float rainTrafficMultiplier = 0.78f;
-        [Range(0f, 1f)] public float rainPedestrianMultiplier = 0.62f;
 
         private void OnValidate()
         {
