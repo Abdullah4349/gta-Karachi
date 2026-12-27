@@ -180,7 +180,7 @@ namespace Karachi.Gameplay
             float forwardExtent = Mathf.Abs(forward.x) * vehicleBounds.extents.x +
                 Mathf.Abs(forward.z) * vehicleBounds.extents.z;
             float clearMargin = _cc.radius + 0.35f;
-            int groundMask = LayerMask.GetMask("Ground");
+            int groundMask = LayerMask.GetMask("Ground", "Default");
             if (groundMask == 0) return false;
 
             if (!exitingBoat)
@@ -239,6 +239,8 @@ namespace Karachi.Gameplay
                 horizontalCandidate.z);
             if (!Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit groundHit, 24f,
                 groundMask, QueryTriggerInteraction.Ignore))
+                return false;
+            if (Vector3.Angle(groundHit.normal, Vector3.up) > _cc.slopeLimit)
                 return false;
 
             float capsuleBottomOffset = _cc.center.y - _cc.height * 0.5f;
