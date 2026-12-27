@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Unity project:** unity-karachi/  
 **Audit branch:** feature/greater-karachi-osm-expansion  
-**Audited HEAD:** 34390b20248a119d559ac8d23bf079f74c04df77  
+**Audited HEAD:** 6fecf4f25326b5b74744770f44c554ed872b87ec  
 **Unity editor recorded in project:** 6000.7.1f1
 
 ## Project direction
@@ -1040,4 +1040,13 @@ No Stage 2 or later work was started.
 **Changed files:** Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs; Assets/Karachi/Scripts/Editor/KarachiProjectIdentitySetup.cs.
 
 **Release boundary:** product/company/package identity remains a user decision; it is intentionally not filled with a fabricated legal identity or an arbitrary bundle ID.
+
+
+### Phase 46 — local setup and validation runbook
+
+- Added unity-karachi/SETUP.md with the ordered Stage 0–6 Editor menu workflow, prerequisites, URP migration warning, OSM/building audit instructions, generated asset order, UI setup order, release identity requirements and local validation checklist.
+- The runbook explicitly notes that the Stage 1 world-scale validation generator opens a separate test scene and that Karachi_Main must be reopened after the test.
+- The runbook distinguishes committed remote source changes from Unity tasks that still require local Editor/device execution.
+
+**Added file:** SETUP.md.
 
