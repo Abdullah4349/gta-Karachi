@@ -1155,3 +1155,5 @@ No Stage 2 or later work was started.
 - Remaining police units retain their existing flank and intercept roles; existing line-of-sight loss, last-known-position search sweeps, wanted-level decay and APB behavior remain intact.
 - Roadblock deployment uses the existing police cruiser actors and does not instantiate new scene objects or require a new prefab. The current pursuit tier configuration enables this behavior where PIT capability is enabled.
 - Validation pending: test at different speeds and road widths, verify cruisers do not stack or block one another, check player escape routes and ensure roadblocks clear when wanted level drops. No Unity compile or runtime test was run remotely.
+
+- Roadblock units now return to their captured patrol/home positions after wanted level clears, preventing a temporary pursuit formation from becoming a permanent free-roam obstruction.
