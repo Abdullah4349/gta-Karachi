@@ -1,7 +1,9 @@
 using System.IO;
 using Karachi.Core;
+using Karachi.Gameplay;
 using Karachi.Vehicles;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace Karachi.Editor
@@ -114,6 +116,50 @@ namespace Karachi.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[KarachiSetup] Generated 9 VehicleProfileSO, 7 DistrictConfigSO, and KarachiCityDatabase assets.");
+        }
+
+        [MenuItem("Tools/Karachi/Stage 4/Generate and Assign Player Movement Profile")]
+        public static void GenerateAndAssignPlayerMovementProfile()
+        {
+            const string folder = "Assets/Karachi/ScriptableObjects/Player";
+            const string assetPath = folder + "/KarachiPlayerMovementProfile.asset";
+            const string scenePath = "Assets/Scenes/Karachi_Main.unity";
+
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+
+            if (!AssetDatabase.IsValidFolder("Assets/Karachi/ScriptableObjects"))
+                AssetDatabase.CreateFolder("Assets/Karachi", "ScriptableObjects");
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder("Assets/Karachi/ScriptableObjects", "Player");
+
+            PlayerMovementProfileSO profile =
+                AssetDatabase.LoadAssetAtPath<PlayerMovementProfileSO>(assetPath);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<PlayerMovementProfileSO>();
+                AssetDatabase.CreateAsset(profile, assetPath);
+            }
+
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            PlayerController player = UnityEngine.Object.FindAnyObjectByType<PlayerController>();
+            if (player == null)
+            {
+                Debug.LogError("[KarachiSetup] No PlayerController was found in " + scenePath +
+                    ". The profile asset was created but not assigned.");
+                Selection.activeObject = profile;
+                return;
+            }
+
+            Undo.RecordObject(player, "Assign Karachi Player Movement Profile");
+            player.movementProfile = profile;
+            EditorUtility.SetDirty(player);
+            EditorSceneManager.MarkSceneDirty(player.gameObject.scene);
+            EditorSceneManager.SaveScene(player.gameObject.scene);
+            AssetDatabase.SaveAssets();
+            Selection.activeObject = profile;
+            EditorGUIUtility.PingObject(profile);
+            Debug.Log("[KarachiSetup] Player movement profile generated and assigned to the main-scene player.");
         }
 
         [MenuItem("Tools/Karachi/Stage 1/Finalize Legacy Content Cleanup")]
