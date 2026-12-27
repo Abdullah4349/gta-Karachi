@@ -148,3 +148,21 @@ Official references:
 A repository-wide GitHub code search for `NavMeshSurface`, `Unity.AI.Navigation`, `Addressables` and `AssetReference` found no runtime/editor source references to those APIs. The pedestrian implementation does require Unity's `NavMeshAgent`, which is provided by the built-in AI module already present in the manifest. The README describes AI Navigation as an intended package and Addressables as optional future streaming support; the WorldStreamer currently uses directly serialized prefab references.
 
 **Decision:** do not add AI Navigation or Addressables during this foundation pass merely to match the README. Revisit AI Navigation when implementing and validating a NavMesh baking workflow, and Addressables only when a real asset-delivery/streaming design requires them.
+
+
+### Phase 3 — Main scene build registration (committed; local Build Profiles check pending)
+
+Re-audited the current feature branch after the user's earlier sector-generation commits (the Stage 0 audit's prefab counts describe an older branch head and are no longer current):
+
+- OSM manifest: 657 unique sectors.
+- Current scene `Karachi_Main.unity`: 657 unique serialized sector-coordinate entries.
+- Current repository: 657 `Sector_*.prefab` files with 657 unique sector coordinates.
+- Coordinate comparison: no manifest/scene mismatches, no scene/prefab coordinate gaps, and no extra sector coordinates.
+
+**Change committed:** `ProjectSettings/EditorBuildSettings.asset` now enables `Assets/Scenes/Karachi_Main.unity` in the global scene list, using the scene GUID from its `.meta` file. Existing build-settings config objects were preserved.
+
+**Commit:** `6183aa6` — `fix(build): add Karachi main scene to build list`.
+
+**Local validation required:** Pull the branch, open File > Build Profiles, and verify that the global Scene List shows `Karachi_Main` enabled. Check whether any custom build profile overrides the global scene list; if so, its profile-specific Scene List must also include the main scene. Then run a Development Build for Windows first, followed by Android after Windows build validation. No player build was run remotely.
+
+Reference: Unity 6.7 documents the Scene List in File > Build Profiles; platform profiles use the global scene list unless a custom build profile supplies its own Scene List: https://docs.unity.com/en-us/engine/6000.7/manual/building-and-publishing/build-settings/build-profile-scene-list
