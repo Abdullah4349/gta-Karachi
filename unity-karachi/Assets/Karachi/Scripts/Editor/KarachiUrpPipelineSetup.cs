@@ -315,7 +315,10 @@ namespace Karachi.Editor
         private static bool IsSupportedBuiltInShader(string shaderName)
         {
             return shaderName == "Standard" ||
-                shaderName.StartsWith("Legacy Shaders/", StringComparison.Ordinal);
+                shaderName == "Legacy Shaders/Diffuse" ||
+                shaderName == "Legacy Shaders/Transparent/Diffuse" ||
+                shaderName == "Legacy Shaders/Transparent/Cutout" ||
+                shaderName == "Legacy Shaders/VertexLit";
         }
 
         private static void SetIfSupported(Material material, string property, Color value)
