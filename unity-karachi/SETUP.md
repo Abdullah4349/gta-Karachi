@@ -141,3 +141,12 @@ The release audit checks URP assignments and renderer data, remaining built-in s
 - Player ragdoll colliders/joints and optional vehicle door-pivot animation require local Play Mode review and tuning.
 - No FPS, build success or full-city audit result is claimed until measured locally.
 - Traffic AI improvements use bounded NonAlloc sensing and configurable following behavior; they still need Play Mode validation against the actual vehicle collider layouts and road graph data.
+
+
+### Additional city-life validation
+
+- [ ] Pedestrians yield/flee from a fast-approaching player, recover to wandering after the configured panic interval, and never leave valid NavMesh surfaces.
+- [ ] Tune pedestrian threat radius, flee distance, panic duration and sampling interval through CityLifeProfileSO.
+- [ ] Vehicle collision damage progressively reduces acceleration and steering response without making the vehicle uncontrollable; repair restores full output.
+- [ ] Assign an optional WindZone to KarachiSkyController and verify clear, haze and rain transitions; confirm the game remains functional when no WindZone is assigned.
+- [ ] Verify compatible environment shaders respond to the weather-wind global and fog remains readable at dawn, noon, sunset and night.
