@@ -13,8 +13,6 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.AI;
-using Unity.AI.Navigation;
 
 namespace Karachi.Editor
 {
