@@ -83,7 +83,7 @@ namespace Karachi.Editor
         [MenuItem("Tools/Karachi/Stage 1/Create World Scale Validation Scene")]
         public static void CreateWorldScaleValidationScene()
         {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWants())
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
