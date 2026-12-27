@@ -295,7 +295,6 @@ namespace Karachi.Editor
         private static bool IsSupportedBuiltInShader(string shaderName)
         {
             return shaderName == "Standard" ||
-                shaderName == "Standard (Specular setup)" ||
                 shaderName.StartsWith("Legacy Shaders/", StringComparison.Ordinal);
         }
 
