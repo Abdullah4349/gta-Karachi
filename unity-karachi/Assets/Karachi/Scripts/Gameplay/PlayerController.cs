@@ -26,6 +26,7 @@ namespace Karachi.Gameplay
         public BoatBuoyancyController CurrentBoat { get; private set; }
 
         private CharacterController _cc;
+        private KarachiPlayerTraversal _traversal;
         private float _verticalVel;
         private Vector3 _horizontalVelocity;
         private bool _virtualActive;
@@ -36,6 +37,7 @@ namespace Karachi.Gameplay
         private void Awake()
         {
             _cc = GetComponent<CharacterController>();
+            _traversal = GetComponent<KarachiPlayerTraversal>();
         }
 
         public void SetVirtualInput(VirtualInputState state, bool active)
@@ -319,6 +321,8 @@ namespace Karachi.Gameplay
             float targetSpeed = canSprint ? configuredSprintSpeed : configuredWalkSpeed;
             Vector3 targetHorizontalVelocity = wishDir * targetSpeed;
             bool grounded = _cc.isGrounded;
+            if (jumpPressed && grounded && _traversal != null && _traversal.TryVault(wishDir))
+                return;
             float controlScale = grounded ? 1f : airControl;
             float response = wishDir.sqrMagnitude > 0.02f ? acceleration : deceleration;
             _horizontalVelocity = Vector3.MoveTowards(
