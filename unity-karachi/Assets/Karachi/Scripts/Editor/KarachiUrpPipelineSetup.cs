@@ -93,26 +93,23 @@ namespace Karachi.Editor
             UniversalRenderPipelineAsset asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
             if (asset == null)
             {
-                asset = UniversalRenderPipelineAsset.Create();
+                string rendererPath = RenderingFolder + "/URP_" + preset.name + "_Renderer.asset";
+                UniversalRendererData rendererData =
+                    AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+                if (rendererData == null)
+                {
+                    rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
+                    rendererData.name = "URP_" + preset.name + "_Renderer";
+                    AssetDatabase.CreateAsset(rendererData, rendererPath);
+                }
+
+                asset = UniversalRenderPipelineAsset.Create(rendererData);
                 if (asset == null)
                     throw new InvalidOperationException("UniversalRenderPipelineAsset.Create returned null for " + preset.name + ".");
 
                 asset.name = "URP_" + preset.name;
                 ConfigureAsset(asset, preset);
                 AssetDatabase.CreateAsset(asset, path);
-
-                SerializedObject serializedAsset = new SerializedObject(asset);
-                SerializedProperty rendererList = serializedAsset.FindProperty("m_RendererDataList");
-                if (rendererList == null || rendererList.arraySize == 0)
-                    throw new InvalidOperationException("URP renderer data list was not created for " + preset.name + ".");
-
-                UnityEngine.Object rendererData =
-                    rendererList.GetArrayElementAtIndex(0).objectReferenceValue;
-                if (rendererData == null)
-                    throw new InvalidOperationException("URP default renderer data is missing for " + preset.name + ".");
-
-                if (string.IsNullOrEmpty(AssetDatabase.GetAssetPath(rendererData)))
-                    AssetDatabase.AddObjectToAsset(rendererData, asset);
             }
             else
             {
