@@ -15,7 +15,7 @@ Third-person, single-player open-world free roam in Karachi for Android and Wind
 | Stage | Status | Notes |
 |---|---|---|
 | Stage 0 — Audit and design | Approved by user | DESIGN.md and STAGE0_AUDIT.md reviewed and approved on 2026-12-27. |
-| Stage 1 — Package/input/build foundation | In progress — Phase 1 inspected; awaiting local Unity validation | Read-only GitHub inspection completed. No package, scene, project setting or runtime code changed. See Stage 1 log below. |
+| Stage 1 — Package/input/build foundation | In progress — first targeted fix committed; local validation pending | Added the missing Player tag and assigned it to the scene player. Package/build changes remain gated on local Editor validation. |
 | Stage 2 — Building/world pipeline verification | Not started | Requires Stage 0 approval. |
 | Stage 3 — Environment art and original assets | Not started | Requires Stage 0 approval. |
 | Stage 4 — Player, camera and vehicle feel | Not started | Requires Stage 0 approval. |
@@ -88,7 +88,7 @@ Inspected the approved feature branch directly on GitHub:
 2. Do not blindly upgrade packages or add AI Navigation/Addressables until the local Editor confirms current resolution state and actual runtime dependency needs.
 3. Do not add the main scene to build settings until its missing/dangling sector references and scene startup requirements are reconciled.
 4. Do not change the Player tag until confirming all tag-based lookups and serialized references.
-5. No source code, package manifest, lock file, scene, prefab, or ProjectSettings file has been changed in Stage 1 Phase 1.
+5. The first targeted fix is committed: `ProjectSettings/TagManager.asset` now defines the `Player` tag, and `Assets/Scenes/Karachi_Main.unity` assigns that tag to the player GameObject. These related edits were made together as a two-step fix.
 6. No Unity compilation, Play Mode test, Android build, or Windows build has been run remotely. These require the user's local Unity Editor/toolchain.
 
 ### Next action — local validation gate
@@ -100,3 +100,26 @@ Open the project in Unity 6000.7.1f1, allow Package Manager resolution to finish
 
 Do not click Update All, Reset Packages to Defaults, delete `packages-lock.json`, or change package versions yet.
 
+
+
+### Phase 1 — Targeted scene identity fix (committed; validation pending)
+
+**Problem verified:** `ProjectSettings/TagManager.asset` had an empty `tags` array. `Player` existed only as a physics layer (not a tag). The `player` GameObject in `Karachi_Main.unity` was serialized as `Untagged`. This does not satisfy code paths that search using the `Player` tag.
+
+**Changes committed:**
+- `unity-karachi/ProjectSettings/TagManager.asset`: added the `Player` tag. Existing layers were left unchanged.
+- `unity-karachi/Assets/Scenes/Karachi_Main.unity`: changed only the `player` GameObject tag from `Untagged` to `Player`. No transform, component, reference or sector binding was modified.
+
+**Commits:**
+- `39f4c6f` — `fix(unity): define missing Player tag`
+- `fe1588c` — `fix(scene): assign Player tag to player object`
+
+**Validation required locally:** Unity must import the updated TagManager and scene. Confirm the project opens without tag errors, the player GameObject Inspector displays Tag = Player, and the existing map/player auto-discovery no longer logs a missing-tag error. This remote change has not yet been compiled or tested in Play Mode.
+
+### Remaining Stage 1 work (not yet changed)
+
+- Package dependency reconciliation; wait for local Package Manager evidence and do not hand-edit the lock file.
+- Confirm all 657 scene sector bindings resolve to real prefab assets in the local workspace and on the branch.
+- Repair any missing prefab references before enabling the main scene in build settings.
+- Add `Karachi_Main.unity` to the build scene list only after scene integrity and startup validation.
+- Input System migration only after current keyboard/mouse and virtual-touch input paths are mapped.
