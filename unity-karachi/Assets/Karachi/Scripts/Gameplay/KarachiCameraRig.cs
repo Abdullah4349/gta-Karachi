@@ -163,6 +163,14 @@ namespace Karachi.Gameplay
                 _pitch = Mathf.Clamp(_pitch + stickPitch, -5f, 55f);
             }
 
+            Vector2 touchLook = KarachiInputService.ConsumeMobileLookDelta();
+            if (touchLook.sqrMagnitude > 0.0001f)
+            {
+                _yaw += touchLook.x * 0.16f * mouseSensitivity;
+                float touchPitch = touchLook.y * 0.16f * mouseSensitivity * (invertY ? 1f : -1f);
+                _pitch = Mathf.Clamp(_pitch + touchPitch, -5f, 55f);
+            }
+
             (float dist, float height, float lookUp) = preset switch
             {
                 CameraPreset.Wide => (10.5f, 4.2f, 1.4f),
@@ -578,7 +586,8 @@ if (KarachiInputService.IsDeveloperConsoleOpen) return;
             y += 4f * scale;
             GUI.Label(new Rect(0f, y, 280f * scale, 18f * scale), "CAMERA & MENU", section);
             y += lineHeight;
-            DrawControlLine(line, scale, ref y, "Mouse movement", "Look around");
+            DrawControlLine(line, scale, ref y, "Hold RMB + move", "Look around");
+            DrawControlLine(line, scale, ref y, "Touch-drag", "Look around on mobile");
             DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("CameraCycle"), "Cycle camera view (" + preset + ")");
             DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("Pause"), "Pause / resume and release cursor");
             DrawControlLine(line, scale, ref y, KarachiInputService.GetBindingDisplayString("ControlsToggle"), "Show / hide this guide");
