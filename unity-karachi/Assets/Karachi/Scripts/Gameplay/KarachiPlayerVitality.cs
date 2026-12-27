@@ -19,6 +19,7 @@ namespace Karachi.Gameplay
         public float Armour { get; private set; }
         public bool IsKnockedOut { get; private set; }
         public event Action<float, float> HealthChanged;
+        public event Action<bool> KnockoutChanged;
 
         private CharacterController _controller;
         private float _fallStartY;
@@ -79,6 +80,7 @@ namespace Karachi.Gameplay
         {
             if (IsKnockedOut) return;
             IsKnockedOut = true;
+            KnockoutChanged?.Invoke(true);
             _knockoutTimer = knockoutRecoverySeconds;
             if (_controller != null) _controller.enabled = false;
         }
@@ -88,6 +90,7 @@ namespace Karachi.Gameplay
             if (!IsKnockedOut) return;
             Health = Mathf.Max(25f, maximumHealth * 0.25f);
             IsKnockedOut = false;
+            KnockoutChanged?.Invoke(false);
             if (_controller != null)
             {
                 _controller.enabled = true;
