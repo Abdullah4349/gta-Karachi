@@ -1,4 +1,5 @@
 using Karachi.Core;
+using Karachi.GeoOsm;
 using Karachi.Vehicles;
 using UnityEngine;
 
@@ -104,7 +105,29 @@ namespace Karachi.Gameplay
 
         public void ExitVehicle()
         {
-            Transform src = CurrentVehicle != null ? CurrentVehicle.transform : (CurrentBoat != null ? CurrentBoat.transform : null);
+            Transform source = CurrentVehicle != null
+                ? CurrentVehicle.transform
+                : CurrentBoat != null ? CurrentBoat.transform : null;
+            if (source == null)
+            {
+                CurrentVehicle = null;
+                CurrentBoat = null;
+                KarachiInputService.SetContext(KarachiInputContext.OnFoot);
+                transform.SetParent(null);
+                gameObject.SetActive(true);
+                if (_cc != null) _cc.enabled = true;
+                return;
+            }
+
+            bool exitingBoat = CurrentBoat != null;
+            if (!TryFindSafeExitPosition(source, exitingBoat, out Vector3 exitPosition))
+            {
+                Debug.LogWarning(exitingBoat
+                    ? "[PlayerController] No safe dry shoreline exit was found. Move the boat closer to land before disembarking."
+                    : "[PlayerController] No clear exit position was found. Move the vehicle away from nearby obstacles before exiting.", this);
+                return;
+            }
+
             if (CurrentVehicle != null) CurrentVehicle.isPlayerDriven = false;
             if (CurrentBoat != null) CurrentBoat.isPlayerDriven = false;
             CurrentVehicle = null;
@@ -112,11 +135,138 @@ namespace Karachi.Gameplay
             KarachiInputService.SetContext(KarachiInputContext.OnFoot);
 
             transform.SetParent(null);
-            if (src != null) transform.position = src.position - src.right * 2.1f + Vector3.up * 0.5f;
+            transform.position = exitPosition;
             gameObject.SetActive(true);
-            _cc.enabled = true;
+            if (_cc != null) _cc.enabled = true;
             _horizontalVelocity = Vector3.zero;
             _verticalVel = 0f;
+        }
+
+        private bool TryFindSafeExitPosition(Transform source, bool exitingBoat, out Vector3 result)
+        {
+            result = transform.position;
+            if (_cc == null) _cc = GetComponent<CharacterController>();
+            if (_cc == null || source == null) return false;
+
+            Bounds vehicleBounds = new Bounds(source.position, new Vector3(2f, 1.5f, 4f));
+            Collider[] sourceColliders = source.GetComponentsInChildren<Collider>(true);
+            bool hasBounds = false;
+            for (int i = 0; i < sourceColliders.Length; i++)
+            {
+                Collider candidate = sourceColliders[i];
+                if (candidate == null || candidate.isTrigger || !candidate.enabled) continue;
+                if (!hasBounds)
+                {
+                    vehicleBounds = candidate.bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    vehicleBounds.Encapsulate(candidate.bounds);
+                }
+            }
+
+            Vector3 forward = source.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f) forward = Vector3.forward;
+            forward.Normalize();
+            Vector3 right = source.right;
+            right.y = 0f;
+            if (right.sqrMagnitude < 0.001f) right = Vector3.right;
+            right.Normalize();
+
+            float rightExtent = Mathf.Abs(right.x) * vehicleBounds.extents.x +
+                Mathf.Abs(right.z) * vehicleBounds.extents.z;
+            float forwardExtent = Mathf.Abs(forward.x) * vehicleBounds.extents.x +
+                Mathf.Abs(forward.z) * vehicleBounds.extents.z;
+            float clearMargin = _cc.radius + 0.35f;
+            int groundMask = LayerMask.GetMask("Ground");
+            if (groundMask == 0) return false;
+
+            if (!exitingBoat)
+            {
+                Vector3[] candidates =
+                {
+                    source.position + right * (rightExtent + clearMargin),
+                    source.position - right * (rightExtent + clearMargin),
+                    source.position + forward * (forwardExtent + clearMargin),
+                    source.position - forward * (forwardExtent + clearMargin),
+                    source.position + (right + forward).normalized * (Mathf.Max(rightExtent, forwardExtent) + clearMargin),
+                    source.position + (-right + forward).normalized * (Mathf.Max(rightExtent, forwardExtent) + clearMargin),
+                    source.position + (right - forward).normalized * (Mathf.Max(rightExtent, forwardExtent) + clearMargin),
+                    source.position + (-right - forward).normalized * (Mathf.Max(rightExtent, forwardExtent) + clearMargin)
+                };
+
+                for (int i = 0; i < candidates.Length; i++)
+                    if (TryGroundedExitCandidate(candidates[i], source, false, groundMask, out result))
+                        return true;
+
+                return false;
+            }
+
+            // Boats can only be exited onto dry ground. Search outward from the hull
+            // rather than placing the character in water where no swimming system exists.
+            float[] radii = { 3f, 5f, 7f, 10f, 14f, 18f, 24f, 30f };
+            for (int r = 0; r < radii.Length; r++)
+            {
+                for (int direction = 0; direction < 16; direction++)
+                {
+                    float angle = direction * 22.5f * Mathf.Deg2Rad;
+                    Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radii[r];
+                    if (TryGroundedExitCandidate(source.position + offset, source, true, groundMask, out result))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryGroundedExitCandidate(
+            Vector3 horizontalCandidate,
+            Transform source,
+            bool requireDryLand,
+            int groundMask,
+            out Vector3 result)
+        {
+            result = horizontalCandidate;
+            if (requireDryLand && KarachiCoastalData.IsPointInCoastalWater(
+                horizontalCandidate.x, horizontalCandidate.z, 0.25f))
+                return false;
+
+            Vector3 rayOrigin = new Vector3(
+                horizontalCandidate.x,
+                Mathf.Max(source.position.y + 6f, horizontalCandidate.y + 6f),
+                horizontalCandidate.z);
+            if (!Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit groundHit, 24f,
+                groundMask, QueryTriggerInteraction.Ignore))
+                return false;
+
+            float capsuleBottomOffset = _cc.center.y - _cc.height * 0.5f;
+            result = new Vector3(
+                horizontalCandidate.x,
+                groundHit.point.y - capsuleBottomOffset + 0.025f,
+                horizontalCandidate.z);
+
+            float radius = Mathf.Max(0.1f, _cc.radius * 0.92f);
+            float halfSegment = Mathf.Max(0f, _cc.height * 0.5f - radius);
+            Vector3 capsuleCenter = result + _cc.center;
+            Vector3 capsuleBottom = capsuleCenter - Vector3.up * halfSegment;
+            Vector3 capsuleTop = capsuleCenter + Vector3.up * halfSegment;
+            int blockerMask = LayerMask.GetMask("Buildings", "Vehicles", "Traffic", "Police", "Props", "NPC");
+            if (blockerMask == 0)
+                blockerMask = Physics.DefaultRaycastLayers & ~(1 << LayerMask.NameToLayer("Ground"));
+
+            Collider[] overlaps = Physics.OverlapCapsule(
+                capsuleBottom, capsuleTop, radius, blockerMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < overlaps.Length; i++)
+            {
+                Collider hit = overlaps[i];
+                if (hit == null || hit.transform == source || hit.transform.IsChildOf(source))
+                    continue;
+                return false;
+            }
+
+            return true;
         }
 
         public void ApplyDamage(float amount)
