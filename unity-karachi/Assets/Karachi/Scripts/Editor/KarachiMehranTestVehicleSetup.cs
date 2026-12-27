@@ -34,8 +34,8 @@ namespace Karachi.Editor
             if (profile == null)
             {
                 EditorUtility.DisplayDialog(
-                    "Mehran Profile Not Found",
-                    "No VehicleProfileSO with VehicleId.Mehran was found in " + VehicleAssetsFolder +
+                    "Compact Vehicle Profile Not Found",
+                    "No compact-car VehicleProfileSO was found in " + VehicleAssetsFolder +
                     ". Run Tools > Karachi > 2. Generate Default ScriptableObject Assets first.",
                     "OK");
                 return;
