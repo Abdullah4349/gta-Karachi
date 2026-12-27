@@ -884,13 +884,15 @@ No Stage 2 or later work was started.
 - Added keyboard/gamepad pause handling in GameBootstrap. Escape/Start toggles Playing/Paused; it is suppressed while the developer console or an interactive rebind is active.
 - Desktop cursor is unlocked and shown while paused, locked/hidden during play, and released when GameBootstrap is destroyed. Mobile cursor behavior is unchanged.
 - Added `Tools > Karachi > Stage 4 > Generate HUD Pause and Settings UI`. It creates the pause button for touch, settings panel, controls shortcut, toggles and cycling setting buttons on the runtime Canvas.
-- The controls panel remains a separate Stage 1 generator; the pause menu links to it when present. The UI uses cycle buttons instead of legacy Dropdown templates to reduce runtime UI complexity.
+- The controls panel remains a separate Stage 1 generator; the pause menu links to it when present. The UI uses cycle buttons instead of legacy Dropdown templates to reduce runtime UI complexity. The same generator also creates a free-roam HUD for cash, environment/time/weather, movement mode and speed, plus an on-screen pause button for touch devices.
 
 **Changed files:**
 - Added: Assets/Karachi/Scripts/UI/KarachiPauseMenuController.cs
 - Added: Assets/Karachi/Scripts/Editor/KarachiPauseMenuSetup.cs
+- Added: Assets/Karachi/Scripts/UI/KarachiRuntimeHudController.cs
 - Modified: Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs
 - Modified: Assets/Karachi/Scripts/Core/KarachiInputService.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiReleaseAudit.cs
 - Modified: PROGRESS.md.
 
-**Local validation:** generate controls UI first, then pause/settings UI. Verify Escape/gamepad Start and the on-screen pause button, cursor unlock, resume, controls shortcut, all setting cycles, save persistence, and mobile touch. No generated Canvas or Play Mode UI test has been run remotely.
+**Local validation:** generate controls UI first, then pause/settings/HUD UI. Verify Escape/gamepad Start and the on-screen pause button, cursor unlock, resume, controls shortcut, all setting cycles, save persistence, and mobile touch. No generated Canvas or Play Mode UI test has been run remotely.
