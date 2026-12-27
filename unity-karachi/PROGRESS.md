@@ -812,3 +812,18 @@ No Stage 2 or later work was started.
 - Tools > Karachi > Stage 6 > Build Android Development
 
 **Validation boundary:** these menu scripts are source-level additions only. They have not been compiled or run in Unity 6.7. The Windows and Android builds remain unverified; the Android SDK/NDK and Windows build modules must be installed locally.
+
+
+### Phase 32 — Stage 1 runtime keyboard/gamepad rebinding interface
+
+- Added KarachiControlRebindingPanel, a runtime UI controller that displays current bindings, starts interactive rebinding, reports completion/cancellation and resets defaults.
+- Added an Editor generator at `Tools > Karachi > Stage 1 > Generate Controls Rebinding UI`. It creates a scrollable control panel, top-right Controls button, rebind rows for keyboard/gamepad actions, reset and close controls, and ensures an EventSystem exists.
+- The rebinding controller stays active on the Canvas while the panel is hidden, so the open button remains functional. Button listeners are wired after the Editor generator assigns row data.
+- Rebinding covers movement directions/stick, jump, sprint, interaction, fire, reload, handbrake, boost, horn, pause and camera cycling. Touch controls remain virtual UI controls and are not keyboard/gamepad rebinding targets.
+
+**Changed files:**
+- Added: Assets/Karachi/Scripts/UI/KarachiControlRebindingPanel.cs
+- Added: Assets/Karachi/Scripts/Editor/KarachiControlsRebindingSetup.cs
+- Modified: PROGRESS.md.
+
+**Local validation:** run the menu in Karachi_Main, open the Controls button, rebind a keyboard key and gamepad control, cancel with Escape, reset defaults, and verify bindings persist after restarting the player. No UI generation or input device test was performed remotely.
