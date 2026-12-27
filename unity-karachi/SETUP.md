@@ -1,0 +1,122 @@
+# Karachi Streets — Unity setup and validation order
+
+**Unity version:** 6000.7.1f1  
+**Working branch:** feature/greater-karachi-osm-expansion  
+**Project root:** unity-karachi/
+
+This guide is the local Editor runbook for the committed implementation. The GitHub work was completed remotely; no Unity Editor compilation, Play Mode run, prefab generation, build or device test is claimed.
+
+## Before opening the project
+
+1. Pull the latest feature/greater-karachi-osm-expansion branch.
+2. Open the unity-karachi folder in Unity 6000.7.1f1 and allow package resolution/import to finish.
+3. Commit the branch before running the URP material migration. The migration changes project-owned material assets and Project/Quality rendering settings.
+4. Keep the existing OSM sector manifest and generated sector prefabs intact. The Stage 2 audit is read-only; do not rebake the full city unless its diagnostics and source fixes justify it.
+
+## Stage 0 — project and world wiring
+
+Run these menu items in order:
+
+1. Tools > Karachi > 1. Configure Physics Layers & Timestep
+2. Tools > Karachi > 2. Generate Default ScriptableObject Assets
+3. Tools > Karachi > 4. Repair Missing ScriptableObject References
+4. Tools > Karachi > 5. Verify ScriptableObject References
+5. Tools > Karachi > 6. Create & Bind World Streamer
+6. Tools > Karachi > 7. Validate Sector Prefab Coverage
+
+Resolve any missing profile references or sector coverage errors before moving on.
+
+## Stage 1 — foundation and rendering
+
+1. Tools > Karachi > Stage 1 > Finalize Legacy Content Cleanup
+2. Tools > Karachi > Stage 1 > Verify Physics and Quality Configuration
+3. Tools > Karachi > Stage 1 > Create World Scale Validation Scene
+4. Run the traversal/physics fixture generation from the Stage 1 foundation tools and inspect the ground, ramp, kerb, stairs, walls and slopes.
+5. After committing, run Tools > Karachi > Stage 1 > Generate URP Quality Assets and Convert Materials.
+6. Inspect the Scene and Game views immediately after URP migration. Check buildings, roads, water, sky, vehicles, shadows, UI and materials. If any asset is pink or incorrectly transparent, stop and fix it before building.
+
+The URP tool creates Low/Medium/High/Ultra assets, converts supported Standard/Legacy materials and assigns per-quality pipelines. Standard Specular Setup materials are intentionally skipped and will be reported by the release audit.
+
+## Stage 2 — building and OSM validation
+
+1. Run Tools > Karachi > Stage 2 > Audit All Baked Building Colliders.
+2. Review every error by its exact sector prefab path. The audit compares render/collision bounds and surface area; it does not modify or rebake any prefab.
+3. If the audit identifies a mismatch, inspect the source building feature and the sector bake before rebaking only the affected content.
+4. Use Tools > Karachi > 3. Open OSM Sector Baker Window only when a deliberate source/bake correction is required.
+
+Do not interpret a successful bounds check alone as proof that every wall is complete. Review the new surface-area diagnostics as well.
+
+## Stage 3 — original environment and vehicle assets
+
+Run the generators in this order:
+
+1. Tools > Karachi > 4. Generate Default Building Style Assets
+2. Tools > Karachi > Stage 3 > Generate Original Street Prop Kit
+3. Tools > Karachi > Stage 3 > Generate Original Traffic Vehicles
+4. Tools > Karachi > Stage 3 > Generate Original Pedestrian Models
+5. Tools > Karachi > Stage 3 > Generate Player Compact Vehicle Prefab
+6. Tools > Karachi > Stage 3 > Generate and Attach Player Avatar
+7. Tools > Karachi > Stage 3 > Generate Harbour Speedboat Prefab
+
+For isolated vehicle tests, use Tools > Karachi > Generate Compact Test Vehicle and Tools > Karachi > Generate Harbour Speedboat Test Vehicle. The boat must be tested in the coastal-water mask; disembarkation is intentionally blocked until a dry shoreline point is found.
+
+Inspect the generated meshes, silhouettes, scale, materials, colliders and animation before treating the art as final.
+
+## Stage 4 — player, controls and UI
+
+1. Tools > Karachi > Stage 4 > Generate and Assign Player Movement Profile
+2. Tools > Karachi > Stage 1 > Generate Controls Rebinding UI
+3. Tools > Karachi > Stage 4 > Generate Mobile Touch Controls
+4. Tools > Karachi > Stage 4 > Generate Title Screen
+5. Tools > Karachi > Stage 4 > Generate HUD and Mobile Pause Button
+
+The title screen and HUD share the dedicated KarachiRuntimeCanvas. Generate the controls panel before the title screen so its Controls/Rebinding button can open it. The mobile controls generator preserves an existing pause button if the touch Canvas is regenerated.
+
+Test the title start/controls/exit buttons, pause/resume, rebinding, keyboard, gamepad and touch. The pause/settings controls are still owned by KarachiCameraRig; the generated mobile pause button opens that existing pause flow.
+
+## Stage 5 — city life
+
+1. Tools > Karachi > Stage 5 > Setup City Life Systems
+2. Verify traffic graph loading, pedestrian pool creation and runtime NavMesh generation only after entering Playing.
+3. Test day/night, weather, radio, mute and master volume persistence.
+
+Traffic and pedestrians are intentionally dormant while the title screen is active or the game is paused.
+
+## Stage 6 — release checks and builds
+
+1. Tools > Karachi > Stage 6 > Generate and Assign Streaming Profile
+2. Tools > Karachi > Stage 6 > Set Product Name to Karachi Streets
+3. Open Project Settings > Player > Identification and choose the developer/company name and a reverse-domain Android package identifier that you control. These values are deliberately not fabricated in the repository.
+4. Tools > Karachi > Stage 6 > Run Project Release Audit
+5. Resolve all errors and review warnings before building.
+6. Tools > Karachi > Stage 6 > Build Windows Development
+7. Tools > Karachi > Stage 6 > Build Android Development
+
+The release audit checks URP assignments and renderer data, remaining built-in shaders, project identity, scene references, core systems and build-scene configuration.
+
+## Local validation checklist
+
+- [ ] Unity imports all packages and compiles with zero errors.
+- [ ] Main scene opens and enters the title screen when generated.
+- [ ] Start Free Roam enters Playing; traffic/pedestrians begin only then.
+- [ ] Keyboard and gamepad movement, camera, interaction, pause and rebinding work.
+- [ ] Mobile touch movement, camera-look, vehicle controls and pause button work on an Android device.
+- [ ] Vehicle exits choose clear ground positions; blocked exits keep the camera on the vehicle.
+- [ ] Boat boarding works; offshore disembarkation is blocked; dry-shore disembarkation works.
+- [ ] The Stage 1 traversal fixture tests ramps, kerbs, stairs, walls and slopes.
+- [ ] The world-scale comparison is reviewed before changing the authoritative scale factor.
+- [ ] Stage 2 audits all manifest sectors and all available baked building prefabs without false positives.
+- [ ] Building walls/roofs are complete; no invisible collision walls or missing collider faces remain.
+- [ ] URP materials, sky, water, lighting, shadows and UI render correctly at all four quality levels.
+- [ ] Traffic and pedestrians navigate without crossing buildings or causing persistent jams.
+- [ ] Audio mute, master volume and settings persist after restarting.
+- [ ] Release audit passes; Windows and Android Development Builds complete.
+- [ ] Android APK installs and is tested on the target phone; record measured FPS, memory and thermal behavior.
+
+## Current limits
+
+- Remote work has not executed Unity. Compilation, Play Mode, prefab generation, the complete 657-sector audit, Windows/Android builds and device profiling remain local validation tasks.
+- The URP migration menu is committed but has not been run. The project remains on its current render pipeline until the menu is executed.
+- The final company/developer display name and Android package identifier require the project owner's choice.
+- The boat is a procedural test model and requires visual/physics review.
+- No FPS, build success or full-city audit result is claimed until measured locally.
