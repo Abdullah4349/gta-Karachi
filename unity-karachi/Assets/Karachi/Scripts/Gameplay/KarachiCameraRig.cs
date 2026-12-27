@@ -42,6 +42,7 @@ namespace Karachi.Gameplay
         private float _masterVolume = 1f;
         private bool _fullscreen;
         private Vector2 _controlsScroll;
+        private Vector2 _settingsScroll;
 
         private const string SensitivityPref = "Karachi.CameraSensitivity";
         private const string InvertYPref = "Karachi.InvertMouseY";
@@ -364,56 +365,98 @@ if (KarachiInputService.IsDeveloperConsoleOpen) return;
             {
                 GUI.Label(new Rect(0f, 48f * scale, contentWidth, 26f * scale), "SETTINGS", subtitle);
 
-                float left = 25f * scale;
-                float right = contentWidth - 25f * scale;
-                float y = 102f * scale;
+                GameBootstrap bootstrap = GameBootstrap.Instance;
+                SaveData save = bootstrap != null ? bootstrap.CurrentSave : null;
+                float scrollWidth = contentWidth - 24f * scale;
+                Rect scrollRect = new Rect(12f * scale, 80f * scale, scrollWidth, 382f * scale);
+                Rect contentRect = new Rect(0f, 0f, scrollWidth - 20f * scale, 650f * scale);
+                _settingsScroll = GUI.BeginScrollView(scrollRect, _settingsScroll, contentRect);
 
-                GUI.Label(new Rect(left, y, contentWidth - 50f * scale, 24f * scale),
+                float left = 12f * scale;
+                float right = contentRect.width - 12f * scale;
+                float y = 0f;
+
+                GUI.Label(new Rect(left, y, right - left, 24f * scale),
                     "Mouse sensitivity: " + mouseSensitivity.ToString("0.00"), label);
                 y += 28f * scale;
                 mouseSensitivity = GUI.HorizontalSlider(
-                    new Rect(left, y, contentWidth - 50f * scale, 22f * scale),
+                    new Rect(left, y, right - left, 22f * scale),
                     mouseSensitivity, 0.4f, 2.2f);
-                y += 42f * scale;
+                y += 38f * scale;
 
-                if (GUI.Button(new Rect(left, y, right - left, 42f * scale),
+                if (GUI.Button(new Rect(left, y, right - left, 40f * scale),
                     "Invert vertical mouse: " + (invertY ? "ON" : "OFF"), button))
                     invertY = !invertY;
-                y += 54f * scale;
+                y += 48f * scale;
 
-                GUI.Label(new Rect(left, y, contentWidth - 50f * scale, 24f * scale),
+                GUI.Label(new Rect(left, y, right - left, 24f * scale),
                     "Master volume: " + Mathf.RoundToInt(_masterVolume * 100f) + "%", label);
                 y += 28f * scale;
+                float previousVolume = _masterVolume;
                 _masterVolume = GUI.HorizontalSlider(
-                    new Rect(left, y, contentWidth - 50f * scale, 22f * scale),
+                    new Rect(left, y, right - left, 22f * scale),
                     _masterVolume, 0f, 1f);
-                AudioListener.volume = Mathf.Clamp01(_masterVolume);
-                y += 42f * scale;
+                if (Mathf.Abs(previousVolume - _masterVolume) > 0.002f && bootstrap != null)
+                    bootstrap.SetMasterVolume(_masterVolume);
+                y += 38f * scale;
 
-                GameBootstrap bootstrap = GameBootstrap.Instance;
-                GraphicsQuality activeQuality = bootstrap != null && bootstrap.CurrentSave != null
-                    ? bootstrap.CurrentSave.graphicsQuality
-                    : GraphicsQuality.Medium;
-                if (GUI.Button(new Rect(left, y, right - left, 42f * scale),
+                if (save != null && GUI.Button(new Rect(left, y, right - left, 40f * scale),
+                    "Mute audio: " + (save.muted ? "ON" : "OFF"), button))
+                    bootstrap.SetMuted(!save.muted);
+                y += 48f * scale;
+
+                GraphicsQuality activeQuality = save != null ? save.graphicsQuality : GraphicsQuality.Medium;
+                if (GUI.Button(new Rect(left, y, right - left, 40f * scale),
                     "Graphics quality: " + activeQuality.ToString().ToUpperInvariant() + "  /  CHANGE", button))
                 {
                     if (bootstrap != null)
-                    {
-                        GraphicsQuality nextQuality = (GraphicsQuality)(((int)activeQuality + 1) % 4);
-                        bootstrap.SetGraphicsQuality(nextQuality);
-                    }
+                        bootstrap.SetGraphicsQuality((GraphicsQuality)(((int)activeQuality + 1) % 4));
                 }
-                y += 54f * scale;
+                y += 48f * scale;
 
-                if (GUI.Button(new Rect(left, y, right - left, 42f * scale),
+                TimePreset activeTime = save != null ? save.timePreset : TimePreset.Golden;
+                if (GUI.Button(new Rect(left, y, right - left, 40f * scale),
+                    "Time of day: " + activeTime.ToString().ToUpperInvariant() + "  /  CHANGE", button))
+                {
+                    if (bootstrap != null)
+                        bootstrap.SetTimePreset((TimePreset)(((int)activeTime + 1) % 4));
+                }
+                y += 48f * scale;
+
+                WeatherMode activeWeather = save != null ? save.weather : WeatherMode.Clear;
+                if (GUI.Button(new Rect(left, y, right - left, 40f * scale),
+                    "Weather: " + activeWeather.ToString().ToUpperInvariant() + "  /  CHANGE", button))
+                {
+                    if (bootstrap != null)
+                        bootstrap.SetWeather((WeatherMode)(((int)activeWeather + 1) % 3));
+                }
+                y += 48f * scale;
+
+                RadioStationId activeRadio = save != null ? save.radioStation : RadioStationId.Off;
+                if (GUI.Button(new Rect(left, y, right - left, 40f * scale),
+                    "Radio: " + activeRadio.ToString().ToUpperInvariant() + "  /  CHANGE", button))
+                {
+                    if (bootstrap != null)
+                        bootstrap.SetRadioStation((RadioStationId)(((int)activeRadio + 1) % 5));
+                }
+                y += 48f * scale;
+
+                if (save != null && GUI.Button(new Rect(left, y, right - left, 40f * scale),
+                    "Automatic time cycle: " + (save.autoCycle ? "ON" : "OFF"), button))
+                    bootstrap.SetAutoCycle(!save.autoCycle);
+                y += 48f * scale;
+
+                if (GUI.Button(new Rect(left, y, right - left, 40f * scale),
                     _fullscreen ? "Display mode: FULLSCREEN" : "Display mode: WINDOWED", button))
                 {
                     _fullscreen = !_fullscreen;
                     Screen.fullScreen = _fullscreen;
                 }
-                y += 58f * scale;
 
-                if (GUI.Button(new Rect(left, y, right - left, 46f * scale), "SAVE SETTINGS  /  BACK", button))
+                GUI.EndScrollView();
+
+                if (GUI.Button(new Rect(65f * scale, 474f * scale, contentWidth - 130f * scale, 42f * scale),
+                    "SAVE SETTINGS  /  BACK", button))
                 {
                     SaveMenuSettings();
                     _pausePage = PausePage.Main;
