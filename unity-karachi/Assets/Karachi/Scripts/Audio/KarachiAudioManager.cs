@@ -36,17 +36,15 @@ namespace Karachi.Audio
                 hornClip = KarachiProceduralAudioLibrary.Horn();
             if (cityAmbienceClip == null)
                 cityAmbienceClip = KarachiProceduralAudioLibrary.CityAmbience();
-            if (radioStationClips == null || radioStationClips.Length < 4)
+            AudioClip[] configuredStations = radioStationClips;
+            radioStationClips = new AudioClip[4];
+            for (int i = 0; i < radioStationClips.Length; i++)
             {
-                radioStationClips = new AudioClip[4];
-                for (int i = 0; i < radioStationClips.Length; i++)
+                radioStationClips[i] = configuredStations != null && i < configuredStations.Length
+                    ? configuredStations[i]
+                    : null;
+                if (radioStationClips[i] == null)
                     radioStationClips[i] = KarachiProceduralAudioLibrary.RadioLoop(i);
-            }
-            else
-            {
-                for (int i = 0; i < radioStationClips.Length && i < 4; i++)
-                    if (radioStationClips[i] == null)
-                        radioStationClips[i] = KarachiProceduralAudioLibrary.RadioLoop(i);
             }
 
             engineSource.loop = true;
