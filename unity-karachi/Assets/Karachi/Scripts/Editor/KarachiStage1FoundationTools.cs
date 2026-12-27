@@ -245,7 +245,7 @@ namespace Karachi.Editor
             GameObject ramp = CreateCube(
                 root,
                 "Ramp Traversal Test",
-                courseCenter + new Vector3(-16f, profile.rampThickness * 0.5f + 0.35f, 0f),
+                courseCenter + new Vector3(-16f, Mathf.Sin(profile.rampAngle * Mathf.Deg2Rad) * profile.rampLength * 0.5f + profile.rampThickness * 0.5f, 0f),
                 new Vector3(profile.rampLength, profile.rampThickness, profile.rampWidth),
                 kerbMaterial);
             ramp.transform.rotation = Quaternion.Euler(0f, 0f, profile.rampAngle);
@@ -289,7 +289,7 @@ namespace Karachi.Editor
             GameObject slope = CreateCube(
                 root,
                 "Slope Traversal Test",
-                courseCenter + new Vector3(19f, profile.slopeThickness * 0.5f + 0.35f, 0f),
+                courseCenter + new Vector3(19f, Mathf.Sin(profile.slopeAngle * Mathf.Deg2Rad) * profile.slopeLength * 0.5f + profile.slopeThickness * 0.5f, 0f),
                 new Vector3(profile.slopeLength, profile.slopeThickness, profile.slopeWidth),
                 kerbMaterial);
             slope.transform.rotation = Quaternion.Euler(0f, 0f, profile.slopeAngle);
