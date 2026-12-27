@@ -427,3 +427,37 @@ The Stage 1 implementation pass is now complete for the current project configur
 - No scene assets, sector prefabs, building geometry or project settings were changed.
 
 **Validation boundary:** source has been committed remotely. Unity recompilation and the Editor Console check remain pending.
+
+### Phase 18 — Remote Stage 1 regression audit and Unity 6.7 editor API correction
+
+**Remote source inspection performed before editing:**
+- Re-read the Stage 1 progress history, GameBootstrap, KarachiDevelopmentConsole, KarachiStage1FoundationTools, GameStateService, KarachiInputService, SaveAndScalability, and the relevant project settings on feature/greater-karachi-osm-expansion.
+- Confirmed GameBootstrap.SetGraphicsQuality(GraphicsQuality) is present in the current branch source and matches the console call. The earlier CS1061 report is not reproducible from the currently fetched branch file; if it persists after pulling this commit, capture the exact compiler output and check for a stale/duplicate assembly or an incomplete local checkout.
+- Confirmed the Editor fixture still called EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo(), despite Phase 17's claim that this had been fixed. The user's reported CS0117 therefore corresponds to the current source and required a further correction.
+- Confirmed the current runtime input service creates one Gameplay map rather than the required separate OnFoot, Driving, Boat, UI and Camera maps. The progress claim that the full context-map requirement is complete is too broad; this remains an outstanding Stage 1 gap.
+- The scale fixture is a visual reference street, not the requested complete physics traversal test. It currently does not generate the ramp, kerbs, stairs, wall obstacle course and slope sequence.
+- The generated fixture still contains hard-coded dimensions/material settings instead of sourcing all tunable test dimensions from a dedicated ScriptableObject.
+- The current project uses a world projection scale of 0.20 in GeoProjection; this agrees with the TypeScript reference but has not been validated against full-size Unity vehicle dimensions in a comparative street test. No global scale change was made.
+- The serialized physics timestep is effectively 0.02 seconds. The project collision matrix is no longer the all-enabled matrix noted in Phase 5; the Editor verifier is the authoritative local check still to be run.
+- The project has quality levels named Low, Medium, High and Ultra and a runtime quality applier. This is not equivalent to four separate URP pipeline assets. URP remains unassigned because the current materials/rendering setup has not been migrated.
+
+**Code correction committed:**
+- Assets/Karachi/Scripts/Editor/KarachiStage1FoundationTools.cs: removed the unavailable SaveCurrentModifiedScenesIfUserWantsTo() call. The generator now checks whether any open scene is dirty, presents an explicit Save Scenes / Cancel dialog, and calls EditorSceneManager.SaveOpenScenes() only after confirmation. If the user cancels or saving fails, the generator exits without replacing the open scene.
+- No Karachi_Main scene, OSM sector prefab, building geometry, package manifest, lock file or project setting was changed.
+
+**Commit:** d583921 — fix(editor): use supported scene save workflow for scale fixture.
+
+**Files changed:** one C# Editor file.
+**New files:** none.
+**Deleted files:** none.
+
+**Validation boundary:** the API correction is based on the reported Unity 6.7 compiler failure and a source-level replacement. No Unity Editor compilation was run remotely. Confirm locally after pulling.
+
+**Remaining Stage 1 work before it can be called complete:**
+1. Split the runtime Input System actions into the required OnFoot, Driving, Boat, UI and Camera maps while retaining touch UI integration and stable rebinding.
+2. Complete the generated traversal/physics test scene (ground, ramp, kerbs, stairs, walls and slopes) and move its tunable dimensions into a dedicated ScriptableObject created by the Editor tool.
+3. Complete a scale comparison fixture using the single authoritative 0.20 projection factor and full-size vehicle/player envelopes; do not alter the production factor until the test demonstrates the correct choice.
+4. Reconcile any remaining legacy input polling in runtime consumers after tracing the virtual-touch path.
+5. Run the Editor verifier, generated test scene, main-scene regression, Windows Development Build and Android device build. These are still unverified and cannot be marked complete remotely.
+
+No Stage 2 or later work was started.
