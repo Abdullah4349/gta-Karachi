@@ -40,10 +40,10 @@ The user explicitly authorized proceeding through **all remaining stages** on 20
 ## Open Stage 0 findings
 
 - Audited remote branch: 19 sector prefab files for 657 manifest sectors. The main scene serializes 20 sector-prefab entries, including one dangling GUID at coordinate (0,-4).
-- EditorBuildSettings.asset has an empty scene list.
+- EditorBuildSettings.asset initially had an empty scene list; Karachi_Main is now included. The release audit checks that the scene remains in Build Settings.
 - Package manifest and lockfile versions disagree; AI Navigation and Addressables are not declared.
 - No model, animation/controller or audio source files are committed in the Unity tree.
-- Several gameplay systems are not connected to the committed main scene.
+- Some gameplay systems still require their Editor setup/generation menus to be run and assigned in the committed main scene.
 - The individual arrays in all 657 sector JSON payloads have not been independently re-counted. Current aggregate values come from per-sector count records in manifest.json.
 - No Unity compilation, Editor menu test, Play Mode test, physical Android/Windows test or performance measurement has been performed by this remote audit.
 
@@ -1001,7 +1001,7 @@ No Stage 2 or later work was started.
 ### Phase 43 — Stage 1 URP quality pipeline and material migration tool
 
 - Added Tools > Karachi > Stage 1 > Generate URP Quality Assets and Convert Materials.
-- The tool creates separate Low, Medium, High and Ultra UniversalRenderPipelineAsset assets, each with its own UniversalRendererData asset.
+- The tool creates separate Low, Medium, High and Ultra UniversalRenderPipelineAsset assets, each with its own UniversalRendererData asset and the package default PostProcessData reference when available.
 - It assigns the four assets to Unity Quality levels by their names and assigns Medium as the default Graphics pipeline. Existing quality levels are preserved; unknown/extra levels fall back to Low with a warning.
 - Project-owned Standard and Legacy Shaders materials are converted to URP Lit while preserving base color/map tiling, metallic, smoothness, normal map, occlusion, emission, cutoff, culling and alpha mode where the source shader exposes those properties. Standard Specular Setup materials are intentionally skipped rather than converted incorrectly.
 - URP quality presets use mobile-conscious HDR/depth/opaque texture defaults, MSAA and additional-light budgets. Runtime ScalabilityManager now applies resolution scale, shadow distance/cascades and MSAA to the active URP asset. Built-in pipeline fallback behavior remains available if the migration menu has not been run.
