@@ -19,6 +19,15 @@ namespace Karachi.AI
         public PoliceTacticalMode CurrentMode { get; private set; }
         public float CurrentSpeed { get; private set; }
 
+        private Vector3 _homePosition;
+        private Quaternion _homeRotation;
+
+        private void Awake()
+        {
+            _homePosition = transform.position;
+            _homeRotation = transform.rotation;
+        }
+
         private void OnEnable()
         {
             if (director != null) director.RegisterCruiser(this);
@@ -31,7 +40,42 @@ namespace Karachi.AI
 
         private void Update()
         {
-            if (director == null || director.playerTransform == null || director.wantedStars <= 0 || isDisabled)
+            if (director == null || isDisabled)
+            {
+                SetSiren(false);
+                return;
+            }
+
+            if (director.wantedStars <= 0)
+            {
+                SetSiren(false);
+                if (CurrentMode == PoliceTacticalMode.Roadblock)
+                {
+                    Vector3 homeOffset = _homePosition - transform.position;
+                    homeOffset.y = 0f;
+                    if (homeOffset.sqrMagnitude > 1.5f)
+                    {
+                        Quaternion homeHeading = Quaternion.LookRotation(homeOffset.normalized, Vector3.up);
+                        transform.rotation = Quaternion.RotateTowards(
+                            transform.rotation, homeHeading, turnSpeedDeg * Time.deltaTime);
+                        transform.position = Vector3.MoveTowards(
+                            transform.position, _homePosition, Mathf.Max(4f, CurrentSpeed) * Time.deltaTime);
+                    }
+                    else
+                    {
+                        transform.SetPositionAndRotation(_homePosition, _homeRotation);
+                        CurrentMode = PoliceTacticalMode.Intercept;
+                        CurrentSpeed = 0f;
+                    }
+                }
+                else
+                {
+                    CurrentSpeed = 0f;
+                }
+                return;
+            }
+
+            if (director.playerTransform == null)
             {
                 SetSiren(false);
                 return;
