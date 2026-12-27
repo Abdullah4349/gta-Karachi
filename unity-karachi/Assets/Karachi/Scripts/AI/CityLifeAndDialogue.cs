@@ -88,7 +88,7 @@ namespace Karachi.AI
             "Assalam-o-Alaikum! Traffic near Saddar is moving briskly today.",
             "Watch out for buses turning wide around Empress Market.",
             "Clifton Sea View breeze feels amazing around sunset!",
-            "If you drive fast past speed cameras, the flash will catch you.",
+            "Nursery and Baloch Colony can get busy during the evening rush.",
             "Try switching radio stations while cruising Shahrah-e-Faisal.",
             "A fresh plate from Burns Road fixes any rough day.",
             "Heard the bridge near KPT gets packed right after five.",
