@@ -137,6 +137,13 @@ namespace Karachi.GeoOsm
         public Vector2Int UnitySectorCoord => new Vector2Int(sx, -sz);
     }
 
+    /// <summary>Compact road-only sector payload generated for runtime StreamingAssets builds.</summary>
+    [Serializable]
+    public class OsmRoadSectorData
+    {
+        public List<OsmRoad> roads = new List<OsmRoad>();
+    }
+
     [Serializable]
     public class OsmManifestSectorEntry
     {
