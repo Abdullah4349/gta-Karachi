@@ -136,4 +136,85 @@ namespace Karachi.Gameplay
             Gizmos.DrawWireSphere(transform.position, interactionDistance);
         }
     }
+
+    /// <summary>Enter/exit bridge for the free-roam boat. Lives on the boat so it remains active while the player is seated.</summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(BoatBuoyancyController))]
+    public sealed class KarachiBoatTestInteraction : MonoBehaviour
+    {
+        [Min(1f)] public float interactionDistance = 5.5f;
+        public bool showPrompt = true;
+
+        [SerializeField] private PlayerController _player;
+        [SerializeField] private KarachiCameraRig _cameraRig;
+        private BoatBuoyancyController _boat;
+
+        private void Awake()
+        {
+            _boat = GetComponent<BoatBuoyancyController>();
+        }
+
+        private void Update()
+        {
+            if (!GameStateService.IsGameplayActive || _boat == null) return;
+            ResolveSceneReferences();
+            if (_player == null) return;
+
+            bool isPassenger = _player.CurrentBoat == _boat;
+            if (!isPassenger && !_player.gameObject.activeInHierarchy) return;
+            if (!isPassenger &&
+                Vector3.Distance(_player.transform.position, transform.position) > interactionDistance)
+                return;
+
+            bool interactPressed = KarachiInputService.InteractPressedThisFrame ||
+                _player.ConsumeVirtualInteractPressed();
+            if (!interactPressed) return;
+
+            if (isPassenger)
+            {
+                _player.ExitVehicle();
+                ResolveSceneReferences();
+                if (_cameraRig != null) _cameraRig.SetTarget(_player.transform);
+            }
+            else
+            {
+                _player.EnterBoat(_boat);
+                if (_cameraRig != null) _cameraRig.SetTarget(transform);
+            }
+        }
+
+        private void ResolveSceneReferences()
+        {
+            if (_player != null && _cameraRig != null) return;
+            GameBootstrap bootstrap = GameBootstrap.Instance;
+            if (bootstrap == null) return;
+            if (_player == null) _player = bootstrap.playerController;
+            if (_cameraRig == null && bootstrap.mainCamera != null)
+                _cameraRig = bootstrap.mainCamera.GetComponent<KarachiCameraRig>();
+        }
+
+        private void OnGUI()
+        {
+            if (!GameStateService.IsGameplayActive || !showPrompt || _player == null) return;
+            bool isPassenger = _player.CurrentBoat == _boat;
+            if (!isPassenger &&
+                (!_player.gameObject.activeInHierarchy ||
+                 Vector3.Distance(_player.transform.position, transform.position) > interactionDistance))
+                return;
+
+            string action = isPassenger ? "Exit boat" : "Enter boat";
+            string key = KarachiInputService.GetBindingDisplayString("Interact");
+            const float width = 220f;
+            const float height = 34f;
+            GUI.Box(new Rect((Screen.width - width) * 0.5f, Screen.height - 86f, width, height),
+                key + "   " + action);
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            Gizmos.color = new Color(0.1f, 0.7f, 1f, 0.8f);
+            Gizmos.DrawWireSphere(transform.position, interactionDistance);
+        }
+    }
+
 }
