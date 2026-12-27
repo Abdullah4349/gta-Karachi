@@ -3,9 +3,12 @@ using Karachi.AI;
 using Karachi.Audio;
 using Karachi.Core;
 using Karachi.Gameplay;
+using Karachi.GeoOsm;
 using Karachi.UI;
 using Karachi.Vehicles;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -538,6 +541,67 @@ namespace Karachi.Editor
         }
     }
 
+
+
+    /// <summary>
+    /// Packages a compact roads-only OSM dataset into StreamingAssets before Windows/Android
+    /// builds. The full source JSON remains editor-only and is never read from Application.dataPath
+    /// by the runtime traffic graph on mobile.
+    /// </summary>
+    public sealed class KarachiOsmRoadDataBuildProcessor : IPreprocessBuildWithReport
+    {
+        private const string RuntimeFolder = "Assets/StreamingAssets/KarachiRoads";
+
+        public int callbackOrder => 0;
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            string sourceRoot = GeoJsonLoader.DefaultOsmRoot;
+            string manifestPath = Path.Combine(sourceRoot, "manifest.json");
+            if (!File.Exists(manifestPath))
+                throw new BuildFailedException("Karachi OSM build data is missing: " + manifestPath);
+
+            OsmManifest manifest = GeoJsonLoader.LoadManifest(sourceRoot);
+            if (manifest == null || manifest.sectors == null || manifest.sectors.Count == 0)
+                throw new BuildFailedException("Karachi OSM manifest contains no sector entries.");
+
+            Directory.CreateDirectory(RuntimeFolder);
+            string sectorsOutput = Path.Combine(RuntimeFolder, "sectors");
+            Directory.CreateDirectory(sectorsOutput);
+
+            foreach (string oldFile in Directory.GetFiles(sectorsOutput, "*.json"))
+                File.Delete(oldFile);
+
+            File.Copy(manifestPath, Path.Combine(RuntimeFolder, "manifest.json"), true);
+            int written = 0;
+            int roadRecords = 0;
+
+            for (int i = 0; i < manifest.sectors.Count; i++)
+            {
+                OsmManifestSectorEntry entry = manifest.sectors[i];
+                if (entry == null)
+                    throw new BuildFailedException("Karachi OSM manifest contains a null sector entry at index " + i + ".");
+
+                string sourcePath = Path.Combine(sourceRoot, "sectors", entry.sx + "_" + entry.sz + ".json");
+                if (!File.Exists(sourcePath))
+                    throw new BuildFailedException("Karachi OSM sector file is missing: " + sourcePath);
+
+                OsmSectorFile sector = JsonUtility.FromJson<OsmSectorFile>(File.ReadAllText(sourcePath));
+                if (sector == null || sector.roads == null)
+                    throw new BuildFailedException("Karachi OSM sector roads could not be parsed: " + sourcePath);
+
+                var roadData = new OsmRoadSectorData { roads = sector.roads };
+                string outputPath = Path.Combine(sectorsOutput, entry.sx + "_" + entry.sz + ".json");
+                File.WriteAllText(outputPath, JsonUtility.ToJson(roadData));
+                roadRecords += roadData.roads.Count;
+                written++;
+            }
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            Debug.Log("[Karachi OSM Build Data] Packaged manifest plus " + written +
+                " road-only sector files (" + roadRecords + " road fragments) into StreamingAssets/KarachiRoads.");
+        }
+    }
 
     /// <summary>
     /// Automatically applies ASTC 6x6/5x5 compression on Android and BC7 on Windows for Karachi PBR textures.
