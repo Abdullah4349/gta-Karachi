@@ -363,7 +363,6 @@ namespace Karachi.Core
                     string overridePath = action.bindings[bindingIndex].overridePath;
                     operation.Dispose();
                     _rebindOperation = null;
-                    action.Enable();
                     ApplyOverrideToMatchingActions(action.name, bindingIndex, overridePath);
                     IsRebinding = false;
                     LastRebindMessage = action.name + " set to " + action.GetBindingDisplayString(bindingIndex) + ".";
@@ -374,7 +373,6 @@ namespace Karachi.Core
                 {
                     operation.Dispose();
                     _rebindOperation = null;
-                    action.Enable();
                     IsRebinding = false;
                     LastRebindMessage = action.name + " rebind cancelled.";
                     ApplyEnabledMaps(GameStateService.CurrentMode);
