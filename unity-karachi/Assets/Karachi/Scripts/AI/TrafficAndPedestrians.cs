@@ -32,6 +32,10 @@ namespace Karachi.AI
         private int _laneIndex;
         private float _speed;
         private Vector3 _waypoint;
+        private float _followingTimeSeconds = 0.85f;
+        private float _minimumFollowingGap = 3.2f;
+        private float _lookAheadSpeedFactor = 0.55f;
+        private float _straightRouteBias = 0.72f;
         private readonly RaycastHit[] _obstacleHits = new RaycastHit[16];
 
         private void Awake()
@@ -51,6 +55,10 @@ namespace Karachi.AI
             braking = profile.trafficBraking;
             turnSpeedDeg = profile.trafficTurnRate;
             obstacleRadius = profile.trafficObstacleRadius;
+            _followingTimeSeconds = profile.trafficFollowingTimeSeconds;
+            _minimumFollowingGap = profile.trafficMinimumFollowingGap;
+            _lookAheadSpeedFactor = profile.trafficLookAheadSpeedFactor;
+            _straightRouteBias = profile.trafficStraightRouteBias;
         }
 
         public void AssignEdge(RoadGraphEdge edge, int laneIndex = 0, bool snapToStart = false)
@@ -85,7 +93,7 @@ namespace Karachi.AI
                 : LayerMask.GetMask("Buildings", "Vehicles", "Traffic", "Props", "NPC");
             if (mask == 0) mask = Physics.DefaultRaycastLayers;
             Vector3 castOrigin = _body.position + Vector3.up * 0.9f;
-            float lookAhead = Mathf.Max(stopDistance, stopDistance + _speed * 0.55f);
+            float lookAhead = Mathf.Max(stopDistance, stopDistance + _speed * _lookAheadSpeedFactor);
             int hitCount = Physics.SphereCastNonAlloc(
                 castOrigin,
                 obstacleRadius,
@@ -108,7 +116,7 @@ namespace Karachi.AI
 
             float desiredRoadSpeed = Mathf.Min(desiredSpeed, _currentEdge.speedLimitMs) *
                                      CityLifeSchedule.GetDriverSpeedMult(personality);
-            float safeGap = Mathf.Max(3.2f, _speed * 0.85f);
+            float safeGap = Mathf.Max(_minimumFollowingGap, _speed * _followingTimeSeconds);
             float clearance = Mathf.Clamp01((nearestObstacle - safeGap) /
                                              Mathf.Max(0.5f, lookAhead - safeGap));
             float targetSpeed = desiredRoadSpeed * clearance;
@@ -152,7 +160,8 @@ namespace Karachi.AI
                 RoadGraphEdge candidate = next[i];
                 if (candidate == null || candidate.to.id == _currentEdge.from.id) continue;
                 float straightness = Mathf.Clamp01((Vector3.Dot(incomingDirection, candidate.Direction) + 1f) * 0.5f);
-                totalWeight += 0.3f + straightness * straightness * 2.7f;
+                totalWeight += 0.25f + straightness * straightness *
+                               Mathf.Lerp(0.5f, 3.5f, _straightRouteBias);
             }
 
             if (totalWeight <= 0f)
@@ -168,7 +177,8 @@ namespace Karachi.AI
                     RoadGraphEdge candidate = next[i];
                     if (candidate == null || candidate.to.id == _currentEdge.from.id) continue;
                     float straightness = Mathf.Clamp01((Vector3.Dot(incomingDirection, candidate.Direction) + 1f) * 0.5f);
-                    choice -= 0.3f + straightness * straightness * 2.7f;
+                    choice -= 0.25f + straightness * straightness *
+                              Mathf.Lerp(0.5f, 3.5f, _straightRouteBias);
                     if (choice <= 0f) { selected = candidate; break; }
                 }
             }
