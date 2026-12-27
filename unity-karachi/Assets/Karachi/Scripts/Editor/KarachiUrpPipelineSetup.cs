@@ -38,6 +38,13 @@ namespace Karachi.Editor
         [MenuItem("Tools/Karachi/Stage 1/Generate URP Quality Assets and Convert Materials")]
         public static void GenerateAndAssign()
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                EditorUtility.DisplayDialog("Stop Play Mode",
+                    "URP assets and material migration must be performed while the Editor is not playing.", "OK");
+                return;
+            }
+
             if (!EditorUtility.DisplayDialog(
                 "Configure Universal Render Pipeline",
                 "This will create Low/Medium/High/Ultra URP assets, convert project-owned Standard materials to URP Lit, and assign the pipeline in Graphics and Quality settings. Commit or back up the project before continuing.",
