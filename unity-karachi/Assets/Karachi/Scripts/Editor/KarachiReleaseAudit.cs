@@ -112,6 +112,7 @@ namespace Karachi.Editor
                 "Karachi_Main is the first enabled build scene.", ref errors);
 
             CheckPrefabFolder("Assets/Karachi/Prefabs/PlayerVehicles", "Player vehicle prefabs", ref warnings);
+            CheckPrefabFolder("Assets/Karachi/Prefabs/Characters", "Player avatar prefabs", ref warnings);
             CheckPrefabFolder("Assets/Karachi/Prefabs/Traffic", "Ambient traffic prefabs", ref warnings);
             CheckPrefabFolder("Assets/Karachi/Prefabs/Pedestrians", "Pedestrian prefabs", ref warnings);
             CheckPrefabFolder("Assets/Karachi/Prefabs/Environment/StreetKit", "Street prop prefabs", ref warnings);
