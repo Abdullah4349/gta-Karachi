@@ -162,7 +162,7 @@ namespace Karachi.Core
                 urpAsset.renderScale = resolutionScale;
                 urpAsset.shadowDistance = GetShadowDistanceMeters(s.shadows) * GeoProjection.WorldGeoScale;
                 urpAsset.shadowCascadeCount = s.shadows == ShadowPreset.High ? 2 : 1;
-                urpAsset.msaaSampleCount = s.antiAliasing ? 2 : 1;
+                urpAsset.msaaSampleCount = !s.antiAliasing ? 1 : quality == GraphicsQuality.Ultra ? 4 : 2;
                 ScalableBufferManager.ResizeBuffers(1f, 1f);
             }
             else
