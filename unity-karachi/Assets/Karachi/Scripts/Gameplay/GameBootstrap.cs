@@ -114,6 +114,14 @@ if (Application.isEditor || Debug.isDebugBuild)
 
         private void Update()
         {
+            if (KarachiInputService.PausePressedThisFrame)
+            {
+                if (GameStateService.CurrentMode == GameMode.Playing)
+                    SetPaused(true);
+                else if (GameStateService.CurrentMode == GameMode.Paused)
+                    SetPaused(false);
+            }
+
             if (audioManager == null || playerController == null)
                 return;
             if (!GameStateService.IsGameplayActive)
@@ -169,6 +177,20 @@ if (Application.isEditor || Debug.isDebugBuild)
 
         private void RelayGameModeChanged(GameMode previous, GameMode next)
         {
+            if (!Application.isMobilePlatform)
+            {
+                if (next == GameMode.Paused || next == GameMode.Title || next == GameMode.Loading)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+                else if (next == GameMode.Playing)
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                }
+            }
+
             GameModeChanged?.Invoke(previous, next);
         }
 
@@ -197,6 +219,46 @@ if (Application.isEditor || Debug.isDebugBuild)
                 CurrentSave.graphicsQuality,
                 CurrentSave.graphicsSettings,
                 mainCamera);
+            SaveProgress();
+        }
+
+        public void SetMuted(bool muted)
+        {
+            if (CurrentSave == null) CurrentSave = SaveSystem.Load();
+            CurrentSave.muted = muted;
+            if (audioManager != null) audioManager.SetMuted(muted);
+            SaveProgress();
+        }
+
+        public void SetRadioStation(RadioStationId station)
+        {
+            if (CurrentSave == null) CurrentSave = SaveSystem.Load();
+            CurrentSave.radioStation = station;
+            if (audioManager != null) audioManager.SetRadioStation(station);
+            SaveProgress();
+        }
+
+        public void SetTimePreset(TimePreset preset)
+        {
+            if (CurrentSave == null) CurrentSave = SaveSystem.Load();
+            CurrentSave.timePreset = preset;
+            if (skyController != null) skyController.SetTimePreset(preset);
+            SaveProgress();
+        }
+
+        public void SetWeather(WeatherType weather)
+        {
+            if (CurrentSave == null) CurrentSave = SaveSystem.Load();
+            CurrentSave.weather = weather;
+            if (skyController != null) skyController.SetWeather(weather);
+            SaveProgress();
+        }
+
+        public void SetAutoCycle(bool enabled)
+        {
+            if (CurrentSave == null) CurrentSave = SaveSystem.Load();
+            CurrentSave.autoCycle = enabled;
+            if (skyController != null) skyController.autoCycle = enabled;
             SaveProgress();
         }
 
