@@ -6,10 +6,12 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Karachi.Editor
 {
     /// <summary>Generates a runtime controls screen with keyboard and gamepad binding rows.</summary>
+    [NoAutoStaticsCleanup]
     public static class KarachiControlsRebindingSetup
     {
         private const string ScenePath = "Assets/Scenes/Karachi_Main.unity";
