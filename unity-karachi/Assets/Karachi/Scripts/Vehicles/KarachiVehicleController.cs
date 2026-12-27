@@ -132,7 +132,8 @@ namespace Karachi.Vehicles
             // Smooth steering slightly tightened at highway speeds
             float speedSteerScale = Mathf.Lerp(1.0f, profile.highSpeedSteeringFactor,
                 Mathf.Clamp01(absSpeed / Mathf.Max(10f, profile.maxSpeedMs)));
-            _steerSmoothed = Mathf.MoveTowards(_steerSmoothed, rawSteer * speedSteerScale,
+            float damageSteeringScale = Mathf.Lerp(1f, 0.72f, Damage);
+            _steerSmoothed = Mathf.MoveTowards(_steerSmoothed, rawSteer * speedSteerScale * damageSteeringScale,
                 Time.fixedDeltaTime * profile.steeringResponse);
 
             UpdateGearboxAndRpm(absSpeed);
@@ -144,8 +145,10 @@ namespace Karachi.Vehicles
                 : 1f;
             float gearRatio = CurrentGear < 0 ? profile.reverseRatio : forwardGearRatio;
 
+            // Collision damage progressively reduces delivered engine torque.
+            float damageTorqueScale = Mathf.Lerp(1f, 0.58f, Damage);
             float totalWheelTorque = motorInput * profile.enginePeakTorqueNm * gearRatio *
-                profile.finalDrive * torqueMult * profile.engineTorqueDelivery;
+                profile.finalDrive * torqueMult * profile.engineTorqueDelivery * damageTorqueScale;
             if (boost && motorInput > 0.1f && absSpeed < profile.maxSpeedMs * 1.18f)
             {
                 totalWheelTorque *= profile.boostForceMultiplier;
@@ -349,6 +352,8 @@ namespace Karachi.Vehicles
             {
                 _lastImpact = Mathf.Max(_lastImpact, impulse);
                 Damage = Mathf.Clamp01(Damage + impulse * 0.018f);
+                if (Damage > 0.72f && impulse > 4.5f)
+                    CurrentRpm = Mathf.Max(profile != null ? profile.idleRpm : 800f, CurrentRpm * 0.72f);
             }
         }
     }
