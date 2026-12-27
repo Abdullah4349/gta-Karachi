@@ -94,8 +94,8 @@ namespace Karachi.Vehicles
                     break;
 
                 case VehicleId.Qingqi:
-                    p.displayName = "Qingqi Rickshaw"; p.urduName = "چنگچی رکشہ"; p.category = VehicleCategory.Rickshaw; p.price = 0;
-                    p.description = "Three-wheeled Karachi street icon. Unbeatable turning radius around Empress Market traffic.";
+                    p.displayName = "Three-Wheel Rickshaw"; p.urduName = "تین پہیوں والا رکشہ"; p.category = VehicleCategory.Rickshaw; p.price = 0;
+                    p.description = "Original three-wheeled Karachi street vehicle. Unbeatable turning radius around Empress Market traffic.";
                     p.defaultColor = Hex("#f5b31a"); p.palette = new[] { Hex("#f5b31a"), Hex("#168a5b"), Hex("#d94826"), Hex("#2176ae") };
                     p.length = 2.8f; p.width = 1.38f; p.height = 1.72f; p.seatY = 0.78f;
                     p.massKg = 420f; p.chassisHalfExtents = new Vector3(0.62f, 0.52f, 1.28f); p.chassisOffsetY = 0.68f; p.centerOfMassY = -0.14f;
