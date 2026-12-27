@@ -48,8 +48,8 @@ namespace Karachi.Gameplay
 
             if (playerIsDrivingThisVehicle)
             {
-                bool interactPressed = _player.ConsumeInteractPressed();
-                if (interactPressed)
+                bool exitInteractPressed = _player.ConsumeInteractPressed();
+                if (exitInteractPressed)
                 {
                     StartCoroutine(ExitVehicleSequence());
                 }
