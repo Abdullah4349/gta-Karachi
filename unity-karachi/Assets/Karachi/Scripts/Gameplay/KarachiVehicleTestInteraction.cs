@@ -39,10 +39,12 @@ namespace Karachi.Gameplay
                 return;
 
             bool playerIsDrivingThisVehicle = _player.CurrentVehicle == _vehicle;
+            bool touchInteractPressed = _player.ConsumeVirtualInteractPressed();
+            bool interactPressed = KarachiInputService.InteractPressedThisFrame || touchInteractPressed;
 
             if (playerIsDrivingThisVehicle)
             {
-                if (KarachiInputService.InteractPressedThisFrame)
+                if (interactPressed)
                 {
                     _player.ExitVehicle();
 
@@ -62,7 +64,7 @@ namespace Karachi.Gameplay
             }
 
             float distance = Vector3.Distance(_player.transform.position, transform.position);
-            if (distance > interactionDistance || !KarachiInputService.InteractPressedThisFrame)
+            if (distance > interactionDistance || !interactPressed)
             {
                 return;
             }
