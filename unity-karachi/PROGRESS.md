@@ -776,3 +776,20 @@ No Stage 2 or later work was started.
 - Deleted: Assets/Karachi/Scripts/Editor/KarachiMehranTestVehicleSetup.cs
 
 **Migration note:** enum numeric order is intentionally unchanged; save migration is applied when SaveData.Sanitize runs. Verify that existing profile assets still resolve to the same vehicle after pulling, and verify selected vehicle/unlocks/colors after the first save.
+
+
+### Phase 30 — Stage 5 original procedural audio foundation
+
+- KarachiAudioManager now creates original runtime AudioClips when recorded project clips are not assigned: a phase-continuous engine loop, dual-tone horn, soft city traffic ambience bed and four distinct original instrumental radio loops.
+- Engine pitch/volume follows vehicle RPM; the same engine layer remains active while operating a boat. Horn playback is edge-triggered from GameBootstrap so it does not retrigger every frame.
+- City ambience and radio sources are looped and routed through the existing mute state. GameBootstrap restores the saved radio station and mute preference at startup.
+- Existing assigned radio clips are preserved; only missing station slots are filled with generated clips. No external song, sample, artist recording or API key is bundled.
+- The Stage 5 setup menu now creates audio-source children using the names expected by KarachiAudioManager, avoiding duplicate runtime sources.
+
+**Changed files:**
+- Modified: Assets/Karachi/Scripts/Audio/KarachiAudioManager.cs
+- Modified: Assets/Karachi/Scripts/Gameplay/GameBootstrap.cs
+- Modified: Assets/Karachi/Scripts/Editor/KarachiSetupMenus.cs
+- Modified: PROGRESS.md.
+
+**Audio limitation:** these are deliberately restrained synthesized sound beds, not final recorded engine, horn, traffic, pedestrian, radio-performance or NPC voice assets. They establish working sound routing without copyrighted material; final mix, loudness, variation and mobile speaker testing remain.
