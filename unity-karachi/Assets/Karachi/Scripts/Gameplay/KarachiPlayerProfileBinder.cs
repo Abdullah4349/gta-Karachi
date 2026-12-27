@@ -53,7 +53,8 @@ namespace Karachi.Gameplay
             }
 
             KarachiCameraCollisionRig cameraCollision = Camera.main != null
-                ? Camera.main.GetComponent<KarachiCameraCollisionRig>() : null;
+                ? Camera.main.GetComponent<KarachiCameraCollisionRig>()
+                : Object.FindAnyObjectByType<KarachiCameraCollisionRig>();
             if (cameraCollision != null)
             {
                 cameraCollision.collisionRadius = advancedProfile.cameraCollisionRadius;
